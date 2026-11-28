@@ -1,0 +1,44 @@
+{
+  "gemini-pet-tracker": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node hooks/hook-bridge.mjs SessionStart",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node hooks/hook-bridge.mjs PreInvocation",
+        "timeout": 5
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node hooks/hook-bridge.mjs PostToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node hooks/hook-bridge.mjs PostInvocation",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node hooks/hook-bridge.mjs Stop",
+        "timeout": 5
+      }
+    ]
+  }
+}

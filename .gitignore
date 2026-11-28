@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Runtime user data (settings / stats / memory)
+data/
+
+# .NET build output (build locally: see README)
+win32/bin/
+win32/obj/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/

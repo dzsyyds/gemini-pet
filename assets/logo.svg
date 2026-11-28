@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3a235e"/>
+      <stop offset="100%" stop-color="#19132e"/>
+    </linearGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#b998ff"/>
+      <stop offset="100%" stop-color="#7c56c8"/>
+    </linearGradient>
+    <linearGradient id="star" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7ff7ff"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="10" width="108" height="108" rx="28" fill="url(#bg)" stroke="#a78bfa" stroke-width="3"/>
+  <!-- Cat ears -->
+  <path d="M35 48 L29 21 L52 36 Z" fill="#8b66d4" stroke="#4c2d85" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M36 44 L33 27 L47 36 Z" fill="#f7c8e0"/>
+  <path d="M93 48 L99 21 L76 36 Z" fill="#8b66d4" stroke="#4c2d85" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M92 44 L95 27 L81 36 Z" fill="#f7c8e0"/>
+  <!-- Back hair -->
+  <path d="M30 56 C24 80 28 102 42 108 L86 108 C100 102 104 80 98 56 Z" fill="url(#hair)"/>
+  <!-- Face -->
+  <ellipse cx="64" cy="64" rx="26" ry="23" fill="#fff0e8"/>
+  <!-- Bangs -->
+  <path d="M37 56 C40 38 88 38 91 56 C84 48 75 56 69 48 C64 58 55 48 49 56 C44 50 40 54 37 56 Z" fill="url(#hair)"/>
+  <!-- Heterochromia eyes -->
+  <ellipse cx="53" cy="66" rx="4.5" ry="5.8" fill="#ec4899"/>
+  <circle cx="51.5" cy="64" r="1.6" fill="#fff"/>
+  <ellipse cx="75" cy="66" rx="4.5" ry="5.8" fill="#f59e0b"/>
+  <circle cx="73.5" cy="64" r="1.6" fill="#fff"/>
+  <!-- Blush & smile -->
+  <ellipse cx="45" cy="72" rx="4" ry="2" fill="#fda4af" opacity="0.7"/>
+  <ellipse cx="83" cy="72" rx="4" ry="2" fill="#fda4af" opacity="0.7"/>
+  <path d="M59 75 Q64 79 69 75" fill="none" stroke="#9d4edd" stroke-width="2.2" stroke-linecap="round"/>
+  <!-- Gemini 4-point cyan star hairpin -->
+  <path d="M87 38 L90 46 L98 49 L90 52 L87 60 L84 52 L76 49 L84 46 Z" fill="url(#star)" stroke="#e0f2fe" stroke-width="1.2"/>
+</svg>
