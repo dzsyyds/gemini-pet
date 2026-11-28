@@ -23,7 +23,7 @@ An [Antigravity](https://antigravity.google) plugin: a Gemini-chan companion tha
 ## 安装
 
 ```powershell
-git clone git@github.com:dzsyyds/gemini-pet.git "$env:USERPROFILE\.gemini\config\plugins\gemini-pet"
+git clone https://github.com/dzsyyds/gemini-pet.git "$env:USERPROFILE\.gemini\config\plugins\gemini-pet"
 cd "$env:USERPROFILE\.gemini\config\plugins\gemini-pet"
 npm install
 ```
