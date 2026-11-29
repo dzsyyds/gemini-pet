@@ -1,0 +1,79 @@
+name: Release Windows Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build UI & Composer bundle
+        run: npm run build
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Publish Windows desktop pet (win-x64)
+        run: dotnet publish win32/GeminiPet.csproj -c Release -r win-x64 --self-contained false -o dist/win32-bin
+
+      - name: Package plugin & desktop release archives
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path dist/stage-plugin | Out-Null
+
+          # Copy plugin files excluding dev/runtime artifacts
+          $excludeDirs = @('.git', 'node_modules', 'data', 'dist', '.agent')
+          Get-ChildItem -Force . | Where-Object { $excludeDirs -notcontains $_.Name } | ForEach-Object {
+            Copy-Item -Path $_.FullName -Destination (Join-Path dist/stage-plugin $_.Name) -Recurse -Force
+          }
+
+          # Clean any prior obj/debug dirs and embed fresh published win32 binary
+          $stageWin32 = Join-Path dist/stage-plugin 'win32'
+          Remove-Item -Path (Join-Path $stageWin32 'obj') -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item -Path (Join-Path $stageWin32 'bin') -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path (Join-Path $stageWin32 'bin') | Out-Null
+          Copy-Item -Path 'dist/win32-bin/*' -Destination (Join-Path $stageWin32 'bin') -Recurse -Force
+
+          Compress-Archive -Path 'dist/stage-plugin/*' -DestinationPath 'dist/gemini-pet-win-x64.zip' -Force
+          Compress-Archive -Path 'dist/win32-bin/*' -DestinationPath 'dist/GeminiPet-desktop-win-x64.zip' -Force
+
+          $hashes = @('gemini-pet-win-x64.zip', 'GeminiPet-desktop-win-x64.zip') | ForEach-Object {
+            $h = Get-FileHash -Algorithm SHA256 -Path (Join-Path 'dist' $_)
+            "$($h.Hash.ToLowerInvariant())  $_"
+          }
+          $hashes | Out-File -FilePath 'dist/SHA256SUMS.txt' -Encoding ascii
+
+      - name: Upload GitHub Release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/gemini-pet-win-x64.zip
+            dist/GeminiPet-desktop-win-x64.zip
+            dist/SHA256SUMS.txt

@@ -1,0 +1,349 @@
+const POKE_LINES = [
+  '喵！？干嘛突然戳我呀～',
+  '（耳朵抖了抖）在待命呢喵✦',
+  '要摸头请双击，要换地方就拎起我拖走喵～',
+  '♪ 尾巴借你捏一秒，不许拽太用力！',
+  '主人写代码的时候记得多喝水喵💧',
+];
+
+export function createRigPhysics({
+  dock,
+  mainEl,
+  mainImgEl,
+  shadowEl,
+  rigEl,
+  rigTailEl,
+  rigLegLEl,
+  rigLegREl,
+  rigBodyEl,
+  toastEl,
+  toastTxtEl,
+  fxEl,
+  sprites,
+  getState,
+  isAlive,
+  getCustomRight,
+  setCustomRight,
+  getCustomLift,
+  setCustomLift,
+  getManualPose,
+  setManualPose,
+  getFlipLeft,
+  setFlipLeft,
+  setWalkingDir,
+  getCurrentAnchor,
+  setLastActivityAt,
+  getLastMainFile,
+  setLastMainFile,
+  getQuotaInfo,
+  render,
+  setTempReaction,
+  triggerHeadpat,
+  onLandBounce,
+  onSound,
+  onInteraction,
+}) {
+  let dragging = false;
+  let dragMoved = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragStartRight = 54;
+  let dragStartLift = 0;
+  let dragDx = 0;
+  let dragDy = 0;
+  let dragStartedAt = 0;
+  let lastDragX = 0;
+  let lastDragVx = 0;
+  let dragTiltDeg = 0;
+  let shakeScore = 0;
+  let lastDragPoseKey = '';
+  let dragMaxR = 440;
+  let dragRafId = 0;
+  let dragAnimTimer = 0;
+  let dropTimer = null;
+  let clickTimer = null;
+  let pokeIdx = 0;
+  let lastRigSkin = '';
+
+  function getActiveSkin() {
+    const sk = getState()?.settings?.skin;
+    return (sk && sk !== 'default') ? sk : 'default';
+  }
+
+  function resolveSprite(file) {
+    const sk = getActiveSkin();
+    return (sk !== 'default' && sprites['skins/' + sk + '/' + file]) || sprites[file] || sprites['idle.webp'] || '';
+  }
+
+  function syncRigSkin(force) {
+    const sk = getActiveSkin();
+    if (!force && sk === lastRigSkin) return;
+    lastRigSkin = sk;
+    lastDragPoseKey = '';
+    rigTailEl.src = resolveSprite('rig-tail.webp');
+    rigLegLEl.src = resolveSprite('rig-leg-l.webp');
+    rigLegREl.src = resolveSprite('rig-leg-r.webp');
+    rigBodyEl.src = resolveSprite('rig-body.webp');
+  }
+
+  syncRigSkin(true);
+
+  function computeDragPose(now) {
+    if (shakeScore >= 9) {
+      return { key: 'redhot', file: 'redhot.webp', toast: '哈——！（炸毛）别再甩我啦要挠你喵！！', fx: '💢', useRig: false };
+    }
+    if (shakeScore >= 5) {
+      return { key: 'dizzy', file: 'dizzy.webp', toast: '喵呜呜…天旋地转成螺旋星云了 >_<', fx: '💫', useRig: false };
+    }
+    if (now - dragStartedAt < 220) {
+      return { key: 'surprised', file: 'surprised.webp', toast: '喵！？突然被主人拎起来了！', fx: '❗', useRig: false };
+    }
+    const squint = ((now - dragStartedAt - 220) % 1050) > 560;
+    return {
+      key: squint ? 'rig-squint' : 'rig-open',
+      file: squint ? 'rig-body-squint.webp' : 'rig-body.webp',
+      toast: squint ? '呜哇哇快放手嘛＞﹏＜（小脚乱蹬中）' : '被主人提溜起来啦喵！快放我回去～💦',
+      fx: squint ? '💢' : '💦',
+      useRig: true,
+    };
+  }
+
+  function applyDragTransformFrame() {
+    dragRafId = 0;
+    if (!dragging || !dragMoved) return;
+    syncRigSkin(false);
+    const now = Date.now();
+    const next = computeDragPose(now);
+    const activeSkin = getActiveSkin();
+    const rigReady = Boolean(resolveSprite('rig-body.webp'));
+    dock.style.transform = 'translate3d(' + dragDx.toFixed(1) + 'px,' + dragDy.toFixed(1) + 'px,0)';
+    mainEl.style.transform = 'rotate(' + dragTiltDeg.toFixed(1) + 'deg) scale(1.05)';
+    if (next.useRig && rigReady) {
+      if (mainImgEl.style.display !== 'none') mainImgEl.style.display = 'none';
+      if (rigEl.style.display !== '') rigEl.style.display = '';
+      mainImgEl.style.transform = '';
+    } else {
+      if (rigEl.style.display !== 'none') rigEl.style.display = 'none';
+      if (mainImgEl.style.display !== '') mainImgEl.style.display = '';
+      mainImgEl.style.transform = getFlipLeft() ? 'scaleX(-1)' : '';
+    }
+    const poseCacheKey = activeSkin + ':' + next.key;
+    if (poseCacheKey !== lastDragPoseKey) {
+      lastDragPoseKey = poseCacheKey;
+      const nextSrc = resolveSprite(next.file);
+      if (next.useRig && nextSrc) {
+        rigBodyEl.src = nextSrc;
+      } else if (nextSrc) {
+        setLastMainFile(activeSkin + ':' + next.file);
+        mainImgEl.src = nextSrc;
+      }
+      toastEl.style.display = '';
+      toastEl.setAttribute('data-mood', (next.key === 'redhot' || next.key === 'dizzy') ? 'warn' : (next.useRig ? 'praise' : 'soft'));
+      toastTxtEl.textContent = next.toast;
+      if (next.fx) {
+        fxEl.style.display = '';
+        fxEl.textContent = next.fx;
+      } else {
+        fxEl.style.display = 'none';
+      }
+    }
+  }
+
+  const startDrag = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (dropTimer) { clearTimeout(dropTimer); dropTimer = null; }
+    dock.style.transition = '';
+    dock.style.transform = '';
+    dragging = true;
+    dragMoved = false;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragDx = 0;
+    dragDy = 0;
+    lastDragX = e.clientX;
+    lastDragVx = 0;
+    dragTiltDeg = 0;
+    shakeScore = 0;
+    dragStartRight = getCustomRight();
+    dragStartLift = getCustomLift();
+    dragMaxR = Math.max(20, (getCurrentAnchor()?.clientWidth || 520) - 84);
+    dragStartedAt = Date.now();
+    setLastActivityAt(dragStartedAt);
+    setWalkingDir(0);
+  };
+
+  const onMove = (e) => {
+    if (!dragging) return;
+    const rawDx = e.clientX - dragStartX;
+    const rawDy = e.clientY - dragStartY;
+    if (!dragMoved && Math.hypot(rawDx, rawDy) > 4) {
+      dragMoved = true;
+      dock.classList.add('gp-no-trans');
+      lastDragPoseKey = '';
+      mainEl.className = 'gp-main gp-dragged';
+      shadowEl.style.display = 'none';
+      try { onSound?.('BOING'); } catch {}
+      try { onInteraction?.('drag'); } catch {}
+      if (!dragAnimTimer) {
+        dragAnimTimer = setInterval(() => {
+          if (!isAlive() || !dragging || !dragMoved) {
+            clearInterval(dragAnimTimer);
+            dragAnimTimer = 0;
+            return;
+          }
+          applyDragTransformFrame();
+        }, 65);
+      }
+    }
+    if (!dragMoved) return;
+
+    const clampedRight = Math.max(4, Math.min(dragMaxR, dragStartRight - rawDx));
+    const clampedLift = Math.max(-16, Math.min(260, dragStartLift - rawDy));
+    dragDx = dragStartRight - clampedRight;
+    dragDy = -(clampedLift - dragStartLift);
+
+    const vx = e.clientX - lastDragX;
+    lastDragX = e.clientX;
+    if (Math.abs(vx) > 7 && Math.abs(lastDragVx) > 7 && (vx > 0) !== (lastDragVx > 0)) {
+      shakeScore = Math.min(14, shakeScore + 2);
+    } else if (Math.abs(vx) < 2) {
+      shakeScore = Math.max(0, shakeScore - 0.15);
+    }
+    if (Math.abs(vx) > 2) {
+      lastDragVx = vx;
+      setFlipLeft(vx < -3);
+    }
+    dragTiltDeg = Math.max(-24, Math.min(24, -vx * 0.85));
+    applyDragTransformFrame();
+  };
+
+  const onUp = () => {
+    if (!dragging) return;
+    if (dragRafId) { cancelAnimationFrame(dragRafId); dragRafId = 0; }
+    if (dragAnimTimer) { clearInterval(dragAnimTimer); dragAnimTimer = 0; }
+    const moved = dragMoved;
+    const maxR = Math.max(20, (getCurrentAnchor()?.clientWidth || 520) - 84);
+    const landedRight = Math.max(4, Math.min(maxR, dragStartRight - dragDx));
+    const releasedLift = Math.max(-16, Math.min(260, dragStartLift - dragDy));
+
+    dragging = false;
+    dragMoved = false;
+    lastDragPoseKey = '';
+    dragTiltDeg = 0;
+
+    if (!moved) {
+      dock.classList.remove('gp-no-trans');
+      if (clickTimer) clearTimeout(clickTimer);
+      clickTimer = setTimeout(() => {
+        clickTimer = null;
+        const st = getState();
+        const quotaInfo = getQuotaInfo();
+        const mode = pokeIdx % 5;
+        pokeIdx++;
+        if (mode === 0) {
+          setTempReaction('drink', '吨吨吨～冰奶茶充能喵💧', 3200, '💧');
+        } else if (mode === 1) {
+          setTempReaction('stretch', '伸——懒——腰——✦', 3000, '✦');
+        } else if (mode === 2 && (quotaInfo || st?.main?.turnTokenReport)) {
+          const msg = st?.main?.turnTokenReport
+            ? (st.main.turnTokenReport + (quotaInfo ? ' | ' + quotaInfo.summaryText : ''))
+            : ('🔋 ' + quotaInfo.summaryText);
+          setTempReaction(quotaInfo?.isLow ? 'tired' : 'happy', msg, 4000, '📊');
+        } else if (mode === 3) {
+          setTempReaction('puffed', '哼！别老戳人家脸颊嘛要鼓包了喵(｡•ˇ‸ˇ•｡)', 2800, '💢');
+        } else {
+          const line = POKE_LINES[Math.floor(Math.random() * POKE_LINES.length)];
+          setTempReaction('surprised', line, 2400, '✦');
+        }
+        try { onSound?.('CHIME'); } catch {}
+        try { onInteraction?.('poke'); } catch {}
+      }, 230);
+      return;
+    }
+
+    setCustomRight(landedRight);
+    setCustomLift(0);
+    dragDx = 0;
+    dragDy = 0;
+
+    if (shakeScore >= 8) {
+      try { onSound?.('ANGRY'); } catch {}
+      try { onInteraction?.('shake_redhot'); } catch {}
+      setTempReaction('redhot', '哈——！（炸毛）快双击摸头才消气喵！！', 6000, '💢');
+    } else if (shakeScore >= 5) {
+      try { onSound?.('ANGRY'); } catch {}
+      try { onInteraction?.('shake_dizzy'); } catch {}
+      setTempReaction('dizzy', '晕乎乎的…双击摸头帮我醒醒神喵 >_<', 4800, '💫');
+    } else {
+      render(true);
+    }
+
+    if (releasedLift !== 0) {
+      const dropMs = Math.round(Math.min(480, Math.max(180, 140 + Math.abs(releasedLift) * 1.4)));
+      dock.classList.add('gp-no-trans');
+      dock.style.transform = 'translate3d(0px,' + (-releasedLift).toFixed(1) + 'px,0)';
+      void dock.offsetHeight;
+      dock.classList.remove('gp-no-trans');
+      dock.style.transition = 'transform ' + dropMs + 'ms cubic-bezier(0.36, 0, 0.88, 0.44)';
+      dock.style.transform = 'translate3d(0px,0px,0)';
+      if (dropTimer) clearTimeout(dropTimer);
+      dropTimer = setTimeout(() => {
+        dropTimer = null;
+        dock.style.transition = '';
+        dock.style.transform = '';
+        onLandBounce(480);
+      }, dropMs);
+    } else {
+      dock.classList.remove('gp-no-trans');
+      dock.style.transform = '';
+      onLandBounce(420);
+    }
+  };
+
+  mainEl.addEventListener('mousedown', startDrag);
+  mainEl.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const nextPose = getManualPose() === 'loaf' ? '' : 'loaf';
+    setManualPose(nextPose);
+    setCustomLift(0);
+    setLastActivityAt(Date.now());
+    try { onInteraction?.(nextPose === 'loaf' ? 'loaf' : 'stand'); } catch {}
+    setTempReaction(
+      nextPose === 'loaf' ? 'loaf' : 'happy',
+      nextPose === 'loaf' ? '趴在输入框边上歇会儿喵～' : '站起来伸展一下喵✦',
+      1800,
+      '✦'
+    );
+  });
+  mainEl.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
+    triggerHeadpat();
+  });
+
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+  window.addEventListener('blur', onUp);
+
+  return {
+    getActiveSkin,
+    resolveSprite,
+    syncRigSkin,
+    isDragging: () => dragging,
+    isDragMoved: () => dragMoved,
+    getDragTiltDeg: () => dragTiltDeg,
+    getShakeScore: () => shakeScore,
+    setShakeScore: (v) => { shakeScore = v; },
+    cleanup() {
+      try { if (dragAnimTimer) clearInterval(dragAnimTimer); } catch {}
+      try { if (clickTimer) clearTimeout(clickTimer); } catch {}
+      try { if (dropTimer) clearTimeout(dropTimer); } catch {}
+      try { window.removeEventListener('mousemove', onMove); } catch {}
+      try { window.removeEventListener('mouseup', onUp); } catch {}
+      try { window.removeEventListener('blur', onUp); } catch {}
+    },
+  };
+}

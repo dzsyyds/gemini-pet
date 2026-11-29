@@ -1,0 +1,289 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  projectHashColor,
+  normalizeProjectName,
+  looksLikePlanOrQuestion,
+  createConfirmationStore,
+} from '../hub/confirmation-store.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PLUGIN_ROOT = path.resolve(__dirname, '..');
+
+describe('confirmation-store multi-session state machine', () => {
+  it('assigns deterministic colors and isolates concurrent sessions across workspaces', () => {
+    let now = 10000;
+    const store = createConfirmationStore({
+      getSettings: () => ({ crossSessionAlert: true, bgPlanAlert: 'approval_and_plan', approvalRemindSec: 60 }),
+      nowMs: () => now,
+    });
+
+    assert.equal(projectHashColor('proj-alpha'), projectHashColor('proj-alpha'));
+    assert.equal(normalizeProjectName('C:\\Users\\demo\\my-app', ''), 'my-app');
+    assert.equal(normalizeProjectName('', 'readme.md - demo-ws - Antigravity'), 'demo-ws');
+
+    store.upsert({
+      sessionId: 'sess-1',
+      kind: 'approval',
+      projectName: 'proj-alpha',
+      summary: 'run_command: npm test',
+      toolName: 'run_command',
+      isBackground: true,
+    });
+    store.upsert({
+      sessionId: 'sess-2',
+      kind: 'plan_review',
+      projectName: 'proj-beta',
+      summary: 'PLAN.md 已输出，等你确认',
+      isBackground: true,
+    });
+
+    now += 4000;
+    const snap = store.getSnapshot();
+    assert.equal(snap.totalPendingCount, 2);
+    assert.equal(snap.items[0].sessionId, 'sess-1');
+    assert.equal(snap.items[0].kind, 'approval');
+    assert.equal(snap.items[1].sessionId, 'sess-2');
+    assert.equal(snap.items[1].kind, 'plan_review');
+  });
+
+  it('debounces approval by 3.5s and auto-dismisses silently if tool finishes in time', () => {
+    let now = 20000;
+    const store = createConfirmationStore({
+      getSettings: () => ({ crossSessionAlert: true, bgPlanAlert: 'approval_and_plan', approvalRemindSec: 60 }),
+      nowMs: () => now,
+    });
+
+    store.upsert({
+      sessionId: 'sess-fast',
+      kind: 'approval',
+      projectName: 'fast-proj',
+      summary: 'run_command: echo hi',
+      toolName: 'run_command',
+      isBackground: true,
+    });
+
+    // Hidden before 3.5s
+    now += 1500;
+    assert.equal(store.getSnapshot().totalPendingCount, 0);
+
+    // Tool finishes at 2.2s -> auto-dismiss silently
+    now += 700;
+    store.resolveBySession('sess-fast');
+    now += 3000;
+    assert.equal(store.getSnapshot().totalPendingCount, 0);
+
+    // Another tool actually gets stuck > 3.5s -> surfaces, then resolves on Stop
+    store.upsert({
+      sessionId: 'sess-stuck',
+      kind: 'approval',
+      projectName: 'stuck-proj',
+      summary: 'run_command: rm -rf build',
+      toolName: 'run_command',
+      isBackground: true,
+    });
+    now += 3600;
+    assert.equal(store.getSnapshot().totalPendingCount, 1);
+
+    store.resolveBySession('sess-stuck', { kinds: ['approval'] });
+    assert.equal(store.getSnapshot().totalPendingCount, 0);
+  });
+
+  it('suppresses focused foreground session and surfaces it once switched to background', () => {
+    let now = 50000;
+    const store = createConfirmationStore({
+      getSettings: () => ({ crossSessionAlert: true, bgPlanAlert: 'approval_and_plan', approvalRemindSec: 60 }),
+      nowMs: () => now,
+    });
+
+    store.upsert({
+      sessionId: 'fg-sess',
+      kind: 'approval',
+      projectName: '12345',
+      targetId: 'T1',
+      windowTitle: 'file.ts - 12345 - Antigravity',
+      toolName: 'run_command',
+      immediate: true,
+    });
+
+    store.syncContext({
+      foregroundTitle: 'file.ts - 12345 - Antigravity',
+      isAntigravityForeground: true,
+      targets: [{ targetId: 'T1', title: 'file.ts - 12345 - Antigravity', hasFocus: true }],
+      activeMainId: 'fg-sess',
+    });
+    now += 2000;
+
+    let snap = store.getSnapshot();
+    assert.equal(snap.totalPendingCount, 0);
+    assert.equal(snap.hiddenForegroundCount, 1);
+
+    // User switches to Chrome/another workspace -> T1 loses focus
+    store.syncContext({
+      foregroundTitle: 'Google Chrome',
+      isAntigravityForeground: false,
+      targets: [{ targetId: 'T1', title: 'file.ts - 12345 - Antigravity', hasFocus: false }],
+      activeMainId: 'fg-sess',
+    });
+
+    snap = store.getSnapshot();
+    assert.equal(snap.totalPendingCount, 1);
+    assert.equal(snap.items[0].isBackground, true);
+  });
+
+  it('keeps plan_review single-shot while ticking approval reminder cooldown strictly', () => {
+    let now = 100000;
+    const store = createConfirmationStore({
+      getSettings: () => ({ crossSessionAlert: true, bgPlanAlert: 'approval_and_plan', approvalRemindSec: 60 }),
+      nowMs: () => now,
+    });
+
+    store.upsert({
+      sessionId: 's-plan',
+      kind: 'plan_review',
+      projectName: 'plan-ws',
+      turnKey: 't1',
+      isBackground: true,
+    });
+    store.upsert({
+      sessionId: 's-app',
+      kind: 'approval',
+      projectName: 'app-ws',
+      toolName: 'run_command',
+      immediate: true,
+      isBackground: true,
+    });
+
+    now += 2000;
+    assert.deepEqual(store.tick(now).remindedIds, []);
+
+    // Advance 61s -> only s-app re-reminds
+    now += 61000;
+    const tickRes = store.tick(now);
+    assert.deepEqual(tickRes.remindedIds, ['conf:s-app']);
+    assert.equal(store.getById('s-app').remindCount, 1);
+    assert.equal(store.getById('s-plan').remindCount, 0);
+
+    // Dismissing s-plan with same turnKey keeps it suppressed
+    assert.equal(store.dismiss('conf:s-plan'), true);
+    store.upsert({
+      sessionId: 's-plan',
+      kind: 'plan_review',
+      projectName: 'plan-ws',
+      turnKey: 't1',
+      isBackground: true,
+    });
+    assert.equal(store.getById('s-plan'), null);
+  });
+
+  it('detects plan_review prompts accurately without false positives on polite closings', () => {
+    assert.equal(looksLikePlanOrQuestion('已完成改造，请审阅 PLAN.md 后回复选项确认。'), true);
+    assert.equal(looksLikePlanOrQuestion('Should I apply this patch to production?'), true);
+    assert.equal(looksLikePlanOrQuestion('已全部搞定并验证通过！有问题随时告诉我。'), false);
+    assert.equal(looksLikePlanOrQuestion('All tests passed cleanly. Let me know if you need any tweaks!'), false);
+  });
+});
+
+describe('state-hub confirmation routes & security', () => {
+  let hubProc = null;
+  let hubPort = 0;
+  let hubToken = '';
+  let tempDataDir = '';
+
+  before(async () => {
+    tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-conf-hub-'));
+    await new Promise((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        [path.join(PLUGIN_ROOT, 'hub', 'state-hub.mjs'), `--data-dir=${tempDataDir}`],
+        {
+          cwd: PLUGIN_ROOT,
+          env: {
+            ...process.env,
+            GEMINI_PET_PORT: '0',
+            GEMINI_PET_DISABLE_CDP: '1',
+            GEMINI_PET_PRINT_READY: '1',
+          },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }
+      );
+      hubProc = child;
+      let buf = '';
+      const timer = setTimeout(() => reject(new Error('hub ready timeout')), 10000);
+      child.stdout.on('data', (c) => {
+        buf += c.toString('utf8');
+        const m = /READY:(\d+)/.exec(buf);
+        if (m) {
+          clearTimeout(timer);
+          hubPort = Number(m[1]);
+          hubToken = fs.readFileSync(path.join(tempDataDir, 'hub.token'), 'utf8').trim();
+          resolve();
+        }
+      });
+    });
+  });
+
+  after(() => {
+    if (hubProc && !hubProc.killed) {
+      try { hubProc.kill(); } catch {}
+    }
+    if (tempDataDir) {
+      try { fs.rmSync(tempDataDir, { recursive: true, force: true }); } catch {}
+    }
+  });
+
+  it('enforces auth on /confirmations/* & /foreground and surfaces background approvals until dismissed', async () => {
+    const unauthDismiss = await fetch(`http://127.0.0.1:${hubPort}/confirmations/conf:x/dismiss`, { method: 'POST' });
+    assert.equal(unauthDismiss.status, 401);
+
+    const evilFg = await fetch(`http://127.0.0.1:${hubPort}/foreground`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: 'https://evil.example',
+        'x-gemini-pet-token': hubToken,
+      },
+      body: JSON.stringify({ title: 'Chrome', isAntigravity: false }),
+    });
+    assert.equal(evilFg.status, 403);
+
+    await fetch(`http://127.0.0.1:${hubPort}/foreground`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-gemini-pet-token': hubToken },
+      body: JSON.stringify({ title: 'Other Window', isAntigravity: false }),
+    });
+
+    await fetch(`http://127.0.0.1:${hubPort}/hook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-gemini-pet-token': hubToken },
+      body: JSON.stringify({
+        hookEventName: 'WaitingForApproval',
+        conversationId: 'bg-conv-approval',
+        projectName: 'backend-api',
+        toolName: 'run_command',
+        toolSummary: 'npm run deploy',
+      }),
+    });
+
+    await new Promise((r) => setTimeout(r, 1650));
+    const snap = await (await fetch(`http://127.0.0.1:${hubPort}/state`, {
+      headers: { 'x-gemini-pet-token': hubToken },
+    })).json();
+    assert.ok(Array.isArray(snap.pendingConfirmations));
+    assert.equal(snap.pendingConfirmations.length, 1);
+    assert.equal(snap.pendingConfirmations[0].projectName, 'backend-api');
+
+    const disRes = await fetch(
+      `http://127.0.0.1:${hubPort}/confirmations/${encodeURIComponent(snap.pendingConfirmations[0].id)}/dismiss`,
+      { method: 'POST', headers: { 'x-gemini-pet-token': hubToken } }
+    );
+    assert.equal(disRes.status, 200);
+    const snapAfter = await disRes.json();
+    assert.equal(snapAfter.pendingConfirmations.length, 0);
+  });
+});

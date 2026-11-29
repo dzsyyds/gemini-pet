@@ -1,14 +1,31 @@
-import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createComposerBridge } from './cdp-composer.mjs';
+import {
+  cleanUserInput,
+  describeTool,
+  buildTurnTokenReport,
+  parseTranscriptIncremental as runTranscriptParse,
+} from './transcript-parser.mjs';
+import {
+  TONE_PRESETS,
+  computeAffinity,
+  getEffectiveChatProvider,
+  createChatBrain,
+} from './chat-brain.mjs';
+import {
+  normalizeProjectName,
+  createConfirmationStore,
+} from './confirmation-store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
-const PORT = Number(process.env.GEMINI_PET_PORT || 47921);
+const PORT = Number(process.env.GEMINI_PET_PORT ?? 47921);
 
 function resolveDataDir() {
   const arg = process.argv.find((a) => a.startsWith('--data-dir='));
@@ -22,13 +39,42 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const SETTINGS_PATH = path.join(DATA_DIR, 'settings.json');
 const STATS_PATH = path.join(DATA_DIR, 'stats.json');
 const MEMORY_PATH = path.join(DATA_DIR, 'memory.json');
+const TOKEN_PATH = path.join(DATA_DIR, 'hub.token');
 const PET_EXE_PATH = path.join(PLUGIN_ROOT, 'win32', 'bin', 'GeminiPet.exe');
 const DESKTOP_HTML_PATH = path.join(PLUGIN_ROOT, 'ui', 'desktop.html');
+const SKINS_ROOT = path.join(PLUGIN_ROOT, 'assets', 'sprites', 'skins');
 const PET_PID_PATH = path.join(
   process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
   'GeminiPetWebView2',
   'pet.pid'
 );
+
+function loadOrCreateHubToken() {
+  if (process.env.GEMINI_PET_TOKEN && /^[a-f0-9]{32,}$/i.test(process.env.GEMINI_PET_TOKEN.trim())) {
+    return process.env.GEMINI_PET_TOKEN.trim();
+  }
+  try {
+    if (fs.existsSync(TOKEN_PATH)) {
+      const existing = fs.readFileSync(TOKEN_PATH, 'utf8').trim();
+      if (/^[a-f0-9]{32,}$/i.test(existing)) return existing;
+    }
+  } catch {}
+  const fresh = crypto.randomBytes(32).toString('hex');
+  try {
+    fs.writeFileSync(TOKEN_PATH, fresh + '\n', { encoding: 'utf8', mode: 0o600 });
+  } catch {}
+  return fresh;
+}
+
+const HUB_TOKEN = loadOrCreateHubToken();
+
+const DEFAULT_PROCESS_BLACKLIST = [
+  'cs2.exe',
+  'valorant.exe',
+  'genshinimpact.exe',
+  'starrail.exe',
+  'obs64.exe',
+];
 
 const DEFAULT_SETTINGS = {
   displayMode: 'both', // 'both' | 'in_app' | 'desktop'
@@ -41,17 +87,56 @@ const DEFAULT_SETTINGS = {
   pomodoroMin: 45,     // 久坐/喝水提醒间隔分钟数 (0=关闭)
   skin: 'default',     // 角色皮肤包 ('default' | 'sakura' | 'cyber' | 'moonlight' | ...)
   pixelProps: true,    // 输入框边沿像素小伙伴 & 小盆栽挂件
+  processBlacklist: DEFAULT_PROCESS_BLACKLIST, // 前台进程黑名单（自动隐身休眠）
+  tonePreset: 'catgirl', // 对话语气预设
+  customPrompt: '',      // 自定义人设补充
+  bubbleActivity: 'normal', // 主动气泡活跃度 ('quiet' | 'normal' | 'lively')
+  soundEnabled: true,    // Web Audio 合成轻音效开关
+  crossSessionAlert: true, // 跨对话/多窗口待确认提醒总开关
+  bgPlanAlert: 'approval_and_plan', // 后台提醒粒度 ('approval_only' | 'approval_and_plan' | 'all')
+  alertSound: true,      // 跨对话待确认提示音
+  approvalRemindSec: 120, // 审批未处理二次轻催间隔秒数 (0=不重催)
+  chatProvider: {
+    protocol: 'gemini',  // 'gemini' | 'openai'
+    baseUrl: '',
+    apiKey: '',
+    model: 'gemini-2.5-flash',
+    maxOutputTokens: 384,
+  },
   desktopVisible: true,
   scale: 1.0,
 };
 
-let settings = { ...DEFAULT_SETTINGS };
+let settings = { ...DEFAULT_SETTINGS, chatProvider: { ...DEFAULT_SETTINGS.chatProvider } };
 try {
   if (fs.existsSync(SETTINGS_PATH)) {
-    settings = { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8')) };
+    const parsed = JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8'));
+    settings = {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      chatProvider: { ...DEFAULT_SETTINGS.chatProvider, ...(parsed.chatProvider || {}) },
+    };
+    if (!Array.isArray(settings.processBlacklist)) {
+      settings.processBlacklist = [...DEFAULT_PROCESS_BLACKLIST];
+    }
   }
 } catch {
-  settings = { ...DEFAULT_SETTINGS };
+  settings = { ...DEFAULT_SETTINGS, chatProvider: { ...DEFAULT_SETTINGS.chatProvider } };
+}
+
+function sanitizeSettingsForClient(cfg = settings) {
+  const eff = getEffectiveChatProvider(cfg, process.env);
+  const { chatProvider: _rawCp, ...rest } = cfg;
+  return {
+    ...rest,
+    chatProvider: {
+      protocol: eff.protocol,
+      baseUrl: eff.baseUrl,
+      model: eff.model,
+      maxOutputTokens: eff.maxOutputTokens,
+      apiKeyConfigured: Boolean(eff.apiKey),
+    },
+  };
 }
 
 function todayKey() {
@@ -82,6 +167,68 @@ function saveStats() {
   } catch {}
 }
 
+let cachedSkinsList = null;
+let cachedSkinsAt = 0;
+
+export function scanAvailableSkins(skinsRoot = SKINS_ROOT) {
+  const now = Date.now();
+  if (skinsRoot === SKINS_ROOT && cachedSkinsList && now - cachedSkinsAt < 5000) {
+    return cachedSkinsList;
+  }
+  const items = [
+    {
+      id: 'default',
+      name: '星光原版',
+      author: 'lokicorvus/crosspet',
+      license: 'CC BY-NC-SA 4.0',
+      description: '薰衣草紫经典 Gemini 娘',
+      preview: 'idle.webp',
+      order: 0,
+      hasCustomJson: false,
+    },
+  ];
+  try {
+    if (fs.existsSync(skinsRoot)) {
+      const dirs = fs.readdirSync(skinsRoot, { withFileTypes: true });
+      for (const ent of dirs) {
+        if (!ent.isDirectory()) continue;
+        const cleanId = ent.name.replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!cleanId || cleanId !== ent.name || cleanId === 'default') continue;
+        const dirPath = path.join(skinsRoot, cleanId);
+        const files = fs.readdirSync(dirPath);
+        if (!files.some((f) => f.toLowerCase().endsWith('.webp'))) continue;
+
+        let meta = {};
+        let hasCustomJson = false;
+        const jsonPath = path.join(dirPath, 'skin.json');
+        if (fs.existsSync(jsonPath)) {
+          try {
+            meta = JSON.parse(fs.readFileSync(jsonPath, 'utf8')) || {};
+            hasCustomJson = true;
+          } catch {}
+        }
+        items.push({
+          id: cleanId,
+          name: typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim().slice(0, 24) : cleanId,
+          author: typeof meta.author === 'string' ? meta.author.trim().slice(0, 48) : '',
+          license: typeof meta.license === 'string' ? meta.license.trim().slice(0, 48) : '',
+          description: typeof meta.description === 'string' ? meta.description.trim().slice(0, 100) : '',
+          preview: typeof meta.preview === 'string' ? meta.preview.trim() : 'idle.webp',
+          order: typeof meta.order === 'number' && Number.isFinite(meta.order) ? meta.order : 100,
+          spriteCount: files.filter((f) => f.toLowerCase().endsWith('.webp')).length,
+          hasCustomJson,
+        });
+      }
+    }
+  } catch {}
+  items.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+  if (skinsRoot === SKINS_ROOT) {
+    cachedSkinsList = items;
+    cachedSkinsAt = now;
+  }
+  return items;
+}
+
 /** @type {Map<string, any>} */
 const conversations = new Map();
 /** @type {Set<http.ServerResponse>} */
@@ -95,19 +242,68 @@ let lastBreakAt = Date.now();
 let lastBreakRemindAt = 0;
 let lastVisionResult = null; // { text, title, ts }
 
-let memory = { recentErrors: [], topTools: {}, lastTopics: [], totalTurns: 0 };
+let memory = { recentErrors: [], topTools: {}, lastTopics: [], totalTurns: 0, chatTurns: 0, facts: [] };
 try {
   if (fs.existsSync(MEMORY_PATH)) {
     memory = { ...memory, ...JSON.parse(fs.readFileSync(MEMORY_PATH, 'utf8')) };
+    if (!Array.isArray(memory.facts)) memory.facts = [];
   }
 } catch {}
+
+const INTERACTION_LABELS = {
+  pat: '被主人温柔摸头',
+  shake_dizzy: '被主人拎起来晃得头晕',
+  shake_redhot: '被狂甩到炸毛红温',
+  drag: '被主人拎起来换位置',
+  loaf: '趴在边上小憩',
+  stand: '站起来伸展',
+  poke: '被主人戳了戳',
+  props: '和像素小伙伴互动',
+};
+
+const recentInteractions = [];
+
+function recordInteraction(kind, detail = '') {
+  const now = Date.now();
+  const k = String(kind || 'poke').slice(0, 24);
+  const label = detail ? String(detail).slice(0, 40) : (INTERACTION_LABELS[k] || k);
+  recentInteractions.push({ kind: k, label, ts: now });
+  while (recentInteractions.length > 10 || (recentInteractions.length > 0 && now - recentInteractions[0].ts > 30000)) {
+    recentInteractions.shift();
+  }
+}
+
+function addMemoryFacts(newFacts = []) {
+  if (!Array.isArray(newFacts) || !newFacts.length) return;
+  if (!Array.isArray(memory.facts)) memory.facts = [];
+  const norm = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, '');
+  const existing = new Set(memory.facts.map((f) => norm(f.text || f)));
+  let added = false;
+  for (const raw of newFacts) {
+    const clean = String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    if (!clean) continue;
+    const key = norm(clean);
+    if (existing.has(key)) continue;
+    existing.add(key);
+    memory.facts.push({ id: crypto.randomUUID().slice(0, 8), text: clean, ts: Date.now() });
+    added = true;
+  }
+  if (memory.facts.length > 30) {
+    memory.facts = memory.facts.slice(-30);
+  }
+  if (added) {
+    saveMemory();
+    broadcastState();
+  }
+}
 
 function saveMemory() {
   try {
     memory.recentErrors = (memory.recentErrors || []).slice(-6);
     memory.lastTopics = (memory.lastTopics || []).slice(-6);
+    memory.facts = (memory.facts || []).slice(-30);
     const raw = JSON.stringify(memory);
-    if (Buffer.byteLength(raw, 'utf8') < 18000) {
+    if (Buffer.byteLength(raw, 'utf8') < 24000) {
       fs.writeFileSync(MEMORY_PATH, raw, 'utf8');
     }
   } catch {}
@@ -188,101 +384,6 @@ function formatMainTurnPraise() {
   return lines[lastPraiseIdx];
 }
 
-function unquoteArg(v) {
-  if (v === undefined || v === null) return '';
-  if (typeof v !== 'string') return JSON.stringify(v);
-  const trimmed = v.trim();
-  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith('{') && trimmed.endsWith('}'))) {
-    try {
-      const parsed = JSON.parse(trimmed);
-      return typeof parsed === 'string' ? parsed : JSON.stringify(parsed);
-    } catch {
-      return trimmed;
-    }
-  }
-  return trimmed;
-}
-
-function shortBase(p) {
-  const s = unquoteArg(p).replace(/\\/g, '/');
-  if (!s) return '';
-  const parts = s.split('/').filter(Boolean);
-  return parts[parts.length - 1] || s;
-}
-
-function cleanUserInput(text) {
-  if (!text) return '';
-  let s = String(text);
-  const m = s.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/);
-  if (m) s = m[1];
-  s = s.replace(/\s+/g, ' ').trim();
-  return s.length > 48 ? s.slice(0, 48) + '…' : s;
-}
-
-function fileUriToPath(uri) {
-  if (!uri || !uri.startsWith('file://')) return uri;
-  let p = decodeURIComponent(uri.replace(/^file:\/+/, ''));
-  if (/^[a-zA-Z]:/.test(p)) return p.replace(/\//g, '\\');
-  return '/' + p;
-}
-
-function describeTool(toolName, rawArgs = {}) {
-  const name = String(toolName || '').toLowerCase();
-  const p = shortBase(rawArgs.Path || rawArgs.path || rawArgs.TargetFile || rawArgs.AbsolutePath);
-  const cmd = unquoteArg(rawArgs.toolSummary || rawArgs.CommandLine || rawArgs.command);
-  const q = unquoteArg(rawArgs.query || rawArgs.Url || rawArgs.url);
-  const role = unquoteArg(rawArgs.Role || rawArgs.role);
-  const typeName = unquoteArg(rawArgs.TypeName || rawArgs.typeName);
-  const intent = unquoteArg(rawArgs.intention || rawArgs.Description);
-
-  if (name === 'read_file' || name === 'view_file') {
-    return { status: 'reading', text: p ? `正在阅读 ${p}` : '正在查阅文件…' };
-  }
-  if (name === 'edit_file' || name === 'write_file' || name === 'replace_file_content' || name === 'multi_replace_file_content') {
-    return { status: 'writing', text: p ? `正在编写 ${p}` : '正在修改代码…' };
-  }
-  if (name === 'run_command' || name === 'send_command_input') {
-    const shortCmd = cmd.length > 28 ? cmd.slice(0, 28) + '…' : cmd;
-    return { status: 'terminal', text: shortCmd ? `正在执行：${shortCmd}` : '正在运行终端命令…' };
-  }
-  if (name === 'search_web' || name === 'search_marketplace') {
-    const shortQ = q.length > 26 ? q.slice(0, 26) + '…' : q;
-    return { status: 'searching', text: shortQ ? `正在检索：${shortQ}` : '正在联网查找资料…' };
-  }
-  if (name === 'webview_browser') {
-    const shortI = intent.length > 28 ? intent.slice(0, 28) + '…' : intent;
-    return { status: 'browser', text: shortI ? `正在浏览网页：${shortI}` : '正在操作浏览器…' };
-  }
-  if (name === 'invoke_subagent') {
-    return {
-      status: 'delegating',
-      text: `正在派发子代理：${role || typeName || '小助手'}`,
-    };
-  }
-  if (name === 'send_message') {
-    return { status: 'delegating', text: '正在和子代理沟通进度…' };
-  }
-  if (name === 'swarm') {
-    return { status: 'delegating', text: '正在调度代理团队协作…' };
-  }
-  if (name === 'ask_question') {
-    return { status: 'waiting', text: '正在等你选择或回答问题呀~' };
-  }
-  if (name === 'update_focus' || name === 'update_steps') {
-    const focus = unquoteArg(rawArgs.focus);
-    return { status: 'thinking', text: focus ? `推进中：${focus}` : '正在整理任务进度…' };
-  }
-  if (name === 'manage_task' || name === 'manage_subagents') {
-    return { status: 'reading', text: '正在查看后台任务与子代理状态…' };
-  }
-  if (name === 'call_mcp_tool') {
-    const tn = unquoteArg(rawArgs.ToolName);
-    return { status: 'writing', text: tn ? `正在调用 MCP 工具：${tn}` : '正在调用插件工具…' };
-  }
-  if (!name) return null;
-  return { status: 'writing', text: `正在执行 ${toolName}…` };
-}
-
 function getOrCreateConv(id, defaults = {}) {
   if (!id) return null;
   let conv = conversations.get(id);
@@ -326,198 +427,57 @@ function getOrCreateConv(id, defaults = {}) {
   return conv;
 }
 
-function formatTokensShort(n) {
-  const num = Number(n || 0);
-  if (!Number.isFinite(num) || num <= 0) return '0';
-  if (num >= 1e6) return (num / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
-  if (num >= 1e3) return (num / 1e3).toFixed(1).replace(/\.0$/, '') + 'k';
-  return String(Math.round(num));
-}
-
-function buildTurnTokenReport(conv) {
-  const inTok = Number(conv?.turnInputTokens || 0);
-  const outTok = Number(conv?.turnOutputTokens || 0);
-  const cacheTok = Number(conv?.turnCacheReadTokens || 0);
-  const freshTok = inTok + outTok;
-  if (freshTok <= 0 && cacheTok <= 0) return '';
-  return `📊 本轮耗 ${formatTokensShort(freshTok)} tok（输出 ${formatTokensShort(outTok)} · 新输入 ${formatTokensShort(inTok)}${cacheTok > 0 ? ` · 缓存 ${formatTokensShort(cacheTok)}` : ''}）`;
-}
-
 function parseTranscriptIncremental(conv) {
-  if (!conv.transcriptPath || !fs.existsSync(conv.transcriptPath)) return false;
-  let changed = false;
-  try {
-    const stat = fs.statSync(conv.transcriptPath);
-    if (stat.size <= conv.transcriptOffset) return false;
-    const isInitialCatchup = conv.transcriptOffset === 0;
-    const fd = fs.openSync(conv.transcriptPath, 'r');
-    const len = stat.size - conv.transcriptOffset;
-    const buf = Buffer.alloc(len);
-    fs.readSync(fd, buf, 0, len, conv.transcriptOffset);
-    fs.closeSync(fd);
-
-    const text = buf.toString('utf8');
-    const lastNewline = text.lastIndexOf('\n');
-    if (lastNewline === -1) return false;
-    const chunk = text.slice(0, lastNewline + 1);
-    conv.transcriptOffset += Buffer.byteLength(chunk, 'utf8');
-
-    const now = Date.now();
-    for (const line of chunk.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      let step;
-      try {
-        step = JSON.parse(trimmed);
-      } catch {
-        continue;
-      }
-
-      const stepTime = step.created_at ? Date.parse(step.created_at) : now;
-      const isRecent = !Number.isNaN(stepTime) && now - stepTime < 90000;
-
-      if (step.type === 'USER_INPUT' && step.content) {
-        const cleaned = cleanUserInput(step.content);
-        if (cleaned) {
-          conv.lastPrompt = cleaned;
-          if (!conv.completedByParent) {
-            conv.active = true;
-            conv.finishedAt = null;
-            conv.turnStartedAt = stepTime || now;
-            conv.turnToolCount = 0;
-            conv.turnInputTokens = 0;
-            conv.turnCacheReadTokens = 0;
-            conv.turnOutputTokens = 0;
-            conv.turnLlmCalls = 0;
-            conv.lastTurnTokenReport = '';
-            if (!conv.parentId) {
-              conv.status = 'thinking';
-              conv.actionText = `收到新任务：${cleaned}`;
-              conv.praiseLine = '';
-              activeMainId = conv.id;
-            }
-          }
-          changed = true;
-        }
-      } else if (step.type === 'PLANNER_RESPONSE') {
-        if (step.model) conv.modelName = step.model;
-        const inTok = Number(step.input_tokens || 0);
-        const cacheTok = Number(step.cache_read_tokens || 0);
-        const outTok = Number(step.output_tokens || 0);
-        if (inTok > 0 || cacheTok > 0 || outTok > 0) {
-          conv.turnInputTokens = (conv.turnInputTokens || 0) + inTok;
-          conv.turnCacheReadTokens = (conv.turnCacheReadTokens || 0) + cacheTok;
-          conv.turnOutputTokens = (conv.turnOutputTokens || 0) + outTok;
-          conv.turnLlmCalls = (conv.turnLlmCalls || 0) + 1;
-        }
-        const calls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
-
-        if (calls.length > 0) {
-          for (const tc of calls) {
-            if (tc.name === 'invoke_subagent') {
-              conv.pendingSubagentMeta.push({
-                role: unquoteArg(tc.args?.Role) || '子代理助手',
-                typeName: unquoteArg(tc.args?.TypeName) || 'subagent',
-                createdAt: stepTime || now,
-              });
-            }
-          }
-          if (!conv.completedByParent) {
-            conv.active = true;
-            conv.finishedAt = null;
-            conv.turnToolCount += calls.length;
-            if (!isInitialCatchup) stats.toolCalls += calls.length;
-            const mainCall =
-              calls.find((c) => c.name !== 'update_focus' && c.name !== 'update_steps') || calls[calls.length - 1];
-            conv.pendingToolName = mainCall.name || '';
-            conv.pendingToolSince = isRecent ? (stepTime || now) : 0;
-            const desc = describeTool(mainCall.name, mainCall.args || {});
-            if (desc) {
-              conv.status = desc.status;
-              conv.actionText = desc.text;
-              conv.lastWorkSummary = desc.text;
-              conv.praiseLine = '';
-              changed = true;
-            }
-          }
-        } else if (step.content && !conv.completedByParent) {
-          // Final text answer emitted without tool calls
-          conv.active = false;
-          conv.pendingToolName = '';
-          conv.pendingToolSince = 0;
-          conv.finishedAt = stepTime || now;
-          conv.status = isRecent ? 'celebrating' : 'idle';
-          const tokRep = buildTurnTokenReport(conv);
-          if (tokRep) conv.lastTurnTokenReport = tokRep;
-          conv.actionText = isRecent
-            ? (settings.tokenReport !== false && tokRep ? tokRep : '本轮回复完成！随时等待下一步指令~')
-            : '正在待机，随时准备开工喵~';
-          changed = true;
-        } else if (step.thinking && !conv.completedByParent) {
-          conv.active = true;
-          conv.status = 'thinking';
-          conv.actionText = '正在认真思考与整理回复…';
-          conv.praiseLine = '';
-          changed = true;
-        }
-      } else if (step.type === 'GENERIC' && typeof step.content === 'string') {
-        if (step.content.includes('Created the following subagent') && step.content.includes('conversationId')) {
-          const cidMatch = step.content.match(/"conversationId":\s*"([^"]+)"/);
-          const logMatch = step.content.match(/"logAbsoluteUri":\s*"([^"]+)"/);
-          if (cidMatch) {
-            const subId = cidMatch[1];
-            const meta = conv.pendingSubagentMeta.shift() || { role: '子代理小分身', typeName: 'subagent', createdAt: stepTime };
-            const subAgeOk = now - (meta.createdAt || stepTime || now) < 600000;
-            const subConv = getOrCreateConv(subId, {
-              parentId: conv.id,
-              role: meta.role,
-              typeName: meta.typeName,
-              transcriptPath: logMatch ? fileUriToPath(logMatch[1]) : '',
-              forceRole: true,
-            });
-            if (!subConv.completedByParent) {
-              subConv.active = subAgeOk;
-              subConv.status = subAgeOk ? 'thinking' : 'idle';
-              subConv.actionText = `已出动！正在执行「${meta.role}」…`;
-              subConv.updatedAt = stepTime || now;
-              if (!isInitialCatchup) stats.subagentsSpawned += 1;
-            }
-            changed = true;
-          }
-        }
-      } else if (step.type === 'SYSTEM_MESSAGE' && typeof step.content === 'string') {
-        const senderMatch = step.content.match(/sender=([0-9a-f-]{36})(?![/\w-])/);
-        if (senderMatch) {
-          const sub = conversations.get(senderMatch[1]);
-          if (sub && sub.id !== conv.id && sub.parentId) {
-            sub.completedByParent = true;
-            sub.status = isRecent ? 'praised' : 'celebrating';
-            sub.actionText = isRecent ? '完成！被主身摸头夸奖中~ ✨' : '任务完成！向主身汇报成果中~';
-            sub.active = false;
-            sub.finishedAt = stepTime || now;
-            sub.updatedAt = stepTime || now;
-            if (!conv.parentId && isRecent) {
-              conv.status = 'praising';
-              conv.actionText = `@${sub.role} 这部分已接手，辛苦啦~`;
-              conv.praiseLine = formatSwarmPraise(sub);
-              conv.praiseUntil = now + 9500;
-            }
-            changed = true;
-          }
-        }
-      }
-
-      if (changed) {
-        conv.updatedAt = stepTime || now;
-        conv.lastActivityAt = now;
-      }
-    }
-    if (!isInitialCatchup && changed) saveStats();
-  } catch (e) {
-    lastParseError = String(e && e.stack ? e.stack : e);
-    return changed;
-  }
-  return changed;
+  return runTranscriptParse(conv, {
+    conversations,
+    stats,
+    settings,
+    getOrCreateConv,
+    formatSwarmPraise,
+    saveStats,
+    onActiveMain: (id) => { activeMainId = id; },
+    onSessionAdvanced: (c) => {
+      confirmationStore.resolveBySession(c.id);
+    },
+    onToolCallStarted: (c, mainCall, desc) => {
+      confirmationStore.upsert({
+        sessionId: c.id,
+        kind: 'approval',
+        workspacePath: c.workspacePath,
+        projectName: c.projectName || normalizeProjectName(c.workspacePath, ''),
+        sessionTitle: c.lastPrompt || c.role,
+        summary: desc?.text || mainCall.name,
+        toolName: mainCall.name,
+        immediate: false,
+      });
+      syncConfirmationContext();
+    },
+    onPlanReview: (c, summary) => {
+      confirmationStore.upsert({
+        sessionId: c.id,
+        kind: 'plan_review',
+        workspacePath: c.workspacePath,
+        projectName: c.projectName || normalizeProjectName(c.workspacePath, ''),
+        sessionTitle: c.lastPrompt || c.role,
+        summary: summary || '方案待审阅，等你拍板',
+        turnKey: String(c.turnStartedAt || ''),
+      });
+      syncConfirmationContext();
+    },
+    onTurnDone: (c) => {
+      confirmationStore.upsert({
+        sessionId: c.id,
+        kind: 'turn_done',
+        workspacePath: c.workspacePath,
+        projectName: c.projectName || normalizeProjectName(c.workspacePath, ''),
+        sessionTitle: c.lastPrompt || c.role,
+        summary: c.actionText || '后台对话已完成本轮运行',
+        turnKey: String(c.turnStartedAt || ''),
+      });
+      syncConfirmationContext();
+    },
+    onError: (errStr) => { lastParseError = errStr; },
+  });
 }
 
 function handleHookEvent(payload) {
@@ -538,6 +498,12 @@ function handleHookEvent(payload) {
     modelName: payload.modelName || '',
   });
 
+  if (payload.workspacePath || (Array.isArray(payload.workspacePaths) && payload.workspacePaths[0])) {
+    conv.workspacePath = payload.workspacePath || payload.workspacePaths[0];
+  }
+  if (payload.projectName || conv.workspacePath) {
+    conv.projectName = payload.projectName || normalizeProjectName(conv.workspacePath, '');
+  }
   if (payload.transcriptPath && !conv.transcriptPath) {
     conv.transcriptPath = payload.transcriptPath;
   }
@@ -551,6 +517,7 @@ function handleHookEvent(payload) {
   parseTranscriptIncremental(conv);
 
   if (eventName === 'SessionStart') {
+    confirmationStore.resolveBySession(conv.id);
     conv.active = true;
     conv.completedByParent = false;
     conv.finishedAt = null;
@@ -563,6 +530,7 @@ function handleHookEvent(payload) {
       conv.praiseLine = '';
     }
   } else if (eventName === 'PreInvocation') {
+    confirmationStore.resolveBySession(conv.id);
     if (!conv.parentId || !conv.completedByParent) {
       if (!conv.active) {
         conv.turnStartedAt = now;
@@ -594,8 +562,21 @@ function handleHookEvent(payload) {
         conv.actionText = `⏳ 主人！「${tName}」正在等 Allow/Reject 确认喵！`;
         conv.praiseLine = '';
       }
+      const sumText = payload.toolSummary ? `${tName}: ${payload.toolSummary}` : tName;
+      confirmationStore.upsert({
+        sessionId: conv.id,
+        kind: 'approval',
+        workspacePath: conv.workspacePath,
+        projectName: conv.projectName || normalizeProjectName(conv.workspacePath, ''),
+        sessionTitle: conv.lastPrompt || conv.role,
+        summary: sumText,
+        toolName: tName,
+        immediate: eventName !== 'PreToolUse',
+      });
+      syncConfirmationContext();
     }
   } else if (eventName === 'PostToolUse') {
+    confirmationStore.resolveBySession(conv.id);
     if (!conv.parentId || !conv.completedByParent) {
       conv.active = true;
       conv.finishedAt = null;
@@ -623,6 +604,7 @@ function handleHookEvent(payload) {
   } else if (eventName === 'PostInvocation') {
     parseTranscriptIncremental(conv);
   } else if (eventName === 'Stop') {
+    confirmationStore.resolveBySession(conv.id, { kinds: ['approval'] });
     parseTranscriptIncremental(conv);
     conv.active = false;
     conv.finishedAt = now;
@@ -657,7 +639,19 @@ function handleHookEvent(payload) {
       if (tokRep) conv.lastTurnTokenReport = tokRep;
       conv.actionText = settings.tokenReport !== false && tokRep ? tokRep : '本轮任务完成！快来看看成果吧~';
       conv.praiseLine = formatMainTurnPraise();
+      if (!confirmationStore.getById(conv.id)) {
+        confirmationStore.upsert({
+          sessionId: conv.id,
+          kind: 'turn_done',
+          workspacePath: conv.workspacePath,
+          projectName: conv.projectName || normalizeProjectName(conv.workspacePath, ''),
+          sessionTitle: conv.lastPrompt || conv.role,
+          summary: conv.actionText,
+          turnKey: String(conv.turnStartedAt || now),
+        });
+      }
     }
+    syncConfirmationContext();
     conv.pendingToolName = '';
     conv.pendingToolSince = 0;
   }
@@ -669,7 +663,6 @@ function handleHookEvent(payload) {
 
 function buildSnapshot() {
   const now = Date.now();
-  // Cooldown & 3-tier idle/bored/sleep state machine (inspired by Antigravity Pet & Clawd-on-Desk)
   for (const conv of conversations.values()) {
     if (conv.parentId) {
       if (conv.status === 'praised' && conv.finishedAt && now - conv.finishedAt > 11000) {
@@ -708,7 +701,6 @@ function buildSnapshot() {
           conv.actionText = `⏳ 主人！「${conv.pendingToolName || '工具'}」可能卡在审批确认啦，快看看喵！`;
         }
       } else if (conv.active && now - conv.lastActivityAt > 120000) {
-        // Safety fallback if Stop hook was missed
         conv.active = false;
         conv.finishedAt = now;
         conv.pendingToolName = '';
@@ -748,9 +740,19 @@ function buildSnapshot() {
   const breakDue = pomo > 0 && workMinutes >= pomo && (now - lastBreakRemindAt > 600000);
   if (breakDue) lastBreakRemindAt = now;
 
+  const confSnap = confirmationStore.getSnapshot(now);
+
   return {
     ts: now,
-    settings: { ...settings, desktopRunning: desktopRunningCached },
+    settings: { ...sanitizeSettingsForClient(settings), desktopRunning: desktopRunningCached },
+    availableSkins: scanAvailableSkins(),
+    chatOnline: chatBrain.isOnline(),
+    tonePresets: Object.values(TONE_PRESETS).map(({ id, label, desc }) => ({ id, label, desc })),
+    affinity: computeAffinity(stats, memory),
+    conversations: chatBrain.store.list().slice(0, 15),
+    pendingConfirmations: confSnap.items,
+    totalPendingCount: confSnap.totalPendingCount,
+    hiddenForegroundConfirmations: confSnap.hiddenForegroundCount,
     stats: { ...stats },
     energy: {
       workMinutes,
@@ -760,6 +762,9 @@ function buildSnapshot() {
     memory: {
       quip: buildContextQuip(now),
       totalTurns: memory.totalTurns || 0,
+      chatTurns: memory.chatTurns || 0,
+      facts: (memory.facts || []).slice(-30),
+      recentErrors: (memory.recentErrors || []).slice(-6),
     },
     visionResult: lastVisionResult && (now - lastVisionResult.ts < 15000) ? lastVisionResult : null,
     main: main
@@ -820,6 +825,7 @@ function broadcastState() {
 function recordHeadpat() {
   stats.headpats += 1;
   saveStats();
+  recordInteraction('pat');
   lastBreakAt = Date.now();
   const main = activeMainId ? conversations.get(activeMainId) : null;
   if (main && (main.status === 'bored' || main.status === 'sleeping')) {
@@ -842,12 +848,18 @@ async function applySettingsPatch(body = {}) {
   if (typeof body.desktopAttach === 'boolean') settings.desktopAttach = body.desktopAttach;
   if (typeof body.typingSync === 'boolean') settings.typingSync = body.typingSync;
   if (typeof body.pixelProps === 'boolean') settings.pixelProps = body.pixelProps;
+  if (Array.isArray(body.processBlacklist)) {
+    settings.processBlacklist = body.processBlacklist
+      .map((s) => String(s || '').trim().toLowerCase())
+      .filter((s) => s && s.length <= 64)
+      .slice(0, 32);
+  }
   if (typeof body.pomodoroMin === 'number' && Number.isFinite(body.pomodoroMin)) {
     settings.pomodoroMin = Math.max(0, Math.min(120, Math.round(body.pomodoroMin)));
   }
   if (typeof body.skin === 'string') {
     const cleanSkin = body.skin.replace(/[^a-zA-Z0-9_-]/g, '');
-    if (cleanSkin === 'default' || fs.existsSync(path.join(PLUGIN_ROOT, 'assets', 'sprites', 'skins', cleanSkin))) {
+    if (cleanSkin === 'default' || fs.existsSync(path.join(SKINS_ROOT, cleanSkin))) {
       settings.skin = cleanSkin || 'default';
     }
   }
@@ -857,6 +869,56 @@ async function applySettingsPatch(body = {}) {
   if (typeof body.desktopVisible === 'boolean') settings.desktopVisible = body.desktopVisible;
   if (typeof body.scale === 'number' && body.scale >= 0.6 && body.scale <= 1.6) {
     settings.scale = Math.round(body.scale * 100) / 100;
+  }
+  if (typeof body.tonePreset === 'string' && TONE_PRESETS[body.tonePreset]) {
+    settings.tonePreset = body.tonePreset;
+  }
+  if (typeof body.customPrompt === 'string') {
+    settings.customPrompt = body.customPrompt.trim().slice(0, 600);
+  }
+  if (['quiet', 'normal', 'lively'].includes(body.bubbleActivity)) {
+    settings.bubbleActivity = body.bubbleActivity;
+  }
+  if (typeof body.soundEnabled === 'boolean') {
+    settings.soundEnabled = body.soundEnabled;
+  }
+  if (typeof body.crossSessionAlert === 'boolean') {
+    settings.crossSessionAlert = body.crossSessionAlert;
+  }
+  if (['approval_only', 'approval_and_plan', 'all'].includes(body.bgPlanAlert)) {
+    settings.bgPlanAlert = body.bgPlanAlert;
+  }
+  if (typeof body.alertSound === 'boolean') {
+    settings.alertSound = body.alertSound;
+  }
+  if (typeof body.approvalRemindSec === 'number' && Number.isFinite(body.approvalRemindSec)) {
+    settings.approvalRemindSec = Math.max(0, Math.min(600, Math.round(body.approvalRemindSec)));
+  }
+  if (body.chatProvider && typeof body.chatProvider === 'object') {
+    const cp = body.chatProvider;
+    if (!settings.chatProvider || typeof settings.chatProvider !== 'object') {
+      settings.chatProvider = { ...DEFAULT_SETTINGS.chatProvider };
+    }
+    if (cp.protocol === 'gemini' || cp.protocol === 'openai') {
+      settings.chatProvider.protocol = cp.protocol;
+    }
+    if (typeof cp.baseUrl === 'string') {
+      const cleaned = cp.baseUrl.trim().slice(0, 240);
+      if (!cleaned || /^https?:\/\//i.test(cleaned)) {
+        settings.chatProvider.baseUrl = cleaned.replace(/\/+$/, '');
+      }
+    }
+    if (typeof cp.model === 'string' && cp.model.trim()) {
+      settings.chatProvider.model = cp.model.trim().slice(0, 96);
+    }
+    if (typeof cp.maxOutputTokens === 'number' && Number.isFinite(cp.maxOutputTokens)) {
+      settings.chatProvider.maxOutputTokens = Math.max(320, Math.min(512, Math.round(cp.maxOutputTokens)));
+    }
+    if (cp.clearApiKey === true) {
+      settings.chatProvider.apiKey = '';
+    } else if (typeof cp.apiKey === 'string' && cp.apiKey.trim()) {
+      settings.chatProvider.apiKey = cp.apiKey.trim().slice(0, 256);
+    }
   }
 
   if (body.launchDesktop === true || settings.displayMode === 'desktop' || settings.displayMode === 'both') {
@@ -948,28 +1010,215 @@ async function handleVisionRequest(body = {}) {
   return { ok: true, visionResult: lastVisionResult };
 }
 
-const composerBridge = createComposerBridge({
-  getSnapshot: buildSnapshot,
-  onCommand: async (cmd) => {
-    if (!cmd || typeof cmd !== 'object') return;
-    if (cmd.type === 'settings' && cmd.patch) await applySettingsPatch(cmd.patch);
-    else if (cmd.type === 'headpat') recordHeadpat();
-    else if (cmd.type === 'break') { lastBreakAt = Date.now(); broadcastState(); }
-    else if (cmd.type === 'demo') triggerDemo();
-    else if (cmd.type === 'visionCapture') {
-      await handleVisionRequest(cmd);
+const activeChatControllers = new Map();
+let foregroundInfo = { title: '', isAntigravity: false, ts: 0 };
+let cdpTargetsMeta = [];
+let lastConfSig = '';
+
+const confirmationStore = createConfirmationStore({
+  getSettings: () => settings,
+});
+
+function syncConfirmationContext() {
+  for (const t of cdpTargetsMeta) {
+    const tid = t?.targetId;
+    if (!tid) continue;
+    const matchedEntries = [];
+    for (const item of confirmationStore.getSnapshot().items) {
+      if (item.targetId === tid) matchedEntries.push(item);
     }
-    else if (cmd.type === 'quotaAlert' && cmd.message) {
-      const main = activeMainId ? conversations.get(activeMainId) : null;
-      if (main && !main.active) {
-        main.status = 'tired';
-        main.actionText = String(cmd.message);
-        main.finishedAt = Date.now();
-        broadcastState();
-      }
+    const existingForTarget = matchedEntries.some((x) => x.kind === 'approval');
+    if (t.visibleApproval?.found && !existingForTarget) {
+      confirmationStore.upsert({
+        sessionId: 'target:' + tid,
+        kind: 'approval',
+        projectName: normalizeProjectName('', t.title),
+        sessionTitle: t.title || 'Antigravity',
+        summary: `发现待确认按钮 (${t.visibleApproval.allowLabel || 'Allow'}/${t.visibleApproval.rejectLabel || 'Reject'})`,
+        toolName: 'ui_approval',
+        targetId: tid,
+        windowTitle: t.title || '',
+        canQuickAction: Boolean(t.visibleApproval.unique),
+        immediate: true,
+      });
+    } else if (!t.visibleApproval?.found) {
+      confirmationStore.resolveBySession('target:' + tid);
     }
+    if ((t.sidebarPendingCount || 0) > 0 && !t.visibleApproval?.found && !matchedEntries.length) {
+      confirmationStore.upsert({
+        sessionId: 'sidebar:' + tid,
+        kind: 'plan_review',
+        projectName: normalizeProjectName('', t.title),
+        sessionTitle: '后台会话标签',
+        summary: `侧边栏有 ${t.sidebarPendingCount} 个对话等待处理`,
+        targetId: tid,
+        windowTitle: t.title || '',
+        isSidebarTab: true,
+        isBackground: true,
+      });
+    } else if (!t.sidebarPendingCount) {
+      confirmationStore.resolveBySession('sidebar:' + tid);
+    }
+  }
+
+  confirmationStore.syncContext({
+    foregroundTitle: foregroundInfo.title,
+    isAntigravityForeground: foregroundInfo.isAntigravity,
+    targets: cdpTargetsMeta,
+    activeMainId,
+  });
+}
+
+function emitFocusIdeEvent(windowTitle = '', projectName = '') {
+  const payload = JSON.stringify({ windowTitle, projectName });
+  for (const res of sseClients) {
+    try {
+      res.write(`event: focusIde\ndata: ${payload}\n\n`);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}
+
+async function handleConfirmationFocus(id) {
+  const entry = confirmationStore.getById(id);
+  if (!entry) return { ok: false, error: 'not_found' };
+  let brought = false;
+  if (entry.targetId && composerBridge?.bringTargetToFront) {
+    brought = await composerBridge.bringTargetToFront(entry.targetId);
+  }
+  emitFocusIdeEvent(entry.windowTitle || '', entry.projectName || '');
+  return { ok: true, brought, targetId: entry.targetId, windowTitle: entry.windowTitle, projectName: entry.projectName };
+}
+
+async function handleConfirmationAction(id, decision) {
+  const entry = confirmationStore.getById(id);
+  if (!entry) return { ok: false, error: 'not_found' };
+  const cleanDecision = decision === 'reject' ? 'reject' : 'allow';
+  if (entry.canQuickAction && entry.targetId && composerBridge?.tryClickApproval) {
+    const res = await composerBridge.tryClickApproval(entry.targetId, cleanDecision);
+    if (res?.clicked) {
+      confirmationStore.resolveBySession(entry.sessionId);
+      broadcastState();
+      return { ok: true, acted: true, decision: cleanDecision };
+    }
+  }
+  const focusRes = await handleConfirmationFocus(id);
+  return { ok: true, acted: false, fallbackFocused: true, ...focusRes };
+}
+
+const chatBrain = createChatBrain({
+  dataDir: DATA_DIR,
+  getSettings: () => settings,
+  getSensory: () => {
+    const now = Date.now();
+    const main = activeMainId ? conversations.get(activeMainId) : null;
+    while (recentInteractions.length > 0 && now - recentInteractions[0].ts > 30000) {
+      recentInteractions.shift();
+    }
+    return {
+      nowMs: now,
+      turnsDone: stats.turnsDone || 0,
+      workMinutes: Math.max(0, Math.floor((now - lastBreakAt) / 60000)),
+      agentActionText: main?.active ? main.actionText : '',
+      recentErrors: (memory.recentErrors || []).slice(-3),
+      visionResult: lastVisionResult && now - lastVisionResult.ts < 300000 ? lastVisionResult : null,
+      recentInteractions: [...recentInteractions],
+      affinity: computeAffinity(stats, memory),
+    };
+  },
+  getMemory: () => memory,
+  addMemoryFacts: (facts) => addMemoryFacts(facts),
+  onChatTurnDone: (meta = {}) => {
+    memory.chatTurns = (memory.chatTurns || 0) + 1;
+    saveMemory();
+    if (meta.command) recordInteraction(meta.command);
+    if (meta.command === 'vision') {
+      handleVisionRequest({ title: '桌面指令触发' }).catch(() => {});
+    }
+    broadcastState();
   },
 });
+
+const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
+  ? null
+  : createComposerBridge({
+      getSnapshot: buildSnapshot,
+      onTargetsUpdate: (targets) => {
+        cdpTargetsMeta = Array.isArray(targets) ? targets : [];
+        syncConfirmationContext();
+        const sig = JSON.stringify(confirmationStore.getSnapshot().items.map((i) => `${i.id}:${i.isBackground}:${i.canQuickAction}`));
+        if (sig !== lastConfSig) {
+          lastConfSig = sig;
+          broadcastState();
+        }
+      },
+      onCommand: async (cmd) => {
+        if (!cmd || typeof cmd !== 'object') return;
+        if (cmd.type === 'settings' && cmd.patch) await applySettingsPatch(cmd.patch);
+        else if (cmd.type === 'headpat') recordHeadpat();
+        else if (cmd.type === 'interaction') {
+          recordInteraction(cmd.kind, cmd.detail);
+        } else if (cmd.type === 'confirmationDismiss' && cmd.id) {
+          confirmationStore.dismiss(cmd.id);
+          broadcastState();
+        } else if (cmd.type === 'confirmationDismissAll') {
+          confirmationStore.dismissAll();
+          broadcastState();
+        } else if (cmd.type === 'confirmationFocus' && cmd.id) {
+          await handleConfirmationFocus(cmd.id);
+        } else if (cmd.type === 'confirmationAction' && cmd.id) {
+          await handleConfirmationAction(cmd.id, cmd.decision);
+        } else if (cmd.type === 'break') { lastBreakAt = Date.now(); broadcastState(); }
+        else if (cmd.type === 'demo') triggerDemo();
+        else if (cmd.type === 'visionCapture') {
+          await handleVisionRequest(cmd);
+        } else if (cmd.type === 'clearMemory') {
+          memory.facts = [];
+          saveMemory();
+          broadcastState();
+        } else if (cmd.type === 'deleteFact' && cmd.id) {
+          memory.facts = (memory.facts || []).filter((f) => f.id !== cmd.id);
+          saveMemory();
+          broadcastState();
+        } else if (cmd.type === 'clearConversations') {
+          chatBrain.store.clearAll();
+          broadcastState();
+        } else if (cmd.type === 'chatAbort') {
+          const prev = activeChatControllers.get('cdp');
+          if (prev) { try { prev.abort(); } catch {} activeChatControllers.delete('cdp'); }
+        } else if (cmd.type === 'chatSend' && cmd.message) {
+          const prev = activeChatControllers.get('cdp');
+          if (prev) { try { prev.abort(); } catch {} }
+          const ac = new AbortController();
+          activeChatControllers.set('cdp', ac);
+          chatBrain.streamReply({
+            sessionId: cmd.sessionId || undefined,
+            message: cmd.message,
+            signal: ac.signal,
+            onEvent: (type, data) => {
+              try {
+                composerBridge?.pushChatEvent({ type, ...data });
+              } catch {}
+            },
+          }).catch((err) => {
+            try {
+              composerBridge?.pushChatEvent({ type: 'error', message: String(err?.message || 'chat_error') });
+            } catch {}
+          }).finally(() => {
+            if (activeChatControllers.get('cdp') === ac) activeChatControllers.delete('cdp');
+          });
+        } else if (cmd.type === 'quotaAlert' && cmd.message) {
+          const main = activeMainId ? conversations.get(activeMainId) : null;
+          if (main && !main.active) {
+            main.status = 'tired';
+            main.actionText = String(cmd.message);
+            main.finishedAt = Date.now();
+            broadcastState();
+          }
+        }
+      },
+    });
 
 function readPetPid() {
   try {
@@ -995,6 +1244,7 @@ function checkDesktopProcessAlive() {
 
 async function ensureDesktopPet(shouldShow) {
   const alreadyAlive = await checkDesktopProcessAlive();
+  const actualPort = server.address()?.port || PORT;
   if (shouldShow) {
     if (alreadyAlive) return true;
     if (!fs.existsSync(PET_EXE_PATH)) return false;
@@ -1002,11 +1252,16 @@ async function ensureDesktopPet(shouldShow) {
       const mtime = fs.existsSync(DESKTOP_HTML_PATH) ? Math.round(fs.statSync(DESKTOP_HTML_PATH).mtimeMs) : Date.now();
       desktopProcess = spawn(
         PET_EXE_PATH,
-        [`--url=http://127.0.0.1:${PORT}/desktop.html?v=${mtime}`, `--port=${PORT}`],
+        [`--url=http://127.0.0.1:${actualPort}/desktop.html?v=${mtime}`, `--port=${actualPort}`],
         {
           detached: false,
           stdio: 'ignore',
           windowsHide: false,
+          env: {
+            ...process.env,
+            GEMINI_PET_TOKEN: HUB_TOKEN,
+            GEMINI_PET_DATA_DIR: DATA_DIR,
+          },
         }
       );
       desktopRunningCached = true;
@@ -1045,7 +1300,6 @@ async function ensureDesktopPet(shouldShow) {
   }
 }
 
-// Tail active transcripts & refresh boredom/sleep state periodically
 setInterval(() => {
   let anyChanged = false;
   const now = Date.now();
@@ -1055,9 +1309,16 @@ setInterval(() => {
       if (parseTranscriptIncremental(conv)) anyChanged = true;
     }
   }
+  syncConfirmationContext();
+  const tickRes = confirmationStore.tick(now);
+  const confSnap = confirmationStore.getSnapshot(now);
+  const confSig = JSON.stringify(confSnap.items.map((i) => `${i.id}:${i.remindCount}:${i.canQuickAction}:${i.elapsedSec > 0}`));
+  const confChanged = confSig !== lastConfSig || tickRes.remindedIds.length > 0;
+  if (confChanged) lastConfSig = confSig;
+
   const prevMain = activeMainId ? conversations.get(activeMainId)?.status : null;
   const snap = buildSnapshot();
-  if (anyChanged || (prevMain && snap.main.status !== prevMain) || snap.main.active) {
+  if (anyChanged || confChanged || (prevMain && snap.main.status !== prevMain) || snap.main.active) {
     broadcastState();
   }
 }, 500);
@@ -1081,32 +1342,98 @@ function readBody(req) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = (req.url || '/').split('?')[0];
+function tokenEquals(provided, expected) {
+  if (typeof provided !== 'string' || !provided) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+function verifyLocalRequest(req, res, actualPort, { requireAuth = false, parsedUrl = null } = {}) {
+  const hostHeader = String(req.headers.host || '').trim().toLowerCase();
+  const hostMatch = /^(127\.0\.0\.1|localhost|\[::1\]):(\d+)$/.exec(hostHeader);
+  if (!hostMatch || Number(hostMatch[2]) !== actualPort) {
+    res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end('{"ok":false,"error":"forbidden_host"}');
+    return false;
+  }
+
+  const originHeader = String(req.headers.origin || '').trim();
+  if (originHeader) {
+    const allowedOrigins = new Set([
+      `http://127.0.0.1:${actualPort}`,
+      `http://localhost:${actualPort}`,
+      `http://[::1]:${actualPort}`,
+    ]);
+    if (!allowedOrigins.has(originHeader.toLowerCase())) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end('{"ok":false,"error":"forbidden_origin"}');
+      return false;
+    }
+    res.setHeader('Access-Control-Allow-Origin', originHeader);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Gemini-Pet-Token');
+  }
+
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
+    return false;
+  }
+
+  if (requireAuth) {
+    const headerToken = String(req.headers['x-gemini-pet-token'] || '').trim();
+    const queryToken = parsedUrl ? String(parsedUrl.searchParams.get('token') || '').trim() : '';
+    const candidate = headerToken || queryToken;
+    if (!tokenEquals(candidate, HUB_TOKEN)) {
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end('{"ok":false,"error":"unauthorized"}');
+      return false;
+    }
+  }
+
+  return true;
+}
+
+const server = http.createServer(async (req, res) => {
+  const actualPort = server.address()?.port || PORT;
+  const parsedUrl = new URL(req.url || '/', `http://127.0.0.1:${actualPort}`);
+  const urlPath = parsedUrl.pathname;
+
+  const isPublicEndpoint =
+    req.method === 'OPTIONS' ||
+    (req.method === 'GET' &&
+      (urlPath === '/health' ||
+        urlPath === '/skins' ||
+        urlPath === '/desktop.html' ||
+        urlPath === '/' ||
+        urlPath.startsWith('/sprites/')));
+
+  if (!verifyLocalRequest(req, res, actualPort, { requireAuth: !isPublicEndpoint, parsedUrl })) {
     return;
   }
 
-  if (req.method === 'GET' && url === '/health') {
+  if (req.method === 'GET' && urlPath === '/health') {
     await checkDesktopProcessAlive();
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({
       ok: true,
-      port: PORT,
+      port: actualPort,
       petExeExists: fs.existsSync(PET_EXE_PATH),
       desktopRunning: desktopRunningCached,
-      composerBridge: composerBridge.getStatus(),
+      composerBridge: composerBridge ? composerBridge.getStatus() : { port: 0, attachedPages: 0 },
     }));
     return;
   }
 
-  if (req.method === 'GET' && url === '/debug') {
+  if (req.method === 'GET' && urlPath === '/skins') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, skins: scanAvailableSkins() }));
+    return;
+  }
+
+  if (req.method === 'GET' && urlPath === '/debug') {
     const main = activeMainId ? conversations.get(activeMainId) : null;
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({
@@ -1120,13 +1447,13 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'GET' && url === '/state') {
+  if (req.method === 'GET' && urlPath === '/state') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(buildSnapshot()));
     return;
   }
 
-  if (req.method === 'GET' && url === '/events') {
+  if (req.method === 'GET' && urlPath === '/events') {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache',
@@ -1138,8 +1465,8 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'GET' && url.startsWith('/sprites/')) {
-    const rel = url.slice('/sprites/'.length).replace(/\.\./g, '');
+  if (req.method === 'GET' && urlPath.startsWith('/sprites/')) {
+    const rel = urlPath.slice('/sprites/'.length).replace(/\.\./g, '');
     const baseRoot = path.join(PLUGIN_ROOT, 'assets', 'sprites');
     const geminiRoot = path.join(baseRoot, 'gemini');
     let spritePath = '';
@@ -1170,13 +1497,18 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'GET' && (url === '/desktop.html' || url === '/')) {
+  if (req.method === 'GET' && (urlPath === '/desktop.html' || urlPath === '/')) {
     if (fs.existsSync(DESKTOP_HTML_PATH)) {
+      const rawHtml = fs.readFileSync(DESKTOP_HTML_PATH, 'utf8');
+      const tokenTag = `<script>window.__GP_HUB_TOKEN__=${JSON.stringify(HUB_TOKEN)};</script>`;
+      const injectedHtml = rawHtml.includes('</head>')
+        ? rawHtml.replace('</head>', `${tokenTag}</head>`)
+        : tokenTag + rawHtml;
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store, no-cache, must-revalidate',
       });
-      res.end(fs.readFileSync(DESKTOP_HTML_PATH, 'utf8'));
+      res.end(injectedHtml);
     } else {
       res.writeHead(404);
       res.end('desktop.html not built yet');
@@ -1184,7 +1516,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'POST' && url === '/hook') {
+  if (req.method === 'POST' && urlPath === '/hook') {
     const payload = await readBody(req);
     handleHookEvent(payload);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1192,13 +1524,13 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'POST' && url === '/headpat') {
+  if (req.method === 'POST' && urlPath === '/headpat') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(recordHeadpat()));
     return;
   }
 
-  if (req.method === 'POST' && url === '/settings') {
+  if (req.method === 'POST' && urlPath === '/settings') {
     const body = await readBody(req);
     const snap = await applySettingsPatch(body);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1206,13 +1538,13 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'POST' && url === '/demo') {
+  if (req.method === 'POST' && urlPath === '/demo') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(triggerDemo()));
     return;
   }
 
-  if (req.method === 'POST' && url === '/break') {
+  if (req.method === 'POST' && urlPath === '/break') {
     lastBreakAt = Date.now();
     broadcastState();
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1220,12 +1552,187 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'POST' && url === '/vision') {
+  if (req.method === 'POST' && urlPath === '/vision') {
     const body = await readBody(req);
     const result = await handleVisionRequest(body);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(result));
     return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/interaction') {
+    const body = await readBody(req);
+    recordInteraction(body.kind, body.detail);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end('{"ok":true}');
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/chat') {
+    const body = await readBody(req);
+    const msgText = String(body.message || '').trim();
+    if (!msgText) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end('{"ok":false,"error":"empty_message"}');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+    });
+    const ac = new AbortController();
+    req.on('close', () => {
+      try { ac.abort(); } catch {}
+    });
+    try {
+      await chatBrain.streamReply({
+        sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
+        message: msgText,
+        signal: ac.signal,
+        onEvent: (evType, payload) => {
+          if (res.writableEnded) return;
+          try {
+            res.write(`event: ${evType}\ndata: ${JSON.stringify(payload)}\n\n`);
+          } catch {}
+        },
+      });
+    } catch (err) {
+      if (!res.writableEnded) {
+        try {
+          res.write(`event: error\ndata: ${JSON.stringify({ message: String(err?.message || 'chat_failed') })}\n\n`);
+        } catch {}
+      }
+    }
+    if (!res.writableEnded) res.end();
+    return;
+  }
+
+  if (req.method === 'GET' && urlPath === '/conversations') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, conversations: chatBrain.store.list() }));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/conversations') {
+    const body = await readBody(req);
+    const created = chatBrain.store.create(body.title);
+    broadcastState();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, session: created }));
+    return;
+  }
+
+  if (req.method === 'DELETE' && urlPath === '/conversations') {
+    chatBrain.store.clearAll();
+    broadcastState();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end('{"ok":true}');
+    return;
+  }
+
+  if (urlPath.startsWith('/conversations/')) {
+    const convId = decodeURIComponent(urlPath.slice('/conversations/'.length));
+    if (req.method === 'GET') {
+      const s = chatBrain.store.get(convId);
+      if (!s) {
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end('{"ok":false,"error":"not_found"}');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true, session: s }));
+      return;
+    }
+    if (req.method === 'DELETE') {
+      const deleted = chatBrain.store.delete(convId);
+      broadcastState();
+      res.writeHead(deleted ? 200 : 404, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: deleted }));
+      return;
+    }
+  }
+
+  if (req.method === 'GET' && urlPath === '/memory') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({
+      ok: true,
+      affinity: computeAffinity(stats, memory),
+      facts: memory.facts || [],
+      recentErrors: memory.recentErrors || [],
+      chatTurns: memory.chatTurns || 0,
+    }));
+    return;
+  }
+
+  if (req.method === 'DELETE' && urlPath === '/memory/facts') {
+    memory.facts = [];
+    saveMemory();
+    broadcastState();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end('{"ok":true,"facts":[]}');
+    return;
+  }
+
+  if (req.method === 'DELETE' && urlPath.startsWith('/memory/facts/')) {
+    const factId = decodeURIComponent(urlPath.slice('/memory/facts/'.length));
+    memory.facts = (memory.facts || []).filter((f) => f.id !== factId);
+    saveMemory();
+    broadcastState();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, facts: memory.facts }));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/foreground') {
+    const body = await readBody(req);
+    foregroundInfo = {
+      title: String(body.title || '').slice(0, 200),
+      isAntigravity: Boolean(body.isAntigravity),
+      ts: Date.now(),
+    };
+    syncConfirmationContext();
+    broadcastState();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end('{"ok":true}');
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/confirmations/dismiss-all') {
+    confirmationStore.dismissAll();
+    broadcastState();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(buildSnapshot()));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath.startsWith('/confirmations/')) {
+    const tail = urlPath.slice('/confirmations/'.length);
+    const slash = tail.lastIndexOf('/');
+    if (slash > 0) {
+      const confId = decodeURIComponent(tail.slice(0, slash));
+      const action = tail.slice(slash + 1);
+      if (action === 'dismiss') {
+        confirmationStore.dismiss(confId);
+        broadcastState();
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(buildSnapshot()));
+        return;
+      }
+      if (action === 'focus') {
+        const result = await handleConfirmationFocus(confId);
+        res.writeHead(result.ok ? 200 : 404, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(result));
+        return;
+      }
+      if (action === 'action') {
+        const body = await readBody(req);
+        const result = await handleConfirmationAction(confId, body.decision);
+        res.writeHead(result.ok ? 200 : 404, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(result));
+        return;
+      }
+    }
   }
 
   res.writeHead(404);
@@ -1241,8 +1748,16 @@ server.on('error', (err) => {
 });
 
 server.listen(PORT, '127.0.0.1', async () => {
+  const boundPort = server.address()?.port || PORT;
+  if (process.env.GEMINI_PET_PRINT_READY === '1') {
+    process.stdout.write(`READY:${boundPort}\n`);
+  }
   await checkDesktopProcessAlive();
-  if ((settings.displayMode === 'both' || settings.displayMode === 'desktop') && settings.desktopVisible) {
+  if (
+    process.env.GEMINI_PET_DISABLE_CDP !== '1' &&
+    (settings.displayMode === 'both' || settings.displayMode === 'desktop') &&
+    settings.desktopVisible
+  ) {
     await ensureDesktopPet(true);
   }
 });
