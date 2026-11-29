@@ -92,16 +92,17 @@ function sendSettings(patch) {
 
 function pushHitRects() {
   const rects = [];
+  const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
   for (const sel of ['#approvalStack', '#dragHandle', '#chatPanel', '#petBody', '.toolbar', '.chibis']) {
     const el = document.querySelector(sel);
     if (!el) continue;
     const r = el.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) {
+    if (Number.isFinite(r.left) && Number.isFinite(r.top) && r.width > 0 && r.height > 0) {
       rects.push({
-        x: Math.round(r.left - 4),
-        y: Math.round(r.top - 4),
-        w: Math.round(r.width + 8),
-        h: Math.round(r.height + 8),
+        x: Math.round((r.left - 4) * dpr),
+        y: Math.round((r.top - 4) * dpr),
+        w: Math.round((r.width + 8) * dpr),
+        h: Math.round((r.height + 8) * dpr),
       });
     }
   }
@@ -455,6 +456,21 @@ function render(state, force = false) {
 
   const pendingList = Array.isArray(state.pendingConfirmations) ? state.pendingConfirmations : [];
   const topApproval = pendingList.find((x) => x.kind === 'approval');
+  const amb = state.ambientBubble && (!state.ambientBubble.expiresAt || nowTs < state.ambientBubble.expiresAt) ? state.ambientBubble : null;
+  const activeAmbient = amb && !topApproval && !chatOpen && !isDraggingHost && !headpat ? amb : null;
+  if (activeAmbient && window.__gpLastAmbientId !== activeAmbient.id) {
+    window.__gpLastAmbientId = activeAmbient.id;
+    desktopTempUntil = 0;
+    if (cfg.soundEnabled !== false) {
+      const m = activeAmbient.mood;
+      sound.play(m === 'redhot' || m === 'puffed' ? 'ANGRY' : (m === 'pat' || m === 'coaxed' ? 'PURR' : (m === 'celebrating' ? 'SPARKLE' : 'CHIME')));
+    }
+    const remMs = Math.max(1200, (activeAmbient.expiresAt || (nowTs + 8500)) - nowTs);
+    if (window.__gpAmbTimer) clearTimeout(window.__gpAmbTimer);
+    window.__gpAmbTimer = setTimeout(() => {
+      if (!window.__gpAmbHover) render(lastState, true);
+    }, remMs + 120);
+  }
 
   const hasDesktopTemp = nowTs < desktopTempUntil && desktopTempSprite;
   const isTyping = nowTs < typingPulseUntil && !main.active && !headpat && !isDraggingHost && !chatOpen;
@@ -462,6 +478,8 @@ function render(state, force = false) {
     ? desktopTempSprite
     : topApproval && !headpat && !isDraggingHost
     ? 'approval-wave.webp'
+    : activeAmbient?.sprite
+    ? activeAmbient.sprite
     : isTyping
     ? 'typing-bongo.webp'
     : (desktopPose === 'loaf' ? 'loaf.webp' : desktopPose === 'float' ? 'float.webp' : '');
@@ -472,6 +490,7 @@ function render(state, force = false) {
     as: activeSessionId, pw: panelW, ph: panelH,
     m: state.main, s: state.subagents, p: cfg.praiseMode, af: state.affinity?.label,
     on: state.chatOnline, tn: cfg.tonePreset, pc: pendingList.map((x) => x.id + ':' + x.remindCount + ':' + x.canQuickAction),
+    ab: activeAmbient ? activeAmbient.id : '',
   });
   if (!force && key === lastKey) return;
   lastKey = key;
@@ -497,6 +516,8 @@ function render(state, force = false) {
     ? (state.memory?.quip || '呼噜噜…再摸一下喵～')
     : hasDesktopTemp
     ? desktopTempText
+    : activeAmbient
+    ? activeAmbient.text
     : isTyping
     ? '哒哒哒…陪主人一起飞速敲代码中✦'
     : (desktopPose === 'loaf' ? '趴在桌面上暖呼呼地打盹喵～' : desktopPose === 'float' ? '反重力悬浮中～' : main.actionText);
@@ -513,7 +534,7 @@ function render(state, force = false) {
   const chibisHtml = subs.length
     ? '<div class="chibis">' + subs.map((s, i) =>
         '<div class="chibi">' +
-          '<div class="chibi-bubble">' + escHtml(s.actionText) + '</div>' +
+          '<div class="chibi-bubble">' + escHtml((i === 0 && activeAmbient?.subagentLine) ? activeAmbient.subagentLine : s.actionText) + '</div>' +
           '<div class="chibi-svg">' + renderChibiImg(s.status, i, resolveSrc) + '</div>' +
           '<div class="chibi-tag">' + escHtml(s.role) + '</div>' +
         '</div>'
@@ -557,14 +578,21 @@ function render(state, force = false) {
       '<div class="chat-resize" id="chatResize" title="拖拽调整大小">◢</div>' +
     '</div>';
 
-  const bubbleHtml = (collapsedBubble && !isApproval && !isDraggingHost && !hasDesktopTemp)
+  const chipsHtml = activeAmbient && Array.isArray(activeAmbient.chips) && activeAmbient.chips.length
+    ? '<div class="desk-chips">' + activeAmbient.chips.map((ch) => (
+        '<button type="button" class="desk-chip" data-amb-id="' + escHtml(activeAmbient.id) + '" data-amb-label="' + escHtml(ch.label) + '" data-amb-intent="' + escHtml(ch.intent || ch.label) + '">' + escHtml(ch.label) + '</button>'
+      )).join('') + '</div>'
+    : '';
+
+  const bubbleHtml = (collapsedBubble && !isApproval && !isDraggingHost && !hasDesktopTemp && !activeAmbient)
     ? ''
     : '<div class="bubble' + (isApproval ? ' approval-warn' : '') + '" id="dragHandle">' +
         '<div class="bhead"><span class="pill">✦ ' + escHtml(label) + '</span>' +
         (isApproval ? '<span class="subcount">点击拉起窗口</span>' : subs.length ? '<span class="subcount">子代理×' + subs.length + '</span>' : '<span class="subcount">点击聊天</span>') +
         '</div>' +
         '<div class="btext" id="bubbleClick">' + escHtml(bubbleMsg) + '</div>' +
-        (main.praiseLine ? '<div class="bpraise">✨「' + escHtml(main.praiseLine) + '」</div>' : '') +
+        chipsHtml +
+        (main.praiseLine && !activeAmbient ? '<div class="bpraise">✨「' + escHtml(main.praiseLine) + '」</div>' : '') +
       '</div>';
 
   const visibleConfs = pendingList.slice(0, 4);
@@ -615,7 +643,50 @@ function render(state, force = false) {
   const petBody = document.getElementById('petBody');
 
   if (dragEl) {
+    dragEl.addEventListener('mouseenter', () => { window.__gpAmbHover = true; });
+    dragEl.addEventListener('mouseleave', () => { window.__gpAmbHover = false; });
+    dragEl.querySelectorAll('.desk-chip').forEach((chipBtn) => {
+      chipBtn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
+      chipBtn.addEventListener('mouseup', (e) => { e.stopPropagation(); });
+      chipBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sound.unlock();
+        sound.play('CHIME');
+        chipBtn.disabled = true;
+        apiFetch('/ambient/chip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            utteranceId: chipBtn.getAttribute('data-amb-id') || '',
+            chipLabel: chipBtn.getAttribute('data-amb-label') || '',
+            chipIntent: chipBtn.getAttribute('data-amb-intent') || '',
+          }),
+        }).catch(() => {});
+      });
+    });
     let downPt = null;
+    let dragStarted = false;
+    const onDragHandleMove = (e) => {
+      if (!downPt || dragStarted) return;
+      if (Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) >= 5) {
+        dragStarted = true;
+        postHost({ type: 'drag' });
+      }
+    };
+    const cleanupDragHandle = () => {
+      window.removeEventListener('mousemove', onDragHandleMove);
+      window.removeEventListener('mouseup', onDragHandleUp);
+    };
+    const onDragHandleUp = (e) => {
+      cleanupDragHandle();
+      if (dragStarted) {
+        postHost({ type: 'dragEnd' });
+      } else if (downPt && Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) < 5 && !isApproval && !isDraggingHost) {
+        setChatOpen(true);
+      }
+      downPt = null;
+      dragStarted = false;
+    };
     dragEl.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       if (isApproval) {
@@ -623,19 +694,50 @@ function render(state, force = false) {
         return;
       }
       downPt = { x: e.clientX, y: e.clientY, t: Date.now() };
-      postHost({ type: 'drag' });
-    });
-    dragEl.addEventListener('mouseup', (e) => {
-      if (downPt && Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) < 5 && !isApproval && !isDraggingHost) {
-        postHost({ type: 'dragEnd' });
-        setChatOpen(true);
-      }
-      downPt = null;
+      dragStarted = false;
+      window.addEventListener('mousemove', onDragHandleMove);
+      window.addEventListener('mouseup', onDragHandleUp);
     });
   }
   if (petBody) {
+    let petDownPt = null;
+    let petDragStarted = false;
+    const onPetMove = (e) => {
+      if (!petDownPt || petDragStarted) return;
+      if (Math.hypot(e.clientX - petDownPt.x, e.clientY - petDownPt.y) >= 5) {
+        petDragStarted = true;
+        postHost({ type: 'drag' });
+      }
+    };
+    const onPetUp = (e) => {
+      window.removeEventListener('mousemove', onPetMove);
+      window.removeEventListener('mouseup', onPetUp);
+      if (petDragStarted) {
+        postHost({ type: 'dragEnd' });
+      } else if (petDownPt && Math.hypot(e.clientX - petDownPt.x, e.clientY - petDownPt.y) < 5) {
+        if (lastState?.chatOnline && lastState?.settings?.ambientAiEnabled !== false) {
+          sound.unlock();
+          sound.play('CHIME');
+          desktopTempSprite = 'thinking.webp';
+          desktopTempText = '嗯？主人找我呀…';
+          desktopTempUntil = Date.now() + 6500;
+          render(lastState, true);
+          apiFetch('/ambient/poke', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind: 'poke' }),
+          }).catch(() => {});
+        }
+      }
+      petDownPt = null;
+      petDragStarted = false;
+    };
     petBody.addEventListener('mousedown', (e) => {
-      if (e.button === 0) postHost({ type: 'drag' });
+      if (e.button !== 0) return;
+      petDownPt = { x: e.clientX, y: e.clientY };
+      petDragStarted = false;
+      window.addEventListener('mousemove', onPetMove);
+      window.addEventListener('mouseup', onPetUp);
     });
     petBody.addEventListener('dblclick', () => {
       sound.play('PURR');

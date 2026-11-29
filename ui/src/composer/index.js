@@ -19,7 +19,7 @@ import {
   pickAmbientLineAndPose,
 } from '../companion.js';
 
-const COMPOSER_VERSION = 27;
+const COMPOSER_VERSION = 29;
 
 const STATUS_LABELS = {
   idle: '待机摸鱼', bored: '无聊晃悠', sleeping: '打盹休眠',
@@ -197,6 +197,15 @@ export function mountComposerPet(spritesMap, initialState) {
     const fxEl = document.createElement('span');
     fxEl.className = 'gp-fx';
     fxEl.style.display = 'none';
+    const toastChipsEl = document.createElement('div');
+    toastChipsEl.className = 'gp-chips';
+    toastChipsEl.style.display = 'none';
+    toastEl.appendChild(toastChipsEl);
+    let ambHover = false;
+    let lastAmbientBubbleId = '';
+    let ambExpireTimer = null;
+    toastEl.addEventListener('mouseenter', () => { ambHover = true; });
+    toastEl.addEventListener('mouseleave', () => { ambHover = false; });
 
     mainEl.appendChild(shadowEl);
     mainEl.appendChild(mainImgEl);
@@ -295,6 +304,9 @@ export function mountComposerPet(spritesMap, initialState) {
       render(true);
       setTimeout(() => render(true), 2650);
       sendCmd({ type: 'headpat' });
+      if (currentState?.chatOnline && currentState?.settings?.ambientAiEnabled !== false) {
+        sendCmd({ type: 'ambientPoke', kind: 'pat' });
+      }
     }
 
     function setChatPopOpen(nextOpen) {
@@ -309,6 +321,7 @@ export function mountComposerPet(spritesMap, initialState) {
         }
         setTimeout(() => { try { chatPopInputEl?.focus(); } catch {} }, 20);
       }
+      render(true);
     }
 
     toastEl.addEventListener('click', (e) => {
@@ -369,6 +382,7 @@ export function mountComposerPet(spritesMap, initialState) {
       triggerHeadpat,
       onSound: (name) => sound.play(name),
       onInteraction: (kind, detail) => sendCmd({ type: 'interaction', kind, detail }),
+      onAmbientPoke: (kind) => sendCmd({ type: 'ambientPoke', kind }),
       onLandBounce: (ms) => {
         sound.play('BOING');
         landBounceUntil = Date.now() + ms;
@@ -543,6 +557,24 @@ export function mountComposerPet(spritesMap, initialState) {
       const subs = currentState.subagents || [];
       const pendingConfs = Array.isArray(currentState.pendingConfirmations) ? currentState.pendingConfirmations : [];
       const topApprovalConf = pendingConfs.find((x) => x.kind === 'approval');
+      const ambRaw = currentState.ambientBubble && (!currentState.ambientBubble.expiresAt || now < currentState.ambientBubble.expiresAt)
+        ? currentState.ambientBubble
+        : null;
+      const activeAmbient = ambRaw && !topApprovalConf && !chatPopOpen ? ambRaw : null;
+      if (activeAmbient && activeAmbient.id !== lastAmbientBubbleId) {
+        lastAmbientBubbleId = activeAmbient.id;
+        tempUntil = 0;
+        headpatUntil = 0;
+        if (cfg.soundEnabled !== false) {
+          const m = activeAmbient.mood;
+          sound.play(m === 'redhot' || m === 'puffed' ? 'ANGRY' : (m === 'pat' || m === 'coaxed' ? 'PURR' : (m === 'celebrating' ? 'SPARKLE' : 'CHIME')));
+        }
+        const remMs = Math.max(1200, (activeAmbient.expiresAt || (now + 8500)) - now);
+        if (ambExpireTimer) clearTimeout(ambExpireTimer);
+        ambExpireTimer = setTimeout(() => {
+          if (!ambHover && isAlive()) render(true);
+        }, remMs + 120);
+      }
       const headpat = now < headpatUntil;
       const hasTemp = now < tempUntil && tempMood;
       const isLanding = now < landBounceUntil;
@@ -585,6 +617,10 @@ export function mountComposerPet(spritesMap, initialState) {
         poseKey = 'waiting_approval';
         displayLine = topApprovalConf.summary || main.actionText || '有后台对话正在等 Allow/Reject 确认喵！';
         fxChar = '⏳';
+      } else if (activeAmbient) {
+        poseKey = activeAmbient.mood || 'happy';
+        displayLine = activeAmbient.text || displayLine;
+        fxChar = activeAmbient.mood === 'celebrating' ? '✦' : (activeAmbient.mood === 'oops' ? '💦' : '');
       } else if (walkingDir !== 0 && !isBusyWorking) {
         poseKey = 'terminal';
         displayLine = walkingDir > 0 ? '溜达溜达…向右巡逻边框喵～' : '哒哒哒…在输入框上散步巡逻中～';
@@ -612,7 +648,7 @@ export function mountComposerPet(spritesMap, initialState) {
         pp: cfg.pixelProps !== false,
         mp: manualPose, dr: dragging && dragMoved, lf: customLiftPx > 28,
         wl: walkingDir, lb: isLanding, fl: flipLeft, ap: animPhase,
-        pc: confKeyList,
+        pc: confKeyList, cpo: chatPopOpen, ab: activeAmbient ? activeAmbient.id : '',
       });
       if (!force && sig === lastRenderSig) return;
       lastRenderSig = sig;
@@ -736,7 +772,9 @@ export function mountComposerPet(spritesMap, initialState) {
             const cf = isPraised ? 'chibi/f16.webp' : (CHIBI_MAP[s.status] || 'chibi/f8.webp');
             const csrc = SPRITES[cf] || '';
             const tip = (s.role ? s.role + ': ' : '') + (s.actionText || '');
+            const subSay = i === 0 && activeAmbient?.subagentLine ? activeAmbient.subagentLine : '';
             return '<div class="gp-chibi-wrap" title="' + esc(tip) + '">' +
+              (subSay ? '<div class="gp-chibi-say">' + esc(subSay) + '</div>' : '') +
               '<div class="gp-chibi-tip">' + esc(s.actionText || s.role) + '</div>' +
               '<div class="gp-chibi ' + (isPraised ? 'gp-praised' : '') + '" style="animation-delay:' + (i * 0.2).toFixed(2) + 's">' +
                 (isPraised ? patHandSvg + '<span class="gp-sub-heart">♥</span>' : '') +
@@ -747,11 +785,14 @@ export function mountComposerPet(spritesMap, initialState) {
 
       const isCelebratingToken = !dragging && !headpat && !hasTemp && main.status === 'celebrating' && cfg.tokenReport !== false && Boolean(main.turnTokenReport);
       const isApprovalWait = !dragging && !headpat && !hasTemp && main.status === 'waiting_approval';
-      const showToast = (dragging && dragMoved) || headpat || hasTemp || isPraising || isCelebratingToken || isApprovalWait;
+      const showAmbient = Boolean(activeAmbient && !dragging && !headpat && !hasTemp && !isApprovalWait);
+      const showToast = !chatPopOpen && ((dragging && dragMoved) || headpat || hasTemp || isPraising || isCelebratingToken || isApprovalWait || showAmbient);
       const toastLine = isPraising && !dragging && !headpat && !hasTemp
         ? (main.praiseLine || '辛苦啦～摸摸头夸奖喵✦')
         : isApprovalWait
         ? (main.actionText || '⏳ 有操作正在等待 Allow/Reject 审批确认喵！')
+        : showAmbient
+        ? activeAmbient.text
         : isCelebratingToken
         ? main.turnTokenReport
         : (headpat && currentState?.memory?.quip && Math.random() < 0.35)
@@ -771,6 +812,30 @@ export function mountComposerPet(spritesMap, initialState) {
         toastEl.style.display = '';
         toastEl.setAttribute('data-mood', toastMood);
         if (toastTxtEl.textContent !== toastLine) toastTxtEl.textContent = toastLine;
+        const chips = showAmbient && Array.isArray(activeAmbient?.chips) ? activeAmbient.chips : [];
+        if (chips.length) {
+          toastChipsEl.style.display = '';
+          toastChipsEl.innerHTML = chips.map((ch) => (
+            '<button type="button" class="gp-chip" data-amb-id="' + esc(activeAmbient.id) + '" data-amb-label="' + esc(ch.label) + '" data-amb-intent="' + esc(ch.intent || ch.label) + '">' + esc(ch.label) + '</button>'
+          )).join('');
+          toastChipsEl.querySelectorAll('.gp-chip').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              sound.unlock();
+              sound.play('CHIME');
+              btn.disabled = true;
+              sendCmd({
+                type: 'ambientChip',
+                utteranceId: btn.getAttribute('data-amb-id') || '',
+                chipLabel: btn.getAttribute('data-amb-label') || '',
+                chipIntent: btn.getAttribute('data-amb-intent') || '',
+              });
+            });
+          });
+        } else {
+          toastChipsEl.style.display = 'none';
+          toastChipsEl.innerHTML = '';
+        }
         if (wasHidden) {
           toastEl.style.animation = 'none';
           void toastEl.offsetWidth;
@@ -778,9 +843,11 @@ export function mountComposerPet(spritesMap, initialState) {
         }
       } else {
         toastEl.style.display = 'none';
+        toastChipsEl.style.display = 'none';
+        toastChipsEl.innerHTML = '';
       }
 
-      const chibisSig = JSON.stringify({ subs, isPraising });
+      const chibisSig = JSON.stringify({ subs, isPraising, subSay: activeAmbient?.subagentLine || '' });
       if (chibisSig !== lastChibisSig) {
         lastChibisSig = chibisSig;
         if (subs.length) {

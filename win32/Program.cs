@@ -45,6 +45,7 @@ internal sealed class PetForm : Form
     private const int WS_EX_LAYERED = 0x80000;
     private const int WS_EX_TOOLWINDOW = 0x80;
     private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+    private const int DWMWA_CLOAKED = 14;
     private static readonly Color KeyColor = Color.FromArgb(1, 2, 3);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -78,6 +79,7 @@ internal sealed class PetForm : Form
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
     private readonly WebView2 _webView;
     private readonly NotifyIcon _tray;
@@ -135,6 +137,27 @@ internal sealed class PetForm : Form
     };
 
     private readonly Dictionary<uint, (string Name, DateTime ExpireAt)> _pidNameCache = new();
+    private readonly HashSet<string> _editorProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "antigravity.exe", "code.exe", "cursor.exe", "rider64.exe", "devenv.exe", "windowsterminal.exe", "idea64.exe", "pycharm64.exe",
+    };
+    private readonly HashSet<string> _browserMediaProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "bilibili.exe", "potplayermini64.exe", "vlc.exe", "qqmusic.exe", "cloudmusic.exe",
+    };
+
+    private DateTime _enteredGameAt = DateTime.MinValue;
+    private string _lastGameProc = string.Empty;
+    private DateTime _gameExitCandidateAt = DateTime.MinValue;
+    private DateTime _enteredBrowserAt = DateTime.MinValue;
+    private bool _wasAfk;
+    private DateTime _afkStartedAt = DateTime.MinValue;
+    private DateTime _codingSessionStart = DateTime.UtcNow;
+    private DateTime _lastMarathonReportedAt = DateTime.MinValue;
+    private DateTime _lastScenePostAt = DateTime.MinValue;
+    private bool _positionReady;
+    private bool _suppressLocationEvents;
+    private Point _lastValidLocation = Point.Empty;
 
     public PetForm(string url, int port)
     {
@@ -177,7 +200,7 @@ internal sealed class PetForm : Form
         menu.Items.Add("显示 / 隐藏桌宠", null, (_, _) =>
         {
             if (Visible) Hide();
-            else { _hiddenByFullscreen = false; _hiddenByBlacklist = false; Show(); Activate(); }
+            else { _hiddenByFullscreen = false; _hiddenByBlacklist = false; SafeRestoreAndShow(activate: true); }
         });
         _attachMenuItem = new ToolStripMenuItem("吸附到活动窗口顶部", null, (_, _) =>
         {
@@ -216,7 +239,7 @@ internal sealed class PetForm : Form
         _tray.DoubleClick += (_, _) =>
         {
             if (Visible) Hide();
-            else { _hiddenByFullscreen = false; _hiddenByBlacklist = false; Show(); Activate(); }
+            else { _hiddenByFullscreen = false; _hiddenByBlacklist = false; SafeRestoreAndShow(activate: true); }
         };
 
         _tickTimer = new System.Windows.Forms.Timer { Interval = 45 };
@@ -227,8 +250,18 @@ internal sealed class PetForm : Form
 
         LocationChanged += (_, _) =>
         {
+            if (!_positionReady || _suppressLocationEvents || !Visible || WindowState == FormWindowState.Minimized) return;
+            if (!IsReasonableLocation(Location))
+            {
+                RestoreLastValidOrReset();
+                return;
+            }
             if (!_manualDragging) ClampToWorkArea();
-            SavePosition();
+            if (IsReasonableLocation(Location))
+            {
+                _lastValidLocation = Location;
+                SavePosition();
+            }
         };
         Load += async (_, _) => await InitWebViewAsync(appData);
         FormClosed += (_, _) =>
@@ -351,6 +384,7 @@ internal sealed class PetForm : Form
         }
 
         uint idleMs = GetGlobalIdleMs();
+        EvaluateAfkAndMarathon(idleMs);
         bool shouldPowerSave = !_chatOpen && (_isSleeping || _hiddenByFullscreen || _hiddenByBlacklist || (idleMs > 90000 && !_agentActive));
         int desiredInterval = shouldPowerSave ? 1500 : (idleMs > 20000 ? 180 : 45);
         if (_tickTimer.Interval != desiredInterval) _tickTimer.Interval = desiredInterval;
@@ -371,7 +405,14 @@ internal sealed class PetForm : Form
     {
         LASTINPUTINFO lii = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
         if (!GetLastInputInfo(ref lii)) return 0;
-        uint nowTick = unchecked((uint)Environment.TickCount);
+        ulong now64 = unchecked((ulong)Environment.TickCount64);
+        uint nowLow = (uint)(now64 & 0xFFFFFFFFUL);
+        // ActivityWatch guard: dwTime can occasionally lead sampled tick by ~15.6ms
+        long diff = unchecked((long)nowLow - (long)lii.dwTime);
+        if (diff < 0 && diff > -60_000) diff = 0;
+        else if (diff < 0) diff += 0x1_0000_0000L;
+        uint idleMs = diff >= uint.MaxValue ? uint.MaxValue : (uint)Math.Max(0L, diff);
+
         if (lii.dwTime != _prevInputTick)
         {
             if (_prevInputTick != 0 && unchecked(lii.dwTime - _prevInputTick) < 600)
@@ -392,7 +433,123 @@ internal sealed class PetForm : Form
         {
             _typingBurstScore = Math.Max(0, _typingBurstScore - 1);
         }
-        return unchecked(nowTick - lii.dwTime);
+        return idleMs;
+    }
+
+    private void EvaluateAfkAndMarathon(uint idleMs)
+    {
+        DateTime now = DateTime.UtcNow;
+        if (idleMs >= 600_000)
+        {
+            if (!_wasAfk)
+            {
+                _wasAfk = true;
+                _afkStartedAt = now.AddMilliseconds(-idleMs);
+            }
+            return;
+        }
+
+        if (_wasAfk && idleMs < 3_000)
+        {
+            int awayMin = Math.Max(10, (int)Math.Round((now - _afkStartedAt).TotalMinutes));
+            _wasAfk = false;
+            _afkStartedAt = DateTime.MinValue;
+            _codingSessionStart = now;
+            if (!_hiddenByBlacklist && !_hiddenByFullscreen)
+            {
+                PostSceneEvent("afk_return", string.Empty, awayMin, $"离开约 {awayMin} 分钟后回到电脑前");
+            }
+            return;
+        }
+
+        if (!_hiddenByBlacklist && !_hiddenByFullscreen && !_wasAfk)
+        {
+            double activeMin = (now - _codingSessionStart).TotalMinutes;
+            if (activeMin >= 45 && (now - _lastMarathonReportedAt).TotalMinutes >= 45)
+            {
+                _lastMarathonReportedAt = now;
+                PostSceneEvent("coding_marathon", string.Empty, (int)Math.Round(activeMin), $"已连续专注约 {(int)Math.Round(activeMin)} 分钟");
+            }
+        }
+    }
+
+    private void EvaluateSceneTransition(string procExe, bool isBlacklisted, bool isAntigravity)
+    {
+        DateTime now = DateTime.UtcNow;
+        if (isBlacklisted)
+        {
+            if (_enteredGameAt == DateTime.MinValue)
+            {
+                _enteredGameAt = now;
+                _lastGameProc = procExe;
+            }
+            _gameExitCandidateAt = DateTime.MinValue;
+            _enteredBrowserAt = DateTime.MinValue;
+            return;
+        }
+
+        if (_enteredGameAt != DateTime.MinValue)
+        {
+            if (_gameExitCandidateAt == DateTime.MinValue)
+            {
+                _gameExitCandidateAt = now;
+            }
+            else if ((now - _gameExitCandidateAt).TotalSeconds >= 5)
+            {
+                int gameMin = Math.Max(1, (int)Math.Round((_gameExitCandidateAt - _enteredGameAt).TotalMinutes));
+                string gameName = _lastGameProc;
+                _enteredGameAt = DateTime.MinValue;
+                _gameExitCandidateAt = DateTime.MinValue;
+                _lastGameProc = string.Empty;
+                _codingSessionStart = now;
+                PostSceneEvent("game_exit", gameName, gameMin, $"刚退出 {gameName} 回到桌面");
+            }
+        }
+
+        bool isEditor = isAntigravity || (!string.IsNullOrEmpty(procExe) && _editorProcs.Contains(procExe));
+        bool isBrowser = !isEditor && !string.IsNullOrEmpty(procExe) && _browserMediaProcs.Contains(procExe);
+
+        if (isBrowser)
+        {
+            if (_enteredBrowserAt == DateTime.MinValue) _enteredBrowserAt = now;
+        }
+        else if (isEditor && _enteredBrowserAt != DateTime.MinValue)
+        {
+            double slackSec = (now - _enteredBrowserAt).TotalSeconds;
+            _enteredBrowserAt = DateTime.MinValue;
+            if (slackSec >= 180)
+            {
+                int slackMin = Math.Max(3, (int)Math.Round(slackSec / 60.0));
+                PostSceneEvent("slack_to_work", procExe, slackMin, $"浏览/放松约 {slackMin} 分钟后切回编辑器");
+            }
+        }
+        else if (!isEditor && !isBrowser)
+        {
+            _enteredBrowserAt = DateTime.MinValue;
+        }
+    }
+
+    private void PostSceneEvent(string ev, string processName, int minutes, string summary)
+    {
+        DateTime now = DateTime.UtcNow;
+        if ((now - _lastScenePostAt).TotalSeconds < 30) return;
+        _lastScenePostAt = now;
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                var body = JsonSerializer.Serialize(new
+                {
+                    @event = ev,
+                    processName,
+                    minutes,
+                    summary,
+                });
+                using var content = new StringContent(body, Encoding.UTF8, "application/json");
+                await _http.PostAsync($"http://127.0.0.1:{_port}/scene-event", content);
+            }
+            catch { }
+        });
     }
 
     private string GetProcessNameSafe(uint pid)
@@ -433,9 +590,85 @@ internal sealed class PetForm : Form
         return c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd";
     }
 
+    private bool IsWindowCloaked(IntPtr hwnd)
+    {
+        try
+        {
+            if (DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0)
+            {
+                return cloaked != 0;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private bool IsValidWindowRect(RECT r)
+    {
+        if (r.Left <= -10000 || r.Top <= -10000 || r.Right <= -10000 || r.Bottom <= -10000) return false;
+        if (r.Width <= 0 || r.Height <= 0 || r.Width > 16000 || r.Height > 16000) return false;
+        Rectangle vs = SystemInformation.VirtualScreen;
+        Rectangle rect = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+        return rect.IntersectsWith(vs);
+    }
+
+    private bool IsReasonableLocation(Point pt)
+    {
+        if (pt.X <= -10000 || pt.Y <= -10000) return false;
+        if (pt.X == 0 && pt.Y == 0) return false;
+        Rectangle vs = SystemInformation.VirtualScreen;
+        Rectangle expanded = Rectangle.Inflate(vs, Width / 2, Height / 2);
+        Point center = new Point(pt.X + Width / 2, pt.Y + Height / 2);
+        return expanded.Contains(center);
+    }
+
+    private void SetLocationSafe(Point pt)
+    {
+        _suppressLocationEvents = true;
+        try
+        {
+            Location = pt;
+            if (IsReasonableLocation(pt)) _lastValidLocation = pt;
+        }
+        finally
+        {
+            _suppressLocationEvents = false;
+        }
+    }
+
+    private void RestoreLastValidOrReset()
+    {
+        if (_lastValidLocation != Point.Empty && IsReasonableLocation(_lastValidLocation))
+        {
+            SetLocationSafe(_lastValidLocation);
+            ClampToWorkArea();
+        }
+        else
+        {
+            ResetPosition();
+        }
+    }
+
+    private void SafeRestoreAndShow(bool activate)
+    {
+        _flingTimer.Stop();
+        _manualDragging = false;
+        Capture = false;
+        if (!IsReasonableLocation(Location))
+        {
+            RestoreLastValidOrReset();
+        }
+        else
+        {
+            ClampToWorkArea();
+        }
+        if (!Visible) Show();
+        if (activate) Activate();
+    }
+
     private RECT GetAccurateRect(IntPtr hwnd)
     {
-        if (DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out RECT r, Marshal.SizeOf<RECT>()) == 0 && r.Width > 0)
+        if (DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out RECT r, Marshal.SizeOf<RECT>()) == 0 && IsValidWindowRect(r))
         {
             return r;
         }
@@ -445,17 +678,21 @@ internal sealed class PetForm : Form
 
     private void TryAttachToForeground(bool force)
     {
-        if (_manualDragging || _flingTimer.Enabled) return;
+        if (!_positionReady || _manualDragging || _flingTimer.Enabled) return;
         IntPtr fg = GetForegroundWindow();
-        if (fg == IntPtr.Zero || fg == Handle || !IsWindowVisible(fg) || IsIconic(fg)) return;
+        if (fg == IntPtr.Zero || fg == Handle || !IsWindowVisible(fg) || IsIconic(fg) || IsWindowCloaked(fg)) return;
 
         GetWindowThreadProcessId(fg, out uint pid);
         if (pid == _selfPid || IsSystemShellWindow(fg)) return;
 
+        string fgProcExe = GetProcessNameSafe(pid);
         if (IsProcessBlacklisted(pid))
         {
+            EvaluateSceneTransition(fgProcExe, isBlacklisted: true, isAntigravity: false);
             if (!_hiddenByBlacklist || Visible)
             {
+                _flingTimer.Stop();
+                _manualDragging = false;
                 _hiddenByBlacklist = true;
                 if (Visible) Hide();
             }
@@ -464,7 +701,7 @@ internal sealed class PetForm : Form
         _hiddenByBlacklist = false;
 
         RECT rect = GetAccurateRect(fg);
-        if (rect.Width < 360 || rect.Height < 220) return;
+        if (!IsValidWindowRect(rect) || rect.Width < 360 || rect.Height < 220) return;
 
         Screen scr = Screen.FromHandle(fg);
         bool isFullscreen = rect.Left <= scr.Bounds.Left + 2 &&
@@ -477,10 +714,17 @@ internal sealed class PetForm : Form
         string title = titleSb.ToString();
         bool isAntigravity = title.Contains("Antigravity", StringComparison.OrdinalIgnoreCase);
 
+        if (!isFullscreen || isAntigravity)
+        {
+            EvaluateSceneTransition(fgProcExe, isBlacklisted: false, isAntigravity: isAntigravity);
+        }
+
         if (isFullscreen && !isAntigravity)
         {
             if (Visible)
             {
+                _flingTimer.Stop();
+                _manualDragging = false;
                 _hiddenByFullscreen = true;
                 Hide();
             }
@@ -490,7 +734,7 @@ internal sealed class PetForm : Form
         if (_hiddenByFullscreen || !Visible)
         {
             _hiddenByFullscreen = false;
-            if (!Visible) Show();
+            SafeRestoreAndShow(activate: false);
         }
 
         _lastForegroundHwnd = fg;
@@ -504,20 +748,30 @@ internal sealed class PetForm : Form
 
         if (!_attachWindow || _isPeeking || _chatOpen) return;
 
-        // Signed WorkingArea bounds so negative-coordinate secondary monitors attach cleanly
+        // Signed WorkingArea bounds so negative-coordinate secondary monitors attach cleanly without snapping to (0,0)
         Rectangle wa = scr.WorkingArea;
-        int targetX = Math.Max(wa.Left - 40, Math.Min(wa.Right - Width + 40, rect.Right - Width - 110));
-        int targetY = Math.Max(wa.Top - (Height / 3), Math.Min(wa.Bottom - 120, rect.Top - Height + 24));
+        int minTargetX = wa.Left + 8;
+        int maxTargetX = Math.Max(minTargetX, wa.Right - Width - 8);
+        int rawX = rect.Right - Width - 110;
+        int targetX = Math.Max(minTargetX, Math.Min(maxTargetX, rawX));
+
+        int minTargetY = wa.Top + 4;
+        int maxTargetY = Math.Max(minTargetY, wa.Bottom - Height - 8);
+        int rawY = rect.Top - Height + 24;
+        int targetY = Math.Max(minTargetY, Math.Min(maxTargetY, rawY));
 
         if (force || Math.Abs(Left - targetX) > 6 || Math.Abs(Top - targetY) > 6)
         {
-            Location = new Point(targetX, targetY);
+            SetLocationSafe(new Point(targetX, targetY));
+            SavePosition();
         }
     }
 
     private void StartManualDrag()
     {
+        if (!_positionReady || !Visible || _hiddenByBlacklist || _hiddenByFullscreen) return;
         _flingTimer.Stop();
+        if (!IsReasonableLocation(Location)) RestoreLastValidOrReset();
         _manualDragging = true;
         SetClickThrough(false);
         _dragStartCursor = Cursor.Position;
@@ -541,7 +795,8 @@ internal sealed class PetForm : Form
         Capture = false;
         SendToWeb(new { type = "dragState", dragging = false });
 
-        if (Math.Abs(_dragVx) > 3.5f || Math.Abs(_dragVy) > 3.5f)
+        double movedDist = Math.Sqrt(Math.Pow(Location.X - _dragStartForm.X, 2) + Math.Pow(Location.Y - _dragStartForm.Y, 2));
+        if (movedDist >= 12 && (Math.Abs(_dragVx) > 4.5f || Math.Abs(_dragVy) > 4.5f))
         {
             _flingVx = Math.Max(-28f, Math.Min(28f, _dragVx));
             _flingVy = Math.Max(-28f, Math.Min(28f, _dragVy));
@@ -551,32 +806,48 @@ internal sealed class PetForm : Form
         {
             TryAttachToForeground(force: true);
         }
+        else if (IsReasonableLocation(Location))
+        {
+            _lastValidLocation = Location;
+            SavePosition();
+        }
     }
 
     private void OnFlingStep()
     {
-        if (_manualDragging) { _flingTimer.Stop(); return; }
+        if (_manualDragging || !_positionReady || !Visible || _hiddenByBlacklist || _hiddenByFullscreen)
+        {
+            _flingTimer.Stop();
+            return;
+        }
+        if (!IsReasonableLocation(Location))
+        {
+            _flingTimer.Stop();
+            RestoreLastValidOrReset();
+            return;
+        }
         _flingVx *= 0.86f;
         _flingVy = _flingVy * 0.86f + 0.9f;
 
-        Rectangle wa = Screen.FromControl(this).WorkingArea;
+        Rectangle wa = Screen.FromPoint(new Point(Left + Width / 2, Top + Height / 2)).WorkingArea;
         int nx = (int)Math.Round(Left + _flingVx);
         int ny = (int)Math.Round(Top + _flingVy);
 
-        int minX = wa.Left - (Width / 3);
-        int maxX = wa.Right - (Width * 2 / 3);
-        int minY = wa.Top - (Height / 3);
+        int minX = wa.Left - (Width / 4);
+        int maxX = wa.Right - (Width * 3 / 4);
+        int minY = wa.Top;
         int maxY = wa.Bottom - Height + 14;
 
         if (nx <= minX || nx >= maxX) { _flingVx = -_flingVx * 0.45f; nx = Math.Max(minX, Math.Min(maxX, nx)); }
         if (ny <= minY) { _flingVy = -_flingVy * 0.45f; ny = minY; }
         if (ny >= maxY) { _flingVy = 0; ny = maxY; }
 
-        Location = new Point(nx, ny);
+        SetLocationSafe(new Point(nx, ny));
 
         if (Math.Abs(_flingVx) < 0.7f && Math.Abs(_flingVy) < 0.9f)
         {
             _flingTimer.Stop();
+            SavePosition();
             if (_attachWindow) TryAttachToForeground(force: true);
         }
     }
@@ -682,10 +953,12 @@ internal sealed class PetForm : Form
     private void ResetPosition()
     {
         _isPeeking = false;
+        _flingTimer.Stop();
         Rectangle wa = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
         int tx = Math.Max(wa.Left + 20, wa.Right - Width - 24);
         int ty = Math.Max(wa.Top + 20, wa.Bottom - Height - 16);
-        Location = new Point(tx, ty);
+        SetLocationSafe(new Point(tx, ty));
+        _positionReady = true;
         SavePosition();
     }
 
@@ -746,14 +1019,19 @@ internal sealed class PetForm : Form
 
     private void ClampToWorkArea()
     {
-        Rectangle wa = Screen.FromControl(this).WorkingArea;
-        int minX = wa.Left - (Width / 2);
-        int maxX = wa.Right - (Width / 2);
-        int minY = wa.Top - (Height / 3);
+        if (!IsReasonableLocation(Location))
+        {
+            RestoreLastValidOrReset();
+            return;
+        }
+        Rectangle wa = Screen.FromPoint(new Point(Left + Width / 2, Top + Height / 2)).WorkingArea;
+        int minX = wa.Left - (Width / 4);
+        int maxX = wa.Right - (Width * 3 / 4);
+        int minY = wa.Top;
         int maxY = wa.Bottom - 80;
         int nx = Math.Max(minX, Math.Min(maxX, Left));
         int ny = Math.Max(minY, Math.Min(maxY, Top));
-        if (nx != Left || ny != Top) Location = new Point(nx, ny);
+        if (nx != Left || ny != Top) SetLocationSafe(new Point(nx, ny));
     }
 
     private void RestorePosition()
@@ -763,11 +1041,18 @@ internal sealed class PetForm : Form
             if (File.Exists(_posPath))
             {
                 using var doc = JsonDocument.Parse(File.ReadAllText(_posPath));
-                int x = doc.RootElement.GetProperty("x").GetInt32();
-                int y = doc.RootElement.GetProperty("y").GetInt32();
-                Location = new Point(x, y);
-                ClampToWorkArea();
-                return;
+                if (doc.RootElement.TryGetProperty("x", out var xEl) && xEl.TryGetInt32(out int x) &&
+                    doc.RootElement.TryGetProperty("y", out var yEl) && yEl.TryGetInt32(out int y))
+                {
+                    Point loaded = new Point(x, y);
+                    if (IsReasonableLocation(loaded))
+                    {
+                        SetLocationSafe(loaded);
+                        _positionReady = true;
+                        ClampToWorkArea();
+                        return;
+                    }
+                }
             }
         }
         catch { }
@@ -776,6 +1061,7 @@ internal sealed class PetForm : Form
 
     private void SavePosition()
     {
+        if (!_positionReady || !IsReasonableLocation(Location)) return;
         try { File.WriteAllText(_posPath, JsonSerializer.Serialize(new { x = Left, y = Top })); } catch { }
     }
 

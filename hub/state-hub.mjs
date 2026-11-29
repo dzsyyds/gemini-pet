@@ -22,6 +22,12 @@ import {
   normalizeProjectName,
   createConfirmationStore,
 } from './confirmation-store.mjs';
+import {
+  createAmbientBrain,
+  mergeMemoryFactsLru,
+  resolveVisionApiKey,
+} from './ambient-brain.mjs';
+import { proxyFetch } from './proxy-fetch.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
@@ -96,11 +102,16 @@ const DEFAULT_SETTINGS = {
   bgPlanAlert: 'approval_and_plan', // 后台提醒粒度 ('approval_only' | 'approval_and_plan' | 'all')
   alertSound: true,      // 跨对话待确认提示音
   approvalRemindSec: 120, // 审批未处理二次轻催间隔秒数 (0=不重催)
+  ambientAiEnabled: true, // 零输入伴随式真 AI 主动搭话总开关
+  ambientCooldown: 'normal', // 主动搭话冷却档位 ('quiet' | 'normal' | 'lively')
+  ambientDailyCap: 80,   // 每日主动 LLM 调用上限 (0=不限)
+  sceneAwareness: true,  // Windows 前台场景与 AFK 回归感知
+  subagentDialogue: true, // Orchestrator 主宠-分身双簧短对白
   chatProvider: {
     protocol: 'gemini',  // 'gemini' | 'openai'
     baseUrl: '',
     apiKey: '',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-flash-lite-latest',
     maxOutputTokens: 384,
   },
   desktopVisible: true,
@@ -271,27 +282,26 @@ function recordInteraction(kind, detail = '') {
   while (recentInteractions.length > 10 || (recentInteractions.length > 0 && now - recentInteractions[0].ts > 30000)) {
     recentInteractions.shift();
   }
+  if (typeof ambientBrain !== 'undefined' && ambientBrain) {
+    if (k === 'drag' || k === 'shake_dizzy') {
+      ambientBrain.preempt(k);
+    } else if (k === 'shake_redhot') {
+      ambientBrain.preempt(k);
+      ambientBrain.trigger('physical_combo', { kind: 'shake', summary: '连续狂甩到炸毛红温' }).catch(() => {});
+    } else if (k === 'pat') {
+      const recentPats = recentInteractions.filter((it) => it.kind === 'pat' && now - it.ts <= 15000).length;
+      if (recentPats >= 3) {
+        ambientBrain.trigger('physical_combo', { kind: 'pat', summary: '连续摸头顺毛三次' }).catch(() => {});
+      }
+    }
+  }
 }
 
 function addMemoryFacts(newFacts = []) {
   if (!Array.isArray(newFacts) || !newFacts.length) return;
-  if (!Array.isArray(memory.facts)) memory.facts = [];
-  const norm = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, '');
-  const existing = new Set(memory.facts.map((f) => norm(f.text || f)));
-  let added = false;
-  for (const raw of newFacts) {
-    const clean = String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 80);
-    if (!clean) continue;
-    const key = norm(clean);
-    if (existing.has(key)) continue;
-    existing.add(key);
-    memory.facts.push({ id: crypto.randomUUID().slice(0, 8), text: clean, ts: Date.now() });
-    added = true;
-  }
-  if (memory.facts.length > 30) {
-    memory.facts = memory.facts.slice(-30);
-  }
-  if (added) {
+  const { facts, changed } = mergeMemoryFactsLru(memory.facts || [], newFacts, { maxFacts: 30 });
+  if (changed) {
+    memory.facts = facts;
     saveMemory();
     broadcastState();
   }
@@ -314,8 +324,13 @@ function recordToolMemory(toolName, hadError, errText) {
     memory.topTools[toolName] = (memory.topTools[toolName] || 0) + 1;
   }
   if (hadError && errText) {
-    memory.recentErrors.push({ text: String(errText).slice(0, 60), ts: Date.now() });
+    const now = Date.now();
+    memory.recentErrors.push({ text: String(errText).slice(0, 60), ts: now });
     if (memory.recentErrors.length > 6) memory.recentErrors.shift();
+    const recentErrCount = memory.recentErrors.filter((e) => now - e.ts <= 180000).length;
+    if (recentErrCount >= 2 && typeof ambientBrain !== 'undefined' && ambientBrain) {
+      ambientBrain.trigger('error_streak', { summary: String(errText).slice(0, 60) }).catch(() => {});
+    }
   }
   saveMemory();
 }
@@ -475,6 +490,20 @@ function parseTranscriptIncremental(conv) {
         turnKey: String(c.turnStartedAt || ''),
       });
       syncConfirmationContext();
+      if (typeof ambientBrain !== 'undefined' && ambientBrain) {
+        const durSec = c.turnStartedAt ? Math.max(0, Math.round((Date.now() - c.turnStartedAt) / 1000)) : 0;
+        if (c.status === 'praising' && c.praiseLine) {
+          ambientBrain.trigger('subagent_handoff', {
+            summary: c.praiseLine.slice(0, 60),
+            subagentRole: c.lastSubagentRole || '子代理',
+          }).catch(() => {});
+        } else if (durSec >= 45 || (c.turnToolCount || 0) >= 6) {
+          ambientBrain.trigger('long_turn_done', {
+            summary: c.lastWorkSummary || c.actionText || '一轮长任务已收官',
+            minutes: Math.max(1, Math.round(durSec / 60)),
+          }).catch(() => {});
+        }
+      }
     },
     onError: (errStr) => { lastParseError = errStr; },
   });
@@ -753,6 +782,8 @@ function buildSnapshot() {
     pendingConfirmations: confSnap.items,
     totalPendingCount: confSnap.totalPendingCount,
     hiddenForegroundConfirmations: confSnap.hiddenForegroundCount,
+    ambientBubble: typeof ambientBrain !== 'undefined' && ambientBrain ? ambientBrain.getActiveBubble(now) : null,
+    ambientStats: typeof ambientBrain !== 'undefined' && ambientBrain ? ambientBrain.getStats(now) : null,
     stats: { ...stats },
     energy: {
       workMinutes,
@@ -888,6 +919,21 @@ async function applySettingsPatch(body = {}) {
   if (['approval_only', 'approval_and_plan', 'all'].includes(body.bgPlanAlert)) {
     settings.bgPlanAlert = body.bgPlanAlert;
   }
+  if (typeof body.ambientAiEnabled === 'boolean') {
+    settings.ambientAiEnabled = body.ambientAiEnabled;
+  }
+  if (['quiet', 'normal', 'lively'].includes(body.ambientCooldown)) {
+    settings.ambientCooldown = body.ambientCooldown;
+  }
+  if (typeof body.ambientDailyCap === 'number' && Number.isFinite(body.ambientDailyCap)) {
+    settings.ambientDailyCap = Math.max(0, Math.min(500, Math.round(body.ambientDailyCap)));
+  }
+  if (typeof body.sceneAwareness === 'boolean') {
+    settings.sceneAwareness = body.sceneAwareness;
+  }
+  if (typeof body.subagentDialogue === 'boolean') {
+    settings.subagentDialogue = body.subagentDialogue;
+  }
   if (typeof body.alertSound === 'boolean') {
     settings.alertSound = body.alertSound;
   }
@@ -969,13 +1015,13 @@ function triggerDemo() {
 async function handleVisionRequest(body = {}) {
   const title = String(body.title || '').trim();
   const imgB64 = String(body.imageBase64 || '').trim();
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+  const apiKey = resolveVisionApiKey(settings, process.env);
   let text = '';
 
   if (apiKey && imgB64) {
     try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      const resp = await proxyFetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1132,10 +1178,30 @@ const chatBrain = createChatBrain({
   onChatTurnDone: (meta = {}) => {
     memory.chatTurns = (memory.chatTurns || 0) + 1;
     saveMemory();
+    if (typeof ambientBrain !== 'undefined' && ambientBrain) {
+      ambientBrain.noteUserChat();
+    }
     if (meta.command) recordInteraction(meta.command);
     if (meta.command === 'vision') {
       handleVisionRequest({ title: '桌面指令触发' }).catch(() => {});
     }
+    broadcastState();
+  },
+});
+
+const ambientBrain = createAmbientBrain({
+  getSettings: () => settings,
+  getSensory: () => {
+    const conf = confirmationStore.getSnapshot();
+    return {
+      affinity: computeAffinity(stats, memory),
+      hasPendingApproval: conf.items.some((x) => x.kind === 'approval'),
+      workMinutes: Math.max(0, Math.floor((Date.now() - lastBreakAt) / 60000)),
+    };
+  },
+  getMemory: () => memory,
+  addMemoryFacts: (facts) => addMemoryFacts(facts),
+  onBubbleReady: () => {
     broadcastState();
   },
 });
@@ -1169,6 +1235,21 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
           await handleConfirmationFocus(cmd.id);
         } else if (cmd.type === 'confirmationAction' && cmd.id) {
           await handleConfirmationAction(cmd.id, cmd.decision);
+        } else if (cmd.type === 'ambientPoke') {
+          await ambientBrain.trigger('user_poke', {
+            kind: cmd.kind || 'poke',
+            summary: cmd.summary || (cmd.kind === 'pat' ? '主人双击摸了摸头' : '主人轻轻戳了戳你'),
+          });
+        } else if (cmd.type === 'ambientChip' && cmd.chipLabel) {
+          await ambientBrain.handleChipClick({
+            utteranceId: cmd.utteranceId,
+            chipLabel: cmd.chipLabel,
+            chipIntent: cmd.chipIntent,
+          });
+        } else if (cmd.type === 'ambientDismiss') {
+          if (ambientBrain.dismissBubble(cmd.id, { userIgnored: Boolean(cmd.userIgnored) })) {
+            broadcastState();
+          }
         } else if (cmd.type === 'break') { lastBreakAt = Date.now(); broadcastState(); }
         else if (cmd.type === 'demo') triggerDemo();
         else if (cmd.type === 'visionCapture') {
@@ -1565,6 +1646,51 @@ const server = http.createServer(async (req, res) => {
     recordInteraction(body.kind, body.detail);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end('{"ok":true}');
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/scene-event') {
+    const body = await readBody(req);
+    const ev = String(body.event || '').trim();
+    const result = await ambientBrain.trigger(ev, {
+      processName: body.processName,
+      minutes: body.minutes,
+      summary: body.summary,
+    });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, ...result }));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/ambient/poke') {
+    const body = await readBody(req);
+    const result = await ambientBrain.trigger('user_poke', {
+      kind: body.kind || 'poke',
+      summary: body.summary || (body.kind === 'pat' ? '主人双击摸了摸头' : '主人轻轻戳了戳你'),
+    });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, ...result }));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/ambient/chip') {
+    const body = await readBody(req);
+    const result = await ambientBrain.handleChipClick({
+      utteranceId: body.utteranceId,
+      chipLabel: body.chipLabel,
+      chipIntent: body.chipIntent,
+    });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, ...result }));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/ambient/dismiss') {
+    const body = await readBody(req);
+    const dismissed = ambientBrain.dismissBubble(body.id, { userIgnored: Boolean(body.userIgnored) });
+    if (dismissed) broadcastState();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, dismissed }));
     return;
   }
 

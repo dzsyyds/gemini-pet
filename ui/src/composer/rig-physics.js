@@ -42,6 +42,7 @@ export function createRigPhysics({
   onLandBounce,
   onSound,
   onInteraction,
+  onAmbientPoke,
 }) {
   let dragging = false;
   let dragMoved = false;
@@ -239,6 +240,13 @@ export function createRigPhysics({
       clickTimer = setTimeout(() => {
         clickTimer = null;
         const st = getState();
+        if (st?.chatOnline && st?.settings?.ambientAiEnabled !== false && typeof onAmbientPoke === 'function') {
+          setTempReaction('thinking', '嗯？主人找我呀…', 6500, '💭');
+          try { onSound?.('CHIME'); } catch {}
+          try { onInteraction?.('poke'); } catch {}
+          try { onAmbientPoke('poke'); } catch {}
+          return;
+        }
         const quotaInfo = getQuotaInfo();
         const mode = pokeIdx % 5;
         pokeIdx++;

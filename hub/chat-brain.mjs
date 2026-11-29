@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { proxyFetch } from './proxy-fetch.mjs';
 
 export const TONE_PRESETS = {
   catgirl: {
@@ -424,7 +425,7 @@ export function getEffectiveChatProvider(settings = {}, env = process.env) {
   const protocol = cp.protocol === 'openai' ? 'openai' : 'gemini';
   const baseUrl = String(cp.baseUrl || '').trim().replace(/\/+$/, '');
   const apiKey = String(cp.apiKey || env.GEMINI_API_KEY || env.GOOGLE_API_KEY || '').trim();
-  const model = String(cp.model || (protocol === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash')).trim();
+  const model = String(cp.model || (protocol === 'openai' ? 'gpt-4o-mini' : 'gemini-flash-lite-latest')).trim();
   const maxOutputTokens = Math.max(320, Math.min(512, Number(cp.maxOutputTokens || 384) || 384));
   return { protocol, baseUrl, apiKey, model, maxOutputTokens };
 }
@@ -609,6 +610,43 @@ function buildOfflineReply(message, sensory = {}, settings = {}) {
   };
 }
 
+function buildUpstreamErrorReply(err, settings = {}) {
+  const msg = String(err?.message || err || '');
+  const low = msg.toLowerCase();
+  const presetId = settings.tonePreset || 'catgirl';
+
+  if (/\b401\b|\b403\b|api_key_invalid|permission_denied|unauthenticated/i.test(msg)) {
+    return {
+      mood: 'oops',
+      text: presetId === 'roast_dev'
+        ? '上游返回鉴权失败（401/403），Key 没填对或者权限没开，去设置页核对一下密钥吧。'
+        : '呜哇，上游接口说 API Key 无效或没有权限（401/403），麻烦去设置页检查一下密钥喵～',
+    };
+  }
+  if (/\b429\b|resource_exhausted|rate.?limit|quota/i.test(msg)) {
+    return {
+      mood: 'dizzy',
+      text: '呀，触发了上游免费额度限流（429），稍微歇几秒再和我说话嘛喵～',
+    };
+  }
+  if (/\b404\b|not_found/i.test(msg)) {
+    return {
+      mood: 'oops',
+      text: '上游提示找不到这个模型（404），去设置页确认下 Model 名称（如 gemini-flash-lite-latest）对不对喵～',
+    };
+  }
+  if (/timeout|aborted|fetch failed|econnrefused|enotfound|etimedout|proxy_connect|socket|network/i.test(low)) {
+    return {
+      mood: 'oops',
+      text: '连不上上游模型接口啦（网络超时或代理通道没通），检查下本机代理和网络状态再试试喵～',
+    };
+  }
+  return {
+    mood: 'oops',
+    text: `刚才调用大模型不小心卡住了（${msg.slice(0, 48) || '未知网络错误'}），稍后再试一次嘛喵～`,
+  };
+}
+
 async function consumeSseLines(bodyStream, onJsonData) {
   const reader = bodyStream.getReader();
   const decoder = new TextDecoder('utf-8');
@@ -654,7 +692,7 @@ export function createChatBrain({
     return isChatOnline(getSettings(), env);
   }
 
-  async function streamReply({ sessionId, message, signal, onEvent, fetchImpl = fetch } = {}) {
+  async function streamReply({ sessionId, message, signal, onEvent, fetchImpl = proxyFetch } = {}) {
     const cleanMsg = String(message || '').trim().slice(0, 2000);
     if (!cleanMsg) {
       const err = new Error('empty_message');
@@ -810,7 +848,13 @@ export function createChatBrain({
       }
 
       if (!resp.ok || !resp.body) {
-        throw new Error(`upstream_http_${resp.status || 0}`);
+        let errDetail = '';
+        if (resp && typeof resp.text === 'function') {
+          try {
+            errDetail = String(await resp.text()).replace(/\s+/g, ' ').trim().slice(0, 120);
+          } catch {}
+        }
+        throw new Error(errDetail ? `upstream_http_${resp.status || 0}:${errDetail}` : `upstream_http_${resp.status || 0}`);
       }
 
       await consumeSseLines(resp.body, (json) => {
@@ -855,7 +899,7 @@ export function createChatBrain({
         return { sessionId: activeSessionId, requestId, aborted: true };
       }
       if (!streamedAnyDelta) {
-        const fb = buildOfflineReply(cleanMsg, sensory, settings);
+        const fb = buildUpstreamErrorReply(err, settings);
         const sprite = MOOD_TO_SPRITE[fb.mood] || 'oops.webp';
         emit('mood', { mood: fb.mood, sprite, source: 'fallback' });
         emit('delta', { text: fb.text });

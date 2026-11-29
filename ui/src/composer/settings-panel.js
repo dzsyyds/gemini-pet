@@ -73,6 +73,13 @@ export function createSettingsPanel({
     const bgPlan = cfg.bgPlanAlert || 'approval_and_plan';
     const alertSoundOn = cfg.alertSound !== false;
     const remindSec = Number(cfg.approvalRemindSec ?? 120);
+    const ambOn = cfg.ambientAiEnabled !== false;
+    const ambCd = cfg.ambientCooldown || 'normal';
+    const ambCap = Number(cfg.ambientDailyCap ?? 80);
+    const sceneOn = cfg.sceneAwareness !== false;
+    const subDlgOn = cfg.subagentDialogue !== false;
+    const ambStats = currentState?.ambientStats || {};
+    const ambToday = Number(ambStats.todayCalls || 0);
     const proto = cp.protocol === 'openai' ? 'openai' : 'gemini';
     const qth = getQuotaThreshold();
     const trOn = cfg.tokenReport !== false;
@@ -125,6 +132,12 @@ export function createSettingsPanel({
       bp: bgPlan,
       as: alertSoundOn,
       rs: remindSec,
+      am: ambOn,
+      ac: ambCd,
+      ap: ambCap,
+      atd: ambToday,
+      sc: sceneOn,
+      sd: subDlgOn,
     });
     if (sig === lastSettingsSig && sec.childElementCount > 0) return true;
     lastSettingsSig = sig;
@@ -258,7 +271,7 @@ export function createSettingsPanel({
           '</div>' +
           '<div class="gps-inline">' +
             '<input class="gps-input" style="flex:1;min-width:140px" data-gps-baseurl="1" placeholder="' + (proto === 'openai' ? 'Base URL (如 http://127.0.0.1:11434/v1)' : '官方默认留空') + '" value="' + esc(cp.baseUrl || '') + '" />' +
-            '<input class="gps-input" style="width:135px" data-gps-model="1" placeholder="Model 名称" value="' + esc(cp.model || 'gemini-2.5-flash') + '" />' +
+            '<input class="gps-input" style="width:135px" data-gps-model="1" placeholder="Model 名称" value="' + esc(cp.model || 'gemini-flash-lite-latest') + '" />' +
             '<input class="gps-input" type="password" style="width:145px" data-gps-apikey="1" placeholder="' + (cp.apiKeyConfigured ? '已配置 Key (留空保留)' : 'API Key / 留空用环境变量') + '" value="" />' +
             '<button type="button" class="gps-btn active" data-gps-save-provider="1">应用</button>' +
             '<button type="button" class="gps-btn gps-danger" data-gps-clear-key="1">清 Key</button>' +
@@ -304,6 +317,39 @@ export function createSettingsPanel({
             '<button type="button" class="gps-btn ' + (remindSec === 60 ? 'active' : '') + '" data-gps-remind="60">60s</button>' +
             '<button type="button" class="gps-btn ' + (remindSec === 120 ? 'active' : '') + '" data-gps-remind="120">120s</button>' +
             '<button type="button" class="gps-btn ' + (remindSec === 300 ? 'active' : '') + '" data-gps-remind="300">300s</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="gps-row">' +
+        '<div><div class="gps-label">零输入伴随式 AI（今日 ' + ambToday + '/' + (ambCap === 0 ? '∞' : ambCap) + '）</div><div class="gps-desc">只在报错连击/长任务收工/回归桌面等拐点主动搭话，附可点可不点接茬胶囊</div></div>' +
+        '<div class="gps-inline">' +
+          '<div class="gps-seg">' +
+            '<button type="button" class="gps-btn ' + (ambOn ? 'active' : '') + '" data-gps-amb="1">开启</button>' +
+            '<button type="button" class="gps-btn ' + (!ambOn ? 'active' : '') + '" data-gps-amb="0">关闭</button>' +
+          '</div>' +
+          '<div class="gps-seg">' +
+            '<button type="button" class="gps-btn ' + (ambCd === 'quiet' ? 'active' : '') + '" data-gps-ambcd="quiet">6m</button>' +
+            '<button type="button" class="gps-btn ' + (ambCd === 'normal' ? 'active' : '') + '" data-gps-ambcd="normal">3m</button>' +
+            '<button type="button" class="gps-btn ' + (ambCd === 'lively' ? 'active' : '') + '" data-gps-ambcd="lively">1.5m</button>' +
+          '</div>' +
+          '<div class="gps-seg">' +
+            '<button type="button" class="gps-btn ' + (ambCap === 20 ? 'active' : '') + '" data-gps-ambcap="20">20/天</button>' +
+            '<button type="button" class="gps-btn ' + (ambCap === 40 ? 'active' : '') + '" data-gps-ambcap="40">40/天</button>' +
+            '<button type="button" class="gps-btn ' + (ambCap === 80 ? 'active' : '') + '" data-gps-ambcap="80">80/天</button>' +
+            '<button type="button" class="gps-btn ' + (ambCap === 0 ? 'active' : '') + '" data-gps-ambcap="0">不限</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="gps-row">' +
+        '<div><div class="gps-label">前台场景感知 & 多分身双簧</div><div class="gps-desc">游戏退出/摸鱼切回/AFK回归自然搭话（不传URL隐私）与子代理交接双簧短对白</div></div>' +
+        '<div class="gps-inline">' +
+          '<div class="gps-seg">' +
+            '<button type="button" class="gps-btn ' + (sceneOn ? 'active' : '') + '" data-gps-scene="1">场景开</button>' +
+            '<button type="button" class="gps-btn ' + (!sceneOn ? 'active' : '') + '" data-gps-scene="0">场景关</button>' +
+          '</div>' +
+          '<div class="gps-seg">' +
+            '<button type="button" class="gps-btn ' + (subDlgOn ? 'active' : '') + '" data-gps-subdlg="1">双簧开</button>' +
+            '<button type="button" class="gps-btn ' + (!subDlgOn ? 'active' : '') + '" data-gps-subdlg="0">双簧关</button>' +
           '</div>' +
         '</div>' +
       '</div>';
@@ -541,6 +587,51 @@ export function createSettingsPanel({
         const secVal = Number(btn.getAttribute('data-gps-remind') || 120);
         if (currentState?.settings) currentState.settings.approvalRemindSec = secVal;
         sendCmd({ type: 'settings', patch: { approvalRemindSec: secVal } });
+        ensureSettingsMounted();
+      });
+    });
+    sec.querySelectorAll('[data-gps-amb]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const next = btn.getAttribute('data-gps-amb') === '1';
+        if (currentState?.settings) currentState.settings.ambientAiEnabled = next;
+        sendCmd({ type: 'settings', patch: { ambientAiEnabled: next } });
+        ensureSettingsMounted();
+      });
+    });
+    sec.querySelectorAll('[data-gps-ambcd]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const val = btn.getAttribute('data-gps-ambcd') || 'normal';
+        if (currentState?.settings) currentState.settings.ambientCooldown = val;
+        sendCmd({ type: 'settings', patch: { ambientCooldown: val } });
+        ensureSettingsMounted();
+      });
+    });
+    sec.querySelectorAll('[data-gps-ambcap]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const capVal = Number(btn.getAttribute('data-gps-ambcap') ?? 80);
+        if (currentState?.settings) currentState.settings.ambientDailyCap = capVal;
+        sendCmd({ type: 'settings', patch: { ambientDailyCap: capVal } });
+        ensureSettingsMounted();
+      });
+    });
+    sec.querySelectorAll('[data-gps-scene]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const next = btn.getAttribute('data-gps-scene') === '1';
+        if (currentState?.settings) currentState.settings.sceneAwareness = next;
+        sendCmd({ type: 'settings', patch: { sceneAwareness: next } });
+        ensureSettingsMounted();
+      });
+    });
+    sec.querySelectorAll('[data-gps-subdlg]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const next = btn.getAttribute('data-gps-subdlg') === '1';
+        if (currentState?.settings) currentState.settings.subagentDialogue = next;
+        sendCmd({ type: 'settings', patch: { subagentDialogue: next } });
         ensureSettingsMounted();
       });
     });

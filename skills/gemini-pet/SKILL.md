@@ -3,7 +3,7 @@ name: gemini-pet
 description: 切换、定制或调试 Gemini 娘输入框边沿虚拟形象与 Windows 桌面悬浮桌宠。所有可视化开关已整合到 Antigravity 左侧「设置」（外观 / 通用页），不占用独立侧边栏面板。
 ---
 
-# Gemini 娘桌宠控制与开发规范 (`v0.5.0` / `v27`)
+# Gemini 娘桌宠控制与开发规范 (`v0.6.0` / `v29`)
 
 ## 1. 模块边界与运行架构
 

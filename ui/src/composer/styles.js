@@ -680,4 +680,45 @@ export const COMPOSER_CSS = `
   border-radius: 999px;
   padding: 2px 8px;
 }
+#ag-gemini-pet-dock .gp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+#ag-gemini-pet-dock .gp-chip {
+  pointer-events: auto;
+  border: 1px solid rgba(167, 139, 250, 0.55);
+  background: rgba(124, 58, 237, 0.24);
+  color: #f5f3ff;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  cursor: pointer;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+#ag-gemini-pet-dock .gp-chip:hover {
+  background: rgba(139, 92, 246, 0.48);
+  transform: translateY(-1px);
+}
+#ag-gemini-pet-dock .gp-chibi-say {
+  position: absolute;
+  bottom: 104%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fef3c7;
+  background: rgba(30, 27, 75, 0.92);
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  border-radius: 999px;
+  padding: 1px 6px;
+  pointer-events: none;
+  z-index: 8;
+}
 `;

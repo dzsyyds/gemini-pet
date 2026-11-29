@@ -363,6 +363,27 @@ const desktopHtml = `<!doctype html>
       border-radius: 999px;
       padding: 2px 8px;
     }
+    .desk-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 6px;
+    }
+    .desk-chip {
+      border: 1px solid rgba(167, 139, 250, 0.6);
+      background: rgba(124, 58, 237, 0.28);
+      color: #f5f3ff;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 9px;
+      cursor: pointer;
+      transition: background 0.14s ease, transform 0.12s ease;
+    }
+    .desk-chip:hover {
+      background: rgba(139, 92, 246, 0.55);
+      transform: translateY(-1px);
+    }
     .pets-row { display: flex; align-items: flex-end; justify-content: center; gap: 4px; }
     .main-wrap { width: 175px; height: 202px; cursor: move; }
     .chibis { display: flex; align-items: flex-end; gap: 4px; max-width: 240px; flex-wrap: wrap; }

@@ -10,7 +10,7 @@ const FULL_DIR = path.join(PLUGIN_ROOT, 'assets', 'sprites', 'gemini');
 const SKINS_DIR = path.join(PLUGIN_ROOT, 'assets', 'sprites', 'skins');
 const COMPOSER_BUNDLE_PATH = path.join(PLUGIN_ROOT, 'ui', 'composer-bundle.js');
 
-const COMPOSER_VERSION = 27;
+const COMPOSER_VERSION = 29;
 
 const NEEDED_SPRITES = [
   'idle.webp',
