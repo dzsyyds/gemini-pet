@@ -66,9 +66,8 @@ export const COMPOSER_CSS = `
 @keyframes gpPatHand { 0%,100% { transform: translateY(0px) rotate(-8deg); } 50% { transform: translateY(5px) rotate(4deg); } }
 @keyframes gpHeartRise { 0% { opacity: 0; transform: translateY(4px) scale(0.7); } 45% { opacity: 1; } 100% { opacity: 0; transform: translateY(-18px) scale(1.18); } }
 @keyframes gpToastPop {
-  0% { opacity: 0; transform: translateY(7px) scale(0.86); }
-  65% { opacity: 1; transform: translateY(-2px) scale(1.03); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
+  0% { opacity: 0; transform: translateX(calc(50% - 40px)) translateY(4px); }
+  100% { opacity: 1; transform: translateX(calc(50% - 40px)) translateY(0); }
 }
 #ag-gemini-pet-dock {
   position: absolute;
@@ -80,7 +79,7 @@ export const COMPOSER_CSS = `
   align-items: flex-end;
   pointer-events: none;
   user-select: none;
-  font-family: "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
   will-change: transform;
   transition: bottom 0.28s cubic-bezier(0.36, 0, 0.88, 0.44), right 0.28s ease-out;
 }
@@ -88,118 +87,54 @@ export const COMPOSER_CSS = `
 #ag-gemini-pet-dock[data-hidden="1"],
 #ag-gemini-pet-dock:not([data-gp-live="1"]) { display: none !important; }
 #ag-gemini-pet-dock .gp-toast {
-  --gp-b-bg1: rgba(41, 26, 72, 0.97);
-  --gp-b-bg2: rgba(24, 21, 52, 0.98);
-  --gp-b-bd: rgba(216, 180, 254, 0.78);
-  --gp-b-tx: #fdf4ff;
-  --gp-b-glow: rgba(192, 132, 252, 0.3);
-  --gp-ear-fill: #2f1e54;
-  --gp-ear-in: #f9a8d4;
-  --gp-spark: #fde047;
+  --pet-accent: #8FA2FF;
   position: relative;
-  pointer-events: none;
-  max-width: 286px;
-  background: linear-gradient(135deg, var(--gp-b-bg1), var(--gp-b-bg2));
-  backdrop-filter: blur(12px) saturate(1.3);
-  color: var(--gp-b-tx);
-  border: 1.5px solid var(--gp-b-bd);
-  border-radius: 16px 16px 14px 16px;
-  padding: 6px 12px;
+  pointer-events: auto;
+  cursor: pointer;
+  align-self: flex-end;
+  max-width: 220px;
+  box-sizing: border-box;
+  background: rgba(20, 22, 34, 0.86);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  color: #F3F5FB;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 12px;
+  padding: 7px 12px;
   margin-bottom: 10px;
-  box-shadow:
-    0 6px 18px rgba(15, 10, 34, 0.45),
-    0 0 14px var(--gp-b-glow),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.42;
-  letter-spacing: 0.01em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px -6px rgba(0, 0, 0, 0.48);
+  font-size: 12.5px;
+  font-weight: 450;
+  line-height: 1.45;
+  letter-spacing: 0.2px;
   font-variant-numeric: tabular-nums;
   white-space: normal;
   word-break: break-word;
-  overflow: visible;
-  transform-origin: calc(100% - 28px) bottom;
-  animation: gpToastPop 0.26s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  transform: translateX(calc(50% - 40px));
+  animation: gpToastPop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-#ag-gemini-pet-dock .gp-toast[data-mood="praise"] {
-  --gp-b-bg1: rgba(74, 25, 66, 0.97);
-  --gp-b-bg2: rgba(45, 21, 58, 0.98);
-  --gp-b-bd: rgba(249, 168, 212, 0.85);
-  --gp-b-tx: #fff1f2;
-  --gp-b-glow: rgba(244, 114, 182, 0.36);
-  --gp-ear-fill: #4f1a48;
-  --gp-ear-in: #fda4af;
-  --gp-spark: #fbcfe8;
+#ag-gemini-pet-dock .gp-toast-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
 }
-#ag-gemini-pet-dock .gp-toast[data-mood="token"] {
-  --gp-b-bg1: rgba(30, 32, 74, 0.97);
-  --gp-b-bg2: rgba(22, 24, 58, 0.98);
-  --gp-b-bd: rgba(125, 211, 252, 0.82);
-  --gp-b-tx: #f0f9ff;
-  --gp-b-glow: rgba(56, 189, 248, 0.32);
-  --gp-ear-fill: #222456;
-  --gp-ear-in: #f472b6;
-  --gp-spark: #fde68a;
-}
-#ag-gemini-pet-dock .gp-toast[data-mood="warn"] {
-  --gp-b-bg1: rgba(76, 26, 40, 0.97);
-  --gp-b-bg2: rgba(54, 21, 30, 0.98);
-  --gp-b-bd: rgba(251, 191, 36, 0.86);
-  --gp-b-tx: #fffbeb;
-  --gp-b-glow: rgba(251, 146, 60, 0.36);
-  --gp-ear-fill: #541d2c;
-  --gp-ear-in: #fdba74;
-  --gp-spark: #fde047;
-}
-#ag-gemini-pet-dock .gp-toast-ears {
-  position: absolute;
-  top: -9px;
-  right: 16px;
-  width: 36px;
-  height: 11px;
-  pointer-events: none;
-  overflow: visible;
-}
-#ag-gemini-pet-dock .gp-toast-ears .ear-out {
-  fill: var(--gp-ear-fill);
-  stroke: var(--gp-b-bd);
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-}
-#ag-gemini-pet-dock .gp-toast-ears .ear-in {
-  fill: var(--gp-ear-in);
-  opacity: 0.92;
-}
-#ag-gemini-pet-dock .gp-toast-ears .spark {
-  fill: var(--gp-spark);
-}
-#ag-gemini-pet-dock .gp-toast-tail {
-  position: absolute;
-  bottom: -7.5px;
-  right: 26px;
-  width: 16px;
-  height: 10px;
-  pointer-events: none;
-  overflow: visible;
-}
-#ag-gemini-pet-dock .gp-toast-tail .tail-fill {
-  fill: var(--gp-b-bg2);
-}
-#ag-gemini-pet-dock .gp-toast-tail .tail-stroke {
-  fill: none;
-  stroke: var(--gp-b-bd);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+#ag-gemini-pet-dock .gp-toast-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--pet-accent);
+  flex-shrink: 0;
+  margin-top: 6px;
 }
 #ag-gemini-pet-dock .gp-toast-txt {
   position: relative;
   display: block;
+  min-width: 0;
 }
 #ag-gemini-pet-dock .gp-stage {
   display: flex;
   align-items: flex-end;
-  gap: 3px;
+  gap: 7px;
   pointer-events: none;
 }
 #ag-gemini-pet-dock .gp-main {
@@ -286,7 +221,8 @@ export const COMPOSER_CSS = `
   display: block;
   pointer-events: none;
   filter: drop-shadow(0 2px 5px rgba(0,0,0,0.45));
-  transition: transform 0.14s ease-out;
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
 }
 #ag-gemini-pet-dock .gp-chibis {
   display: flex;
@@ -374,226 +310,602 @@ export const COMPOSER_CSS = `
   pointer-events: none;
 }
 #ag-gemini-pet-settings-sec {
-  margin-top: 12px;
-  border: 1px solid rgba(139, 92, 246, 0.28);
-  border-radius: 10px;
-  padding: 12px 14px;
-  background: rgba(124, 58, 237, 0.05);
-  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  --pet-accent: #8FA2FF;
+  --pet-accent-soft: rgba(143, 162, 255, 0.18);
+  --pet-accent-fg: #0f172a;
+  --gps-card-bg: rgba(255, 255, 255, 0.032);
+  --gps-card-border: rgba(255, 255, 255, 0.08);
+  --gps-card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --gps-divider: rgba(255, 255, 255, 0.055);
+  --gps-ctrl-bg: rgba(255, 255, 255, 0.045);
+  --gps-ctrl-border: rgba(255, 255, 255, 0.10);
+  --gps-toggle-off: rgba(255, 255, 255, 0.16);
+  --gps-pill-bg: rgba(255, 255, 255, 0.06);
+  --gps-danger-bg: rgba(248, 113, 113, 0.14);
+  --gps-danger-bg-hover: rgba(248, 113, 113, 0.24);
+  --gps-danger-fg: #FCA5A5;
+  margin-top: 16px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  max-width: 720px;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
-#ag-gemini-pet-settings-sec .gps-head {
+#ag-gemini-pet-settings-sec[data-gps-theme="light"] {
+  --gps-card-bg: rgba(0, 0, 0, 0.025);
+  --gps-card-border: rgba(0, 0, 0, 0.08);
+  --gps-card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --gps-divider: rgba(0, 0, 0, 0.06);
+  --gps-ctrl-bg: rgba(0, 0, 0, 0.035);
+  --gps-ctrl-border: rgba(0, 0, 0, 0.12);
+  --gps-toggle-off: rgba(0, 0, 0, 0.18);
+  --gps-pill-bg: rgba(0, 0, 0, 0.05);
+  --gps-danger-bg: rgba(239, 68, 68, 0.10);
+  --gps-danger-bg-hover: rgba(239, 68, 68, 0.18);
+  --gps-danger-fg: #DC2626;
+}
+#ag-gemini-pet-settings-sec * {
+  box-sizing: border-box;
+}
+#ag-gemini-pet-settings-sec .gps-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 10px;
+  padding: 2px 2px 4px;
 }
-#ag-gemini-pet-settings-sec .gps-title {
-  font-size: 13px;
-  font-weight: 700;
+#ag-gemini-pet-settings-sec .gps-banner-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+#ag-gemini-pet-settings-sec .gps-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--pet-accent);
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+#ag-gemini-pet-settings-sec .gps-meta {
+  font-size: 11.5px;
+  opacity: 0.62;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ag-gemini-pet-settings-sec .gps-card {
+  background: var(--gps-card-bg);
+  border: 1px solid var(--gps-card-border);
+  box-shadow: var(--gps-card-hi);
+  border-radius: 14px;
+  padding: 14px 16px;
+  transition: border-color 0.18s ease;
+}
+#ag-gemini-pet-settings-sec .gps-card-head {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+#ag-gemini-pet-settings-sec .gps-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+#ag-gemini-pet-settings-sec .gps-card-right {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
 }
-#ag-gemini-pet-settings-sec .gps-meta {
+#ag-gemini-pet-settings-sec .gps-status-pill {
   font-size: 11px;
-  opacity: 0.72;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gps-pill-bg);
+  border: 1px solid var(--gps-card-border);
+  opacity: 0.85;
+}
+#ag-gemini-pet-settings-sec .gps-status-pill.is-accent {
+  background: var(--pet-accent-soft);
+  border-color: var(--pet-accent);
+  opacity: 1;
+}
+#ag-gemini-pet-settings-sec .gps-saved {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--pet-accent);
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  pointer-events: none;
+}
+#ag-gemini-pet-settings-sec .gps-saved.show {
+  opacity: 0.95;
+  transform: translateY(0);
 }
 #ag-gemini-pet-settings-sec .gps-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 0;
-  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  gap: 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--gps-divider);
+}
+#ag-gemini-pet-settings-sec .gps-card-head + .gps-row {
+  border-top: none;
+  padding-top: 6px;
+}
+#ag-gemini-pet-settings-sec .gps-row:last-child {
+  padding-bottom: 2px;
+}
+#ag-gemini-pet-settings-sec .gps-row-info {
+  min-width: 0;
+  flex: 1;
 }
 #ag-gemini-pet-settings-sec .gps-label {
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 1.35;
 }
 #ag-gemini-pet-settings-sec .gps-desc {
-  font-size: 11px;
-  opacity: 0.72;
+  font-size: 11.5px;
+  opacity: 0.62;
   margin-top: 2px;
+  line-height: 1.4;
+}
+#ag-gemini-pet-settings-sec .gps-skin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+}
+#ag-gemini-pet-settings-sec .gps-skin-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--gps-ctrl-border);
+  background: var(--gps-ctrl-bg);
+  color: inherit;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease;
+}
+#ag-gemini-pet-settings-sec .gps-skin-card:hover {
+  border-color: var(--pet-accent);
+  transform: translateY(-1px);
+}
+#ag-gemini-pet-settings-sec .gps-skin-card.active {
+  border-color: var(--pet-accent);
+  background: var(--pet-accent-soft);
+  font-weight: 600;
+}
+#ag-gemini-pet-settings-sec .gps-skin-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14);
 }
 #ag-gemini-pet-settings-sec .gps-seg {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 2px;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(15, 23, 42, 0.18);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--gps-ctrl-border);
+  background: var(--gps-ctrl-bg);
   flex-shrink: 0;
 }
 #ag-gemini-pet-settings-sec .gps-btn {
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
   color: inherit;
+  font-family: inherit;
   font-size: 11.5px;
+  font-weight: 500;
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: 7px;
   cursor: pointer;
-  opacity: 0.78;
-  transition: background 0.14s ease, opacity 0.14s ease, color 0.14s ease;
+  opacity: 0.74;
+  transition: background 0.15s ease, opacity 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 #ag-gemini-pet-settings-sec .gps-btn:hover {
   opacity: 1;
-  background: rgba(139, 92, 246, 0.2);
+  background: var(--gps-pill-bg);
 }
 #ag-gemini-pet-settings-sec .gps-btn.active {
   opacity: 1;
-  background: #7c3aed;
-  color: #fff;
+  background: var(--pet-accent-soft);
+  border-color: var(--pet-accent);
   font-weight: 600;
 }
-#ag-gemini-pet-settings-sec .gps-num {
-  width: 40px;
-  border: none;
-  border-radius: 6px;
-  background: rgba(148, 163, 184, 0.16);
+#ag-gemini-pet-settings-sec .gps-ghost-btn {
+  border: 1px solid var(--gps-ctrl-border);
+  background: var(--gps-ctrl-bg);
   color: inherit;
+  font-family: inherit;
   font-size: 11.5px;
-  padding: 3px 4px;
-  text-align: center;
+  font-weight: 500;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+#ag-gemini-pet-settings-sec .gps-ghost-btn:hover {
+  border-color: var(--pet-accent);
+  background: var(--pet-accent-soft);
+}
+#ag-gemini-pet-settings-sec .gps-ghost-btn.is-primary {
+  border-color: var(--pet-accent);
+  background: var(--pet-accent-soft);
+  font-weight: 600;
+}
+#ag-gemini-pet-settings-sec .gps-ghost-btn.gps-danger {
+  border-color: rgba(248, 113, 113, 0.28);
+  background: var(--gps-danger-bg);
+  color: var(--gps-danger-fg);
+}
+#ag-gemini-pet-settings-sec .gps-ghost-btn.gps-danger:hover {
+  background: var(--gps-danger-bg-hover);
+  border-color: rgba(248, 113, 113, 0.55);
+}
+#ag-gemini-pet-settings-sec .gps-toggle {
+  position: relative;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  border: none;
+  padding: 0;
+  background: var(--gps-toggle-off);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+#ag-gemini-pet-settings-sec .gps-toggle::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 0.18s cubic-bezier(0.34, 1.32, 0.64, 1);
+}
+#ag-gemini-pet-settings-sec .gps-toggle[aria-checked="true"] {
+  background: var(--pet-accent);
+}
+#ag-gemini-pet-settings-sec .gps-toggle[aria-checked="true"]::after {
+  transform: translateX(15px);
+}
+#ag-gemini-pet-settings-sec .gps-toggle-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+#ag-gemini-pet-settings-sec .gps-toggle-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  opacity: 0.85;
+}
+#ag-gemini-pet-settings-sec .gps-tone-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+#ag-gemini-pet-settings-sec .gps-num,
+#ag-gemini-pet-settings-sec .gps-select,
+#ag-gemini-pet-settings-sec .gps-input,
+#ag-gemini-pet-settings-sec .gps-textarea {
+  background: var(--gps-ctrl-bg);
+  color: inherit;
+  border: 1px solid var(--gps-ctrl-border);
+  border-radius: 10px;
+  font-size: 12px;
+  font-family: inherit;
   outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+#ag-gemini-pet-settings-sec .gps-num,
+#ag-gemini-pet-settings-sec .gps-select,
+#ag-gemini-pet-settings-sec .gps-input {
+  height: 30px;
+  padding: 0 10px;
+}
+#ag-gemini-pet-settings-sec .gps-num {
+  width: 58px;
+  padding: 0 6px;
+  text-align: center;
+}
+#ag-gemini-pet-settings-sec .gps-num:focus,
+#ag-gemini-pet-settings-sec .gps-select:focus,
+#ag-gemini-pet-settings-sec .gps-input:focus,
+#ag-gemini-pet-settings-sec .gps-textarea:focus {
+  border-color: var(--pet-accent);
+  box-shadow: 0 0 0 2px var(--pet-accent-soft);
 }
 #ag-gemini-pet-settings-sec .gps-unit {
-  font-size: 11px;
-  opacity: 0.72;
-  padding-right: 4px;
+  font-size: 11.5px;
+  opacity: 0.62;
   align-self: center;
 }
 #ag-gemini-pet-settings-sec .gps-col {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   width: 100%;
-}
-#ag-gemini-pet-settings-sec .gps-select,
-#ag-gemini-pet-settings-sec .gps-input,
-#ag-gemini-pet-settings-sec .gps-textarea {
-  background: rgba(15, 23, 42, 0.35);
-  color: inherit;
-  border: 1px solid rgba(148, 163, 184, 0.34);
-  border-radius: 6px;
-  font-size: 11.5px;
-  padding: 4px 8px;
-  outline: none;
-  font-family: inherit;
 }
 #ag-gemini-pet-settings-sec .gps-textarea {
   width: 100%;
-  min-height: 46px;
+  min-height: 54px;
+  padding: 8px 10px;
   resize: vertical;
-  box-sizing: border-box;
+  line-height: 1.45;
 }
 #ag-gemini-pet-settings-sec .gps-inline {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
+}
+#ag-gemini-pet-settings-sec .gps-dual {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+#ag-gemini-pet-settings-sec .gps-dual-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--gps-ctrl-bg);
+  border: 1px solid var(--gps-divider);
+}
+#ag-gemini-pet-settings-sec .gps-subfold {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--gps-divider);
+  background: var(--gps-ctrl-bg);
+  padding: 8px 10px;
+}
+#ag-gemini-pet-settings-sec .gps-subfold > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 500;
+  user-select: none;
+}
+#ag-gemini-pet-settings-sec .gps-subfold > summary::-webkit-details-marker {
+  display: none;
+}
+#ag-gemini-pet-settings-sec .gps-subfold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--gps-divider);
 }
 #ag-gemini-pet-settings-sec .gps-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
   margin-top: 4px;
 }
 #ag-gemini-pet-settings-sec .gps-fact-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 10.5px;
-  padding: 2px 7px;
+  gap: 5px;
+  font-size: 11px;
+  padding: 3px 9px;
   border-radius: 999px;
-  background: rgba(124, 58, 237, 0.16);
-  border: 1px solid rgba(167, 139, 250, 0.35);
+  background: var(--pet-accent-soft);
+  border: 1px solid var(--gps-ctrl-border);
 }
 #ag-gemini-pet-settings-sec .gps-fact-del {
   border: none;
   background: transparent;
   color: inherit;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   padding: 0 2px;
-  opacity: 0.75;
+  opacity: 0.65;
+  line-height: 1;
 }
-#ag-gemini-pet-settings-sec .gps-fact-del:hover { opacity: 1; color: #fb7185; }
-#ag-gemini-pet-settings-sec .gps-danger {
-  color: #fda4af;
+#ag-gemini-pet-settings-sec .gps-fact-del:hover {
+  opacity: 1;
+  color: var(--gps-danger-fg);
 }
 #ag-gemini-pet-dock .gp-toast {
   pointer-events: auto;
   cursor: pointer;
 }
 #ag-gemini-pet-dock .gp-chat-pop {
+  --pet-accent: #8FA2FF;
+  --pet-accent-soft: rgba(143, 162, 255, 0.16);
+  --pet-accent-ring: rgba(143, 162, 255, 0.45);
+  --pet-accent-fg: #0f172a;
   position: relative;
-  width: 278px;
-  background: rgba(20, 15, 44, 0.96);
-  color: #f5f3ff;
-  border: 1.5px solid #38bdf8;
-  border-radius: 12px;
-  padding: 7px 9px;
-  margin-bottom: 5px;
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.45);
+  width: 296px;
+  box-sizing: border-box;
+  background: rgba(22, 24, 36, 0.92);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  color: #EEF0F8;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 16px;
+  padding: 12px 14px;
+  margin-bottom: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 28px -8px rgba(0, 0, 0, 0.55);
   pointer-events: auto;
-  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
   z-index: 2;
 }
 #ag-gemini-pet-dock .gp-chat-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  font-size: 10.5px;
-  margin-bottom: 5px;
-  color: #bae6fd;
+  gap: 8px;
+}
+#ag-gemini-pet-dock .gp-chat-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+#ag-gemini-pet-dock .gp-chat-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--pet-accent);
+  flex-shrink: 0;
+}
+#ag-gemini-pet-dock .gp-chat-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #F2F4FB;
+  white-space: nowrap;
+}
+#ag-gemini-pet-dock .gp-chat-aff {
+  font-size: 11px;
+  font-weight: 400;
+  color: rgba(226, 232, 248, 0.52);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #ag-gemini-pet-dock .gp-chat-close {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
-  background: rgba(139, 92, 246, 0.28);
-  color: #f5f3ff;
-  border-radius: 5px;
-  padding: 1px 6px;
-  font-size: 10.5px;
+  background: transparent;
+  color: #EEF0F8;
+  border-radius: 999px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.45;
   cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+#ag-gemini-pet-dock .gp-chat-close:hover {
+  opacity: 0.95;
+  background: rgba(255, 255, 255, 0.08);
 }
 #ag-gemini-pet-dock .gp-chat-body {
-  max-height: 110px;
+  max-height: 136px;
   overflow-y: auto;
-  font-size: 11.5px;
-  line-height: 1.4;
-  color: #e0f2fe;
-  margin-bottom: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #EEF0F8;
+  margin: 10px 0 12px;
   user-select: text;
   white-space: pre-wrap;
   word-break: break-word;
 }
+#ag-gemini-pet-dock .gp-cmd {
+  display: inline-block;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(226, 232, 248, 0.82);
+}
 #ag-gemini-pet-dock .gp-chat-form {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 5px 0 11px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+#ag-gemini-pet-dock .gp-chat-form:focus-within {
+  border-color: var(--pet-accent-ring);
+  box-shadow: 0 0 0 2px var(--pet-accent-soft);
 }
 #ag-gemini-pet-dock .gp-chat-input {
   flex: 1;
   min-width: 0;
-  background: rgba(15, 23, 42, 0.85);
-  color: #f8fafc;
-  border: 1px solid rgba(56, 189, 248, 0.48);
-  border-radius: 7px;
-  padding: 4px 7px;
-  font-size: 11px;
+  height: 100%;
+  background: transparent;
+  color: #EEF0F8;
+  border: none;
+  padding: 0;
+  font-size: 12.5px;
+  font-family: inherit;
   outline: none;
 }
+#ag-gemini-pet-dock .gp-chat-input::placeholder {
+  color: rgba(226, 232, 248, 0.38);
+}
 #ag-gemini-pet-dock .gp-chat-send {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   border: none;
-  background: #0284c7;
-  color: #fff;
-  border-radius: 7px;
-  padding: 4px 9px;
-  font-size: 11px;
-  font-weight: 600;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(226, 232, 248, 0.42);
+  border-radius: 8px;
+  padding: 0;
   cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease, opacity 0.15s ease;
+}
+#ag-gemini-pet-dock .gp-chat-send.is-ready {
+  background: var(--pet-accent);
+  color: var(--pet-accent-fg);
+}
+#ag-gemini-pet-dock .gp-chat-send.is-ready:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+#ag-gemini-pet-dock .gp-chat-send:disabled {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
 }
 #ag-gemini-pet-dock .gp-stack {
   display: flex;
@@ -683,23 +995,28 @@ export const COMPOSER_CSS = `
 #ag-gemini-pet-dock .gp-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 5px;
+  gap: 6px;
+  margin-top: 7px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 #ag-gemini-pet-dock .gp-chip {
   pointer-events: auto;
-  border: 1px solid rgba(167, 139, 250, 0.55);
-  background: rgba(124, 58, 237, 0.24);
-  color: #f5f3ff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #F3F5FB;
   border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 9px;
   cursor: pointer;
-  transition: background 0.14s ease, transform 0.12s ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: all 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 #ag-gemini-pet-dock .gp-chip:hover {
-  background: rgba(139, 92, 246, 0.48);
+  background: var(--pet-accent-soft, rgba(143, 162, 255, 0.18));
+  border-color: var(--pet-accent, #8FA2FF);
+  color: #FFFFFF;
   transform: translateY(-1px);
 }
 #ag-gemini-pet-dock .gp-chibi-say {

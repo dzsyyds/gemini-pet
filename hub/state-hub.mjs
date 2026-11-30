@@ -244,6 +244,13 @@ export function scanAvailableSkins(skinsRoot = SKINS_ROOT) {
 const conversations = new Map();
 /** @type {Set<http.ServerResponse>} */
 const sseClients = new Set();
+/** @type {Set<http.ServerResponse>} */
+const bridgeSseClients = new Set();
+let lastQuotaAlert = { active: false, message: '', updatedAt: 0 };
+let userPresence = { away: false, idleSec: 0, updatedAt: 0 };
+const recentlyResolvedConfs = new Map();
+let lastBridgeConfSig = '';
+let lastBridgeAgentSig = '';
 let activeMainId = null;
 let desktopProcess = null;
 let desktopRunningCached = false;
@@ -454,19 +461,6 @@ function parseTranscriptIncremental(conv) {
     onSessionAdvanced: (c) => {
       confirmationStore.resolveBySession(c.id);
     },
-    onToolCallStarted: (c, mainCall, desc) => {
-      confirmationStore.upsert({
-        sessionId: c.id,
-        kind: 'approval',
-        workspacePath: c.workspacePath,
-        projectName: c.projectName || normalizeProjectName(c.workspacePath, ''),
-        sessionTitle: c.lastPrompt || c.role,
-        summary: desc?.text || mainCall.name,
-        toolName: mainCall.name,
-        immediate: false,
-      });
-      syncConfirmationContext();
-    },
     onPlanReview: (c, summary) => {
       confirmationStore.upsert({
         sessionId: c.id,
@@ -504,6 +498,14 @@ function parseTranscriptIncremental(conv) {
           }).catch(() => {});
         }
       }
+      emitBridgeEvent('turn_done', {
+        ts: Date.now(),
+        sessionId: c.id,
+        projectName: c.projectName || normalizeProjectName(c.workspacePath, ''),
+        summary: c.lastWorkSummary || c.actionText || '本轮任务已完成',
+        tokenReport: c.lastTurnTokenReport || '',
+        elapsedSec: c.turnStartedAt ? Math.max(0, Math.round((Date.now() - c.turnStartedAt) / 1000)) : 0,
+      });
     },
     onError: (errStr) => { lastParseError = errStr; },
   });
@@ -590,19 +592,19 @@ function handleHookEvent(payload) {
         conv.status = 'waiting_approval';
         conv.actionText = `⏳ 主人！「${tName}」正在等 Allow/Reject 确认喵！`;
         conv.praiseLine = '';
+        const sumText = payload.toolSummary ? `${tName}: ${payload.toolSummary}` : tName;
+        confirmationStore.upsert({
+          sessionId: conv.id,
+          kind: 'approval',
+          workspacePath: conv.workspacePath,
+          projectName: conv.projectName || normalizeProjectName(conv.workspacePath, ''),
+          sessionTitle: conv.lastPrompt || conv.role,
+          summary: sumText,
+          toolName: tName,
+          immediate: true,
+        });
+        syncConfirmationContext();
       }
-      const sumText = payload.toolSummary ? `${tName}: ${payload.toolSummary}` : tName;
-      confirmationStore.upsert({
-        sessionId: conv.id,
-        kind: 'approval',
-        workspacePath: conv.workspacePath,
-        projectName: conv.projectName || normalizeProjectName(conv.workspacePath, ''),
-        sessionTitle: conv.lastPrompt || conv.role,
-        summary: sumText,
-        toolName: tName,
-        immediate: eventName !== 'PreToolUse',
-      });
-      syncConfirmationContext();
     }
   } else if (eventName === 'PostToolUse') {
     confirmationStore.resolveBySession(conv.id);
@@ -724,11 +726,6 @@ function buildSnapshot() {
           conv.status = 'sleeping';
           conv.actionText = '呼噜噜…Gemini 娘正在桌面打盹 Zzz';
         }
-      } else if (conv.active && conv.pendingToolSince && now - conv.pendingToolSince > 12000 && now - conv.lastActivityAt <= 120000) {
-        if (conv.status !== 'waiting_approval') {
-          conv.status = 'waiting_approval';
-          conv.actionText = `⏳ 主人！「${conv.pendingToolName || '工具'}」可能卡在审批确认啦，快看看喵！`;
-        }
       } else if (conv.active && now - conv.lastActivityAt > 120000) {
         conv.active = false;
         conv.finishedAt = now;
@@ -837,18 +834,105 @@ function buildSnapshot() {
   };
 }
 
+function buildBridgeSnapshot(baseSnap = null) {
+  const s = baseSnap || buildSnapshot();
+  const m = s.main || {};
+  const amb = s.ambientBubble;
+  return {
+    ok: true,
+    ts: s.ts,
+    cdp: composerBridge ? composerBridge.getStatus() : { port: 0, attachedPages: 0 },
+    userAway: Boolean(userPresence.away),
+    idleSec: Number(userPresence.idleSec || 0),
+    agent: {
+      busy: Boolean(m.active),
+      status: m.status || 'idle',
+      role: m.role || 'Gemini 娘',
+      actionText: m.actionText || '',
+      modelName: m.modelName || '',
+      elapsedSec: Number(m.elapsedSec || 0),
+      subagentCount: Array.isArray(s.subagents) ? s.subagents.length : 0,
+      lastTurnTokenReport: m.turnTokenReport || '',
+    },
+    quotaAlert: {
+      active: Boolean(lastQuotaAlert.active && (Date.now() - lastQuotaAlert.updatedAt < 1800000)),
+      message: lastQuotaAlert.message || '',
+      updatedAt: lastQuotaAlert.updatedAt || 0,
+    },
+    ambientBubble: amb
+      ? {
+          id: amb.id,
+          event: amb.event,
+          text: amb.text,
+          mood: amb.mood,
+          source: amb.source,
+          createdAt: amb.createdAt,
+        }
+      : null,
+    pendingConfirmations: Array.isArray(s.pendingConfirmations) ? s.pendingConfirmations : [],
+    totalPendingCount: Number(s.totalPendingCount || 0),
+  };
+}
+
+function emitBridgeEvent(eventName, payload) {
+  if (bridgeSseClients.size === 0) return;
+  const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const res of bridgeSseClients) {
+    try {
+      res.write(frame);
+    } catch {
+      bridgeSseClients.delete(res);
+    }
+  }
+}
+
+setInterval(() => {
+  if (bridgeSseClients.size === 0) return;
+  for (const res of bridgeSseClients) {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      bridgeSseClients.delete(res);
+    }
+  }
+}, 20000).unref();
+
 function broadcastState() {
   const snapshot = buildSnapshot();
   try {
     composerBridge?.pushState(snapshot);
   } catch {}
-  if (sseClients.size === 0) return;
-  const payload = `data: ${JSON.stringify(snapshot)}\n\n`;
-  for (const res of sseClients) {
-    try {
-      res.write(payload);
-    } catch {
-      sseClients.delete(res);
+  if (sseClients.size > 0) {
+    const payload = `data: ${JSON.stringify(snapshot)}\n\n`;
+    for (const res of sseClients) {
+      try {
+        res.write(payload);
+      } catch {
+        sseClients.delete(res);
+      }
+    }
+  }
+  if (bridgeSseClients.size > 0) {
+    const b = buildBridgeSnapshot(snapshot);
+    const confSig = JSON.stringify(b.pendingConfirmations.map((c) => `${c.id}:${c.remindCount}:${c.canQuickAction}:${c.summary}`));
+    if (confSig !== lastBridgeConfSig) {
+      lastBridgeConfSig = confSig;
+      emitBridgeEvent('confirmation_updated', {
+        ts: b.ts,
+        userAway: b.userAway,
+        pendingConfirmations: b.pendingConfirmations,
+        totalPendingCount: b.totalPendingCount,
+      });
+    }
+    const agentSig = JSON.stringify({
+      busy: b.agent.busy,
+      status: b.agent.status,
+      actionText: b.agent.actionText,
+      subagentCount: b.agent.subagentCount,
+    });
+    if (agentSig !== lastBridgeAgentSig) {
+      lastBridgeAgentSig = agentSig;
+      emitBridgeEvent('agent_status', { ts: b.ts, agent: b.agent });
     }
   }
 }
@@ -1141,6 +1225,11 @@ async function handleConfirmationAction(id, decision) {
   const entry = confirmationStore.getById(id);
   if (!entry) return { ok: false, error: 'not_found' };
   const cleanDecision = decision === 'reject' ? 'reject' : 'allow';
+  if (entry.canQuickAction && process.env.GEMINI_PET_MOCK_CDP_CLICK === '1') {
+    confirmationStore.resolveBySession(entry.sessionId);
+    broadcastState();
+    return { ok: true, acted: true, decision: cleanDecision, mockCdp: true };
+  }
   if (entry.canQuickAction && entry.targetId && composerBridge?.tryClickApproval) {
     const res = await composerBridge.tryClickApproval(entry.targetId, cleanDecision);
     if (res?.clicked) {
@@ -1150,7 +1239,62 @@ async function handleConfirmationAction(id, decision) {
     }
   }
   const focusRes = await handleConfirmationFocus(id);
-  return { ok: true, acted: false, fallbackFocused: true, ...focusRes };
+  return { ok: true, acted: false, reason: 'not_quick_actionable', fallbackFocused: true, ...focusRes };
+}
+
+function pruneRecentlyResolved(now = Date.now()) {
+  for (const [k, v] of recentlyResolvedConfs.entries()) {
+    if (now - v.ts > 60000) recentlyResolvedConfs.delete(k);
+  }
+}
+
+async function handleRemoteConfirmationResolve(confId, { decision, source = 'phone', note = '' } = {}) {
+  const now = Date.now();
+  const cleanDecision = String(decision || '').trim().toLowerCase();
+  const cleanSource = ['phone', 'desktop', 'in_app'].includes(String(source || '').trim().toLowerCase())
+    ? String(source).trim().toLowerCase()
+    : 'phone';
+  void note;
+
+  if (!['allow', 'reject', 'dismiss'].includes(cleanDecision)) {
+    return { status: 400, body: { ok: false, error: 'invalid_decision' } };
+  }
+
+  pruneRecentlyResolved(now);
+  if (recentlyResolvedConfs.has(confId)) {
+    const prev = recentlyResolvedConfs.get(confId);
+    return { status: 200, body: { ok: true, alreadyResolved: true, id: confId, ...prev } };
+  }
+
+  const entry = confirmationStore.getById(confId);
+  if (!entry) {
+    return { status: 404, body: { ok: false, error: 'not_found' } };
+  }
+
+  if (cleanDecision === 'dismiss') {
+    confirmationStore.dismiss(confId);
+    const rec = { decision: 'dismiss', source: cleanSource, acted: true, ts: now };
+    recentlyResolvedConfs.set(confId, rec);
+    emitBridgeEvent('remote_resolved', { ts: now, id: confId, sessionId: entry.sessionId, ...rec });
+    broadcastState();
+    return { status: 200, body: { ok: true, id: confId, ...rec } };
+  }
+
+  const actionRes = await handleConfirmationAction(confId, cleanDecision);
+  if (actionRes.acted) {
+    const rec = { decision: cleanDecision, source: cleanSource, acted: true, ts: now };
+    recentlyResolvedConfs.set(confId, rec);
+    if (cleanSource === 'phone' && typeof ambientBrain !== 'undefined' && ambientBrain) {
+      ambientBrain.publishSystemBubble(
+        cleanDecision === 'allow'
+          ? { text: '📱 主人从手机远程批准啦，继续全速干活喵✦', mood: 'celebrating', ttlMs: 7500 }
+          : { text: '📱 收到手机端拒绝指令，已稳稳帮你拦下喵！', mood: 'coaxed', ttlMs: 7000 }
+      );
+    }
+    emitBridgeEvent('remote_resolved', { ts: now, id: confId, sessionId: entry.sessionId, ...rec });
+    broadcastState();
+  }
+  return { status: 200, body: { ok: true, id: confId, source: cleanSource, ...actionRes } };
 }
 
 const chatBrain = createChatBrain({
@@ -1290,6 +1434,8 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
             if (activeChatControllers.get('cdp') === ac) activeChatControllers.delete('cdp');
           });
         } else if (cmd.type === 'quotaAlert' && cmd.message) {
+          lastQuotaAlert = { active: true, message: String(cmd.message).slice(0, 120), updatedAt: Date.now() };
+          emitBridgeEvent('quota_alert', { ts: lastQuotaAlert.updatedAt, active: true, message: lastQuotaAlert.message });
           const main = activeMainId ? conversations.get(activeMainId) : null;
           if (main && !main.active) {
             main.status = 'tired';
@@ -1543,6 +1689,25 @@ const server = http.createServer(async (req, res) => {
     res.write(`data: ${JSON.stringify(buildSnapshot())}\n\n`);
     sseClients.add(res);
     req.on('close', () => sseClients.delete(res));
+    return;
+  }
+
+  if (req.method === 'GET' && urlPath === '/bridge/snapshot') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(buildBridgeSnapshot()));
+    return;
+  }
+
+  if (req.method === 'GET' && urlPath === '/bridge/events') {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+    });
+    const initSnap = buildBridgeSnapshot();
+    res.write(`event: snapshot\ndata: ${JSON.stringify(initSnap)}\n\n`);
+    bridgeSseClients.add(res);
+    req.on('close', () => bridgeSseClients.delete(res));
     return;
   }
 
@@ -1824,6 +1989,21 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === 'POST' && urlPath === '/presence') {
+    const body = await readBody(req);
+    const nextAway = Boolean(body.away);
+    const nextIdleSec = Math.max(0, Math.round(Number(body.idleSec || 0)));
+    const changed = nextAway !== userPresence.away;
+    userPresence = { away: nextAway, idleSec: nextIdleSec, updatedAt: Date.now() };
+    if (changed) {
+      emitBridgeEvent('user_away', { ts: userPresence.updatedAt, userAway: nextAway, idleSec: nextIdleSec });
+      broadcastState();
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, userAway: nextAway, idleSec: nextIdleSec }));
+    return;
+  }
+
   if (req.method === 'POST' && urlPath === '/confirmations/dismiss-all') {
     confirmationStore.dismissAll();
     broadcastState();
@@ -1856,6 +2036,17 @@ const server = http.createServer(async (req, res) => {
         const result = await handleConfirmationAction(confId, body.decision);
         res.writeHead(result.ok ? 200 : 404, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(result));
+        return;
+      }
+      if (action === 'resolve') {
+        const body = await readBody(req);
+        const { status, body: respBody } = await handleRemoteConfirmationResolve(confId, {
+          decision: body.decision,
+          source: body.source,
+          note: body.note,
+        });
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(respBody));
         return;
       }
     }

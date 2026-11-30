@@ -688,9 +688,34 @@ export function createAmbientBrain({
     });
   }
 
+  function publishSystemBubble({ text, mood = 'celebrating', ttlMs = 7000, event = 'remote_resolve' } = {}) {
+    const clean = sanitizeShortText(text, 64);
+    if (!clean) return null;
+    const now = nowFn();
+    const resolvedMood = resolveMood(mood);
+    const bubble = {
+      id: crypto.randomUUID().slice(0, 10),
+      event,
+      text: clean,
+      mood: resolvedMood,
+      sprite: MOOD_TO_SPRITE[resolvedMood] || 'happy.webp',
+      chips: [],
+      subagentLine: '',
+      source: 'system',
+      createdAt: now,
+      expiresAt: now + Math.max(2500, Math.min(15000, Number(ttlMs) || 7000)),
+    };
+    activeBubble = bubble;
+    if (typeof onBubbleReady === 'function') {
+      onBubbleReady(bubble);
+    }
+    return bubble;
+  }
+
   return {
     trigger,
     handleChipClick,
+    publishSystemBubble,
     dismissBubble,
     preempt,
     noteUserChat,

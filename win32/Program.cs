@@ -158,6 +158,7 @@ internal sealed class PetForm : Form
     private bool _positionReady;
     private bool _suppressLocationEvents;
     private Point _lastValidLocation = Point.Empty;
+    private bool _reportedUserAway;
 
     public PetForm(string url, int port)
     {
@@ -439,6 +440,13 @@ internal sealed class PetForm : Form
     private void EvaluateAfkAndMarathon(uint idleMs)
     {
         DateTime now = DateTime.UtcNow;
+        bool isAwayNow = idleMs >= 180_000;
+        if (isAwayNow != _reportedUserAway)
+        {
+            _reportedUserAway = isAwayNow;
+            PostPresence(isAwayNow, (int)(idleMs / 1000));
+        }
+
         if (idleMs >= 600_000)
         {
             if (!_wasAfk)
@@ -547,6 +555,20 @@ internal sealed class PetForm : Form
                 });
                 using var content = new StringContent(body, Encoding.UTF8, "application/json");
                 await _http.PostAsync($"http://127.0.0.1:{_port}/scene-event", content);
+            }
+            catch { }
+        });
+    }
+
+    private void PostPresence(bool away, int idleSec)
+    {
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                var body = JsonSerializer.Serialize(new { away, idleSec });
+                using var content = new StringContent(body, Encoding.UTF8, "application/json");
+                await _http.PostAsync($"http://127.0.0.1:{_port}/presence", content);
             }
             catch { }
         });

@@ -57,12 +57,14 @@ export async function fetchIdeQuotaMetrics() {
   }
 }
 
-const ALLOW_BTN_RE = /^(Allow|Approve|Run|Accept|Proceed|允许|同意|批准|继续执行)(\s.*)?$/i;
-const REJECT_BTN_RE = /^(Reject|Deny|Cancel|Decline|拒绝|取消)(\s.*)?$/i;
+const ALLOW_BTN_RE = /^(Allow|Approve|Accept|Proceed|允许|同意|批准|继续执行)(\s.*)?$/i;
+const REJECT_BTN_RE = /^(Reject|Deny|Decline|拒绝)(\s.*)?$/i;
 
 function isBtnVisibleAndEnabled(btn) {
   if (!btn || btn.disabled) return false;
   if (btn.closest('#ag-gemini-pet-dock') || btn.closest('[role="dialog"]')) return false;
+  // Exclude tab bars, auxiliary tabs, and task headers
+  if (btn.closest('.agy-aux-tab') || btn.closest('[data-testid="background-task-row"]')) return false;
   const r = btn.getBoundingClientRect();
   return r.width > 8 && r.height > 8;
 }

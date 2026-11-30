@@ -572,8 +572,8 @@ function render(state, force = false) {
         (chatWaiting ? '<div class="chat-msg pet streaming" id="chatStreamMsg">' + escHtml(chatStreamText || '…') + '</div>' : '') +
       '</div>' +
       '<form class="chat-foot" id="chatForm">' +
-        '<input class="chat-input" id="chatInput" type="text" placeholder="跟我说点什么 (Enter发送 · Esc收起)" value="' + escHtml(chatDraftText) + '" ' + (chatWaiting ? 'disabled' : '') + ' />' +
-        '<button class="chat-send" type="submit" ' + (chatWaiting ? 'disabled' : '') + '>' + (chatWaiting ? '…' : '发送') + '</button>' +
+        '<input class="chat-input" id="chatInput" type="text" placeholder="跟 Gemini 娘说点啥..." value="' + escHtml(chatDraftText) + '" ' + (chatWaiting ? 'disabled' : '') + ' />' +
+        '<button class="chat-send" type="submit" title="发送" aria-label="发送" ' + (chatWaiting ? 'disabled' : '') + '>' + (chatWaiting ? '…' : '↑') + '</button>' +
       '</form>' +
       '<div class="chat-resize" id="chatResize" title="拖拽调整大小">◢</div>' +
     '</div>';
@@ -584,15 +584,16 @@ function render(state, force = false) {
       )).join('') + '</div>'
     : '';
 
+  const cleanBubbleMsg = String(bubbleMsg || '').replace(/\s*✦+/g, '').trim();
   const bubbleHtml = (collapsedBubble && !isApproval && !isDraggingHost && !hasDesktopTemp && !activeAmbient)
     ? ''
     : '<div class="bubble' + (isApproval ? ' approval-warn' : '') + '" id="dragHandle">' +
-        '<div class="bhead"><span class="pill">✦ ' + escHtml(label) + '</span>' +
+        '<div class="bhead"><span class="pill"><span class="pill-dot"></span>' + escHtml(label) + '</span>' +
         (isApproval ? '<span class="subcount">点击拉起窗口</span>' : subs.length ? '<span class="subcount">子代理×' + subs.length + '</span>' : '<span class="subcount">点击聊天</span>') +
         '</div>' +
-        '<div class="btext" id="bubbleClick">' + escHtml(bubbleMsg) + '</div>' +
+        '<div class="btext" id="bubbleClick">' + escHtml(cleanBubbleMsg) + '</div>' +
         chipsHtml +
-        (main.praiseLine && !activeAmbient ? '<div class="bpraise">✨「' + escHtml(main.praiseLine) + '」</div>' : '') +
+        (main.praiseLine && !activeAmbient ? '<div class="bpraise">' + escHtml(String(main.praiseLine).replace(/\s*✦+/g, '').trim()) + '</div>' : '') +
       '</div>';
 
   const visibleConfs = pendingList.slice(0, 4);

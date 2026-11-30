@@ -124,7 +124,6 @@ export function parseTranscriptIncremental(conv, deps) {
     saveStats,
     onActiveMain,
     onSessionAdvanced,
-    onToolCallStarted,
     onPlanReview,
     onTurnDone,
     onError,
@@ -236,15 +235,6 @@ export function parseTranscriptIncremental(conv, deps) {
               );
               if (needsFeedback && typeof onPlanReview === 'function') {
                 onPlanReview(conv, desc?.text || '有待确认方案或提问');
-              } else if (
-                !needsFeedback &&
-                !isInitialCatchup &&
-                typeof onToolCallStarted === 'function' &&
-                mainCall?.name &&
-                mainCall.name !== 'update_focus' &&
-                mainCall.name !== 'update_steps'
-              ) {
-                onToolCallStarted(conv, mainCall, desc);
               }
             }
           }

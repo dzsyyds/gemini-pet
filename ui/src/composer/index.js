@@ -19,7 +19,7 @@ import {
   pickAmbientLineAndPose,
 } from '../companion.js';
 
-const COMPOSER_VERSION = 29;
+const COMPOSER_VERSION = 35;
 
 const STATUS_LABELS = {
   idle: '待机摸鱼', bored: '无聊晃悠', sleeping: '打盹休眠',
@@ -104,12 +104,13 @@ export function mountComposerPet(spritesMap, initialState) {
       } catch {}
     }, 80);
 
-    if (!document.getElementById(STYLE_ID)) {
-      const st = document.createElement('style');
-      st.id = STYLE_ID;
-      st.textContent = COMPOSER_CSS;
-      document.head.appendChild(st);
+    let stEl = document.getElementById(STYLE_ID);
+    if (!stEl) {
+      stEl = document.createElement('style');
+      stEl.id = STYLE_ID;
+      document.head.appendChild(stEl);
     }
+    stEl.textContent = COMPOSER_CSS;
 
     const dock = document.createElement('div');
     dock.id = 'ag-gemini-pet-dock';
@@ -122,18 +123,10 @@ export function mountComposerPet(spritesMap, initialState) {
     toastEl.className = 'gp-toast';
     toastEl.style.display = 'none';
     toastEl.innerHTML =
-      '<svg class="gp-toast-ears" viewBox="0 0 36 12" aria-hidden="true">' +
-        '<path class="ear-out" d="M3 11 C3.5 5 5.8 1.5 8.5 1.5 C11.2 1.5 13 5.5 14 11" />' +
-        '<path class="ear-in" d="M6.2 10.5 C6.7 6.8 7.6 4.5 8.6 4.5 C9.6 4.5 10.6 7 11.2 10.5 Z" />' +
-        '<path class="ear-out" d="M22 11 C23 5.5 24.8 1.5 27.5 1.5 C30.2 1.5 32.5 5 33 11" />' +
-        '<path class="ear-in" d="M24.8 10.5 C25.4 7 26.4 4.5 27.4 4.5 C28.4 4.5 29.3 6.8 29.8 10.5 Z" />' +
-        '<path class="spark" d="M18 0.5 L18.8 3.2 L21.5 4 L18.8 4.8 L18 7.5 L17.2 4.8 L14.5 4 L17.2 3.2 Z" />' +
-      '</svg>' +
-      '<span class="gp-toast-txt"></span>' +
-      '<svg class="gp-toast-tail" viewBox="0 0 16 10" aria-hidden="true">' +
-        '<path class="tail-fill" d="M1 0 L14 0 C11 2 9.5 5 10.5 8.5 C6.5 4.8 4 1.5 1 0 Z" />' +
-        '<path class="tail-stroke" d="M2 1.2 C4.5 2.2 6.8 5 10.5 8.5 C9.5 5.2 10.8 2.6 13.5 1.2" />' +
-      '</svg>';
+      '<div class="gp-toast-row">' +
+        '<span class="gp-toast-dot"></span>' +
+        '<span class="gp-toast-txt"></span>' +
+      '</div>';
     const toastTxtEl = toastEl.querySelector('.gp-toast-txt');
 
     const stageEl = document.createElement('div');
@@ -181,18 +174,48 @@ export function mountComposerPet(spritesMap, initialState) {
     stackEl.className = 'gp-stack';
     stackEl.style.display = 'none';
 
+    const CHAT_SKIN_ACCENTS = {
+      default: { accent: '#8FA2FF', soft: 'rgba(143, 162, 255, 0.16)', ring: 'rgba(143, 162, 255, 0.45)', fg: '#0f172a' },
+      sakura: { accent: '#FF9EBB', soft: 'rgba(255, 158, 187, 0.18)', ring: 'rgba(255, 158, 187, 0.48)', fg: '#1f1020' },
+      cyber: { accent: '#5EEAD4', soft: 'rgba(94, 234, 212, 0.16)', ring: 'rgba(94, 234, 212, 0.45)', fg: '#06201e' },
+      moonlight: { accent: '#E8C987', soft: 'rgba(232, 201, 135, 0.18)', ring: 'rgba(232, 201, 135, 0.48)', fg: '#1e1608' },
+    };
+    const SEND_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 13V3.5M8 3.5L3.8 7.7M8 3.5L12.2 7.7" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
     const chatPopEl = document.createElement('div');
     chatPopEl.className = 'gp-chat-pop';
     chatPopEl.style.display = 'none';
     chatPopEl.innerHTML =
-      '<div class="gp-chat-head"><span class="gp-chat-title">💬 对话中</span><button type="button" class="gp-chat-close">收起</button></div>' +
-      '<div class="gp-chat-body">点我可以跟我闲聊或查近况，支持 /pat /loaf /sleep 哦~</div>' +
-      '<form class="gp-chat-form"><input class="gp-chat-input" type="text" placeholder="跟 Gemini 娘说点啥 (Enter发送)" /><button class="gp-chat-send" type="submit">发送</button></form>';
-    const chatPopTitleEl = chatPopEl.querySelector('.gp-chat-title');
+      '<div class="gp-chat-head">' +
+        '<span class="gp-chat-title"><span class="gp-chat-dot"></span><span class="gp-chat-name">原版猫娘</span><span class="gp-chat-aff"></span></span>' +
+        '<button type="button" class="gp-chat-close" title="收起" aria-label="收起">×</button>' +
+      '</div>' +
+      '<div class="gp-chat-body">点我聊聊近况，或直接输入 <code class="gp-cmd">/pat</code> <code class="gp-cmd">/loaf</code> <code class="gp-cmd">/sleep</code></div>' +
+      '<form class="gp-chat-form">' +
+        '<input class="gp-chat-input" type="text" placeholder="跟 Gemini 娘说点啥..." />' +
+        '<button class="gp-chat-send" type="submit" title="发送" aria-label="发送">' + SEND_ICON_SVG + '</button>' +
+      '</form>';
+    const chatPopNameEl = chatPopEl.querySelector('.gp-chat-name');
+    const chatPopAffEl = chatPopEl.querySelector('.gp-chat-aff');
     const chatPopBodyEl = chatPopEl.querySelector('.gp-chat-body');
     const chatPopInputEl = chatPopEl.querySelector('.gp-chat-input');
     const chatPopFormEl = chatPopEl.querySelector('.gp-chat-form');
     const chatPopSendEl = chatPopEl.querySelector('.gp-chat-send');
+
+    function syncChatPopAccent() {
+      const tok = CHAT_SKIN_ACCENTS[currentState?.settings?.skin || 'default'] || CHAT_SKIN_ACCENTS.default;
+      chatPopEl.style.setProperty('--pet-accent', tok.accent);
+      chatPopEl.style.setProperty('--pet-accent-soft', tok.soft);
+      chatPopEl.style.setProperty('--pet-accent-ring', tok.ring);
+      chatPopEl.style.setProperty('--pet-accent-fg', tok.fg);
+      toastEl.style.setProperty('--pet-accent', tok.accent);
+    }
+    function syncSendReady() {
+      if (!chatPopSendEl) return;
+      const ready = Boolean(String(chatPopInputEl?.value || '').trim()) && !chatWaiting;
+      chatPopSendEl.classList.toggle('is-ready', ready);
+    }
+    chatPopInputEl?.addEventListener('input', syncSendReady);
 
     const fxEl = document.createElement('span');
     fxEl.className = 'gp-fx';
@@ -314,11 +337,12 @@ export function mountComposerPet(spritesMap, initialState) {
       chatPopEl.style.display = chatPopOpen ? '' : 'none';
       if (chatPopOpen) {
         sound.unlock();
+        syncChatPopAccent();
         const aff = currentState?.affinity?.label || '';
         const preset = (currentState?.tonePresets || []).find((p) => p.id === (currentState?.settings?.tonePreset || 'catgirl'));
-        if (chatPopTitleEl) {
-          chatPopTitleEl.textContent = '💬 ' + (preset?.label || 'Gemini 娘') + (aff ? ' · ♥ ' + aff : '');
-        }
+        if (chatPopNameEl) chatPopNameEl.textContent = preset?.label || 'Gemini 娘';
+        if (chatPopAffEl) chatPopAffEl.textContent = aff;
+        syncSendReady();
         setTimeout(() => { try { chatPopInputEl?.focus(); } catch {} }, 20);
       }
       render(true);
@@ -344,6 +368,7 @@ export function mountComposerPet(spritesMap, initialState) {
       if (chatPopSendEl) chatPopSendEl.disabled = true;
       if (chatPopBodyEl) chatPopBodyEl.textContent = '我: ' + val + '\n\nGemini 娘: …';
       if (chatPopInputEl) chatPopInputEl.value = '';
+      syncSendReady();
       sendCmd({ type: 'chatSend', sessionId: chatSessionId || undefined, message: val });
     });
 
@@ -808,10 +833,12 @@ export function mountComposerPet(spritesMap, initialState) {
           : 'soft';
 
       if (showToast) {
+        syncChatPopAccent();
         const wasHidden = toastEl.style.display === 'none';
+        const cleanToastLine = String(toastLine || '').replace(/\s*✦+/g, '').trim();
         toastEl.style.display = '';
         toastEl.setAttribute('data-mood', toastMood);
-        if (toastTxtEl.textContent !== toastLine) toastTxtEl.textContent = toastLine;
+        if (toastTxtEl.textContent !== cleanToastLine) toastTxtEl.textContent = cleanToastLine;
         const chips = showAmbient && Array.isArray(activeAmbient?.chips) ? activeAmbient.chips : [];
         if (chips.length) {
           toastChipsEl.style.display = '';
