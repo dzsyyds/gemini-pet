@@ -2,8 +2,6 @@
 
 An [Antigravity](https://antigravity.google) plugin & Windows desktop companion: **零输入伴随式真 AI 桌面伴侣**（输入框边沿虚拟形象 + Windows 透明置顶悬浮桌宠），实时映射主代理与多子代理协作动态，并在你写代码、遇报错、打完游戏回归或后台对话等待审批时主动自然搭话。
 
-灵感源自 B 站视频 `BV1EWy8z5ELA`《各个AI和子代理之间的关系》的 Gemini 娘形象（薰衣草紫长发、紫色猫耳、粉金异色瞳、青蓝四芒星发饰）。
-
 ---
 
 ## 一键安装（Windows）
