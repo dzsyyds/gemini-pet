@@ -48,7 +48,7 @@ html, body {
   display: inline-flex;
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid rgba(167, 139, 250, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.12);
 }
 .mode-btn {
   border: none;
@@ -59,10 +59,10 @@ html, body {
   cursor: pointer;
   opacity: 0.78;
 }
-.mode-btn:hover { opacity: 1; background: rgba(167, 139, 250, 0.15); }
+.mode-btn:hover { opacity: 1; background: rgba(255, 255, 255, 0.08); }
 .mode-btn.active {
-  background: linear-gradient(135deg, #7c3aed, #0284c7);
-  color: #fff;
+  background: rgba(143, 162, 255, 0.22);
+  color: #EEF0F8;
   opacity: 1;
   font-weight: 600;
 }
@@ -70,8 +70,8 @@ html, body {
   position: relative;
   border-radius: 16px;
   padding: 12px;
-  background: radial-gradient(circle at 50% 30%, rgba(124, 58, 237, 0.28), rgba(15, 23, 42, 0.48));
-  border: 1px solid rgba(167, 139, 250, 0.32);
+  background: rgba(20, 22, 34, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.10);
   overflow: hidden;
 }
 .bubble {
@@ -219,6 +219,7 @@ function stateKey(state, headpat) {
     st: state.stats,
     m: state.main,
     sub: state.subagents,
+    ch: state.compactHistory,
     cm: canMessage,
   });
 }
@@ -288,6 +289,21 @@ function render(state, force = false) {
       </div>`
     : '';
 
+  const compactHist = Array.isArray(state.compactHistory) ? state.compactHistory : [];
+  const compactHtml = `<div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(20,22,34,0.78);border:1px solid rgba(255,255,255,0.10)">
+    <div style="font-size:11.5px;font-weight:600;color:#EEF0F8;margin-bottom:6px">最近自动压缩记录</div>
+    ${compactHist.length
+      ? compactHist.map((item) => {
+          const dt = new Date(item.ts || Date.now());
+          const tm = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0') + ':' + String(dt.getSeconds()).padStart(2, '0');
+          return `<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:1.5;color:rgba(226,232,248,0.82)">
+            <span>${escHtml(item.summary || '上下文已自动压缩瘦身')}</span>
+            <span style="opacity:.58;flex-shrink:0">${tm}</span>
+          </div>`;
+        }).join('')
+      : `<div style="font-size:11px;color:rgba(226,232,248,0.52)">暂无自动压缩记录（启用 Antimetro 后自动留痕）</div>`}
+  </div>`;
+
   root.innerHTML = `
     <div class="wrap">
       <div class="topbar">
@@ -326,6 +342,7 @@ function render(state, force = false) {
       </div>
 
       ${subsCardsHtml}
+      ${compactHtml}
       ${quickBarHtml}
 
       <div class="controls">
@@ -392,7 +409,22 @@ async function refreshState() {
   } catch (e) {
     lastUiError = String(e?.message || e);
     if (!latestState) {
-      root.innerHTML = `<div class="wrap"><div class="desktop-hint">状态拉取重试中：${escHtml(lastUiError)}</div></div>`;
+      const compactHist = Array.isArray(state.compactHistory) ? state.compactHistory : [];
+  const compactHtml = `<div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(20,22,34,0.78);border:1px solid rgba(255,255,255,0.10)">
+    <div style="font-size:11.5px;font-weight:600;color:#EEF0F8;margin-bottom:6px">最近自动压缩记录</div>
+    ${compactHist.length
+      ? compactHist.map((item) => {
+          const dt = new Date(item.ts || Date.now());
+          const tm = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0') + ':' + String(dt.getSeconds()).padStart(2, '0');
+          return `<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:1.5;color:rgba(226,232,248,0.82)">
+            <span>${escHtml(item.summary || '上下文已自动压缩瘦身')}</span>
+            <span style="opacity:.58;flex-shrink:0">${tm}</span>
+          </div>`;
+        }).join('')
+      : `<div style="font-size:11px;color:rgba(226,232,248,0.52)">暂无自动压缩记录（启用 Antimetro 后自动留痕）</div>`}
+  </div>`;
+
+  root.innerHTML = `<div class="wrap"><div class="desktop-hint">状态拉取重试中：${escHtml(lastUiError)}</div></div>`;
     }
   }
 }
@@ -414,6 +446,21 @@ try {
   if (ctx?.theme) applyDocumentTheme(ctx.theme);
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
 } catch (e) {
+  const compactHist = Array.isArray(state.compactHistory) ? state.compactHistory : [];
+  const compactHtml = `<div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(20,22,34,0.78);border:1px solid rgba(255,255,255,0.10)">
+    <div style="font-size:11.5px;font-weight:600;color:#EEF0F8;margin-bottom:6px">最近自动压缩记录</div>
+    ${compactHist.length
+      ? compactHist.map((item) => {
+          const dt = new Date(item.ts || Date.now());
+          const tm = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0') + ':' + String(dt.getSeconds()).padStart(2, '0');
+          return `<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:1.5;color:rgba(226,232,248,0.82)">
+            <span>${escHtml(item.summary || '上下文已自动压缩瘦身')}</span>
+            <span style="opacity:.58;flex-shrink:0">${tm}</span>
+          </div>`;
+        }).join('')
+      : `<div style="font-size:11px;color:rgba(226,232,248,0.52)">暂无自动压缩记录（启用 Antimetro 后自动留痕）</div>`}
+  </div>`;
+
   root.innerHTML = `<div class="wrap"><div class="desktop-hint">MCP App 连接失败：${escHtml(String(e?.message || e))}</div></div>`;
 }
 

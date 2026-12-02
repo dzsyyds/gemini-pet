@@ -585,9 +585,10 @@ export function createAmbientBrain({
       return { triggered: false, reason: 'scene_awareness_disabled' };
     }
 
-    // Never interrupt high-priority approval wait or active manual chat
+    // Never interrupt high-priority approval wait, active agent/AI work, or active manual chat
     if (!spec.userInitiated) {
       if (sensory?.hasPendingApproval) return { triggered: false, reason: 'approval_active' };
+      if (sensory?.isAgentBusy) return { triggered: false, reason: 'agent_busy' };
       if (lastChatAt && (now - lastChatAt) < ACTIVE_CHAT_SILENCE_MS) {
         return { triggered: false, reason: 'active_chat_silence' };
       }

@@ -146,6 +146,7 @@ describe('parseTranscriptIncremental', () => {
     const mainConv = getOrCreateConv('main-conv-1', { transcriptPath });
     let activeMain = null;
     let statsSaved = 0;
+    const compactEvents = [];
 
     const parse = (now = Date.now()) =>
       parseTranscriptIncremental(mainConv, {
@@ -156,6 +157,9 @@ describe('parseTranscriptIncremental', () => {
         formatSwarmPraise: (sub) => `辛苦 @${sub.role}~`,
         saveStats: () => {
           statsSaved += 1;
+        },
+        onCompact: (_c, info) => {
+          compactEvents.push(info);
         },
         onActiveMain: (id) => {
           activeMain = id;
@@ -170,6 +174,7 @@ describe('parseTranscriptIncremental', () => {
       parse,
       getActiveMain: () => activeMain,
       getStatsSaved: () => statsSaved,
+      compactEvents,
     };
   }
 
@@ -304,5 +309,44 @@ describe('parseTranscriptIncremental', () => {
     assert.equal(subConv.active, false);
     assert.equal(h.mainConv.status, 'praising');
     assert.equal(h.mainConv.praiseLine, '辛苦 @UI Fixer~');
+  });
+
+  it('detects live auto-compact events strictly without false positives or initial catchup triggers', () => {
+    const tmpFile = path.join(os.tmpdir(), `gp-compact-test-${process.pid}-${Date.now()}.jsonl`);
+    tempFiles.push(tmpFile);
+
+    const now = Date.now();
+    const ts = new Date(now - 500).toISOString();
+
+    // 1. Initial catchup containing an old checkpoint -> must NOT trigger onCompact
+    fs.writeFileSync(
+      tmpFile,
+      JSON.stringify({ type: 'CHECKPOINT', created_at: ts, tokens_before: 180000, tokens_after: 24000 }) + '\n',
+      'utf8'
+    );
+    const h = makeHarness(tmpFile);
+    assert.equal(h.parse(now), true);
+    assert.equal(h.compactEvents.length, 0);
+
+    // 2. Casual text mentioning "compact" or "压缩" in GENERIC/PLANNER_RESPONSE -> must NOT trigger
+    const casualLines = [
+      JSON.stringify({ type: 'GENERIC', created_at: ts, content: '请帮我写一个 compact 数组压缩函数' }),
+      JSON.stringify({ type: 'SYSTEM_MESSAGE', created_at: ts, content: '<USER_REQUEST>auto-compact test</USER_REQUEST>' }),
+    ].join('\n') + '\n';
+    fs.appendFileSync(tmpFile, casualLines, 'utf8');
+    h.parse(now);
+    assert.equal(h.compactEvents.length, 0);
+
+    // 3. Real-time structured CONTEXT_COMPACT -> triggers once with token summary, dedupes identical sig
+    const realCompact = JSON.stringify({
+      type: 'CONTEXT_COMPACT',
+      created_at: ts,
+      tokens_before: 240000,
+      tokens_after: 32000,
+    });
+    fs.appendFileSync(tmpFile, realCompact + '\n' + realCompact + '\n', 'utf8');
+    assert.equal(h.parse(now), true);
+    assert.equal(h.compactEvents.length, 1);
+    assert.match(h.compactEvents[0].summary, /240k.*32k/);
   });
 });

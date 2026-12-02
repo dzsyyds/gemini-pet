@@ -27,7 +27,11 @@ description: 切换、定制或调试 Gemini 娘输入框边沿虚拟形象与 W
 
 1. **防幽灵实例与 60fps 拖拽**：改动 `ui/src/composer/*` 或 `ui/src/desktop.js` 必须运行 `npm run build` 生成产物，并在改动注入逻辑时递增 `hub/cdp-composer.mjs` 与 `ui/src/composer/index.js` 的 `COMPOSER_VERSION`；拖拽期间仅允许更新 GPU `translate3d` 与独立 5 层骨骼切换，禁止每帧高频修改布局属性触发重排。
 2. **热插拔皮肤与缺帧保底**：新皮肤置于 `assets/sprites/skins/<id>/` 并可配 `skin.json`（`name/author/license/description/preview/order`）；任何缺失帧均通过 `resolveSprite` 与 `/sprites/skins/...` 回退至默认星光素材。
-3. **修改后必跑验证清单**：
+3. **状态防抖与 5 层骨骼红线**：
+   - 连续命中同一工作态（如 `coding`）只更新气泡文案，严禁重置动画进度或重载立绘；工作态（`coding`/`reading`/`thinking`）保留 `>=1200ms` 最小驻留防抖。
+   - 主宠底部锚点固定，气泡向上延伸且微动效（`1px–2px`）作用于独立内层节点，禁止与外层拖拽 `transform` 冲突。
+   - 容器基础 `img` 规则必须使用直接子代选择器（如 `.gp-main > img`），严禁后代 `img` 选择器覆盖 `.gp-rig-*` 关节 `transform-origin`；骨骼角度异常时优先通过 CDP `getComputedStyle` 实测计算样式。
+4. **修改后必跑验证清单**：
    - `npm run build`（生成 `ui/app.html`、`ui/desktop.html`、`ui/composer-bundle.js`）
    - `node --check` 校验 `hub/*.mjs`、`hooks/*.mjs`、`mcp/*.mjs`
    - `npm test`（`node --test test/*.test.mjs` 全量通过）

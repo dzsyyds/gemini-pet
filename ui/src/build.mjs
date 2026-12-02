@@ -10,6 +10,8 @@ import {
   renderMainGeminiImg,
   renderChibiImg,
 } from './avatar.js';
+import { buildMotionLabHtml } from './motion-lab-gen.js';
+import { buildAssetAuditHtml } from './asset-audit-gen.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(__dirname, '..');
@@ -109,38 +111,38 @@ const desktopHtml = `<!doctype html>
       opacity: 0;
       transition: opacity 0.18s;
       margin-bottom: 4px;
-      background: #1a1336;
+      background: rgba(24, 24, 27, 0.90);
       padding: 2px 6px;
       border-radius: 999px;
-      border: 1.5px solid #a78bfa;
+      border: 1px solid rgba(255, 255, 255, 0.10);
     }
     #stage:hover .toolbar { opacity: 1; }
     .tbtn {
       background: transparent;
       border: none;
-      color: #e9d5ff;
+      color: #d4d4d8;
       font-size: 11px;
       padding: 2px 5px;
       cursor: pointer;
       border-radius: 6px;
     }
-    .tbtn:hover { background: #6d28d9; color: #fff; }
+    .tbtn:hover { background: rgba(255, 255, 255, 0.10); color: #fff; }
     .bubble {
       max-width: 240px;
-      background: rgba(20, 22, 34, 0.86);
+      background: rgba(24, 24, 27, 0.92);
       backdrop-filter: blur(16px) saturate(140%);
       -webkit-backdrop-filter: blur(16px) saturate(140%);
-      color: #F3F5FB;
-      border: 1px solid rgba(255, 255, 255, 0.11);
+      color: #f4f4f5;
+      border: 1px solid rgba(255, 255, 255, 0.10);
       border-radius: 12px;
       padding: 7px 12px;
       margin-bottom: 10px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px -6px rgba(0, 0, 0, 0.48);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px -6px rgba(0, 0, 0, 0.55);
       cursor: move;
     }
     .bubble.approval-warn {
-      border-color: rgba(251, 191, 36, 0.45);
-      background: rgba(36, 22, 28, 0.90);
+      border-color: rgba(245, 158, 11, 0.36);
+      background: rgba(24, 24, 27, 0.95);
       cursor: pointer;
     }
     .bhead { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
@@ -150,24 +152,34 @@ const desktopHtml = `<!doctype html>
       gap: 5px;
       font-size: 11px;
       font-weight: 500;
-      color: rgba(226, 232, 248, 0.65);
+      color: #a1a1aa;
     }
     .pill-dot {
       width: 5px;
       height: 5px;
       border-radius: 999px;
-      background: #8FA2FF;
+      background: #a1a1aa;
       flex-shrink: 0;
     }
-    .subcount { font-size: 10.5px; color: rgba(226, 232, 248, 0.46); }
-    .btext { font-size: 12.5px; font-weight: 450; line-height: 1.45; letter-spacing: 0.2px; color: #F3F5FB; cursor: pointer; }
-    .bpraise { font-size: 11px; color: rgba(226, 232, 248, 0.72); margin-top: 4px; line-height: 1.4; }
+    .subcount { font-size: 10.5px; color: #71717a; }
+    .btext {
+      font-size: 12.5px;
+      font-weight: 450;
+      line-height: 1.45;
+      letter-spacing: 0.2px;
+      color: #f4f4f5;
+      cursor: pointer;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .bpraise { font-size: 11px; color: #a1a1aa; margin-top: 4px; line-height: 1.4; }
     .chat-panel {
       display: flex;
       flex-direction: column;
-      background: rgba(20, 15, 44, 0.96);
-      color: #f5f3ff;
-      background: rgba(22, 24, 36, 0.92);
+      background: rgba(24, 24, 27, 0.94);
+      color: #f4f4f5;
       backdrop-filter: blur(18px) saturate(140%);
       -webkit-backdrop-filter: blur(18px) saturate(140%);
       border: 1px solid rgba(255, 255, 255, 0.10);
@@ -176,7 +188,7 @@ const desktopHtml = `<!doctype html>
       margin-bottom: 6px;
       box-sizing: border-box;
       position: relative;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 28px -8px rgba(0, 0, 0, 0.55);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 28px -8px rgba(0, 0, 0, 0.55);
     }
     .chat-head {
       display: flex;
@@ -319,106 +331,162 @@ const desktopHtml = `<!doctype html>
     .approval-stack {
       display: flex;
       flex-direction: column-reverse;
-      gap: 5px;
+      gap: 6px;
       width: 304px;
-      margin-bottom: 5px;
+      margin-bottom: 6px;
     }
     .conf-card {
-      background: rgba(24, 18, 48, 0.96);
-      color: #f8fafc;
-      border: 1px solid rgba(148, 163, 184, 0.35);
-      border-left-width: 4px;
-      border-radius: 10px;
-      padding: 6px 8px;
-      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.45);
+      background: rgba(24, 24, 27, 0.94);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: #f4f4f5;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 12px;
+      padding: 8px 10px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px -6px rgba(0, 0, 0, 0.55);
       cursor: pointer;
+      transition: border-color 140ms ease, background-color 140ms ease;
     }
-    .conf-card:hover { border-color: #7dd3fc; }
+    .conf-card:hover {
+      border-color: rgba(255, 255, 255, 0.22);
+      background: rgba(28, 28, 32, 0.96);
+    }
     .conf-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 6px;
       font-size: 10.5px;
-      margin-bottom: 2px;
+      margin-bottom: 3px;
     }
     .conf-proj {
-      font-weight: 700;
-      color: #e2e8f0;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      font-weight: 600;
+      color: #f4f4f5;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .conf-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-    .conf-kind {
-      font-size: 9.5px;
-      font-weight: 700;
-      padding: 1px 5px;
+    .conf-dot {
+      width: 6px;
+      height: 6px;
       border-radius: 999px;
-      background: rgba(251, 191, 36, 0.2);
-      color: #fde68a;
+      flex-shrink: 0;
     }
-    .conf-kind.plan { background: rgba(56, 189, 248, 0.2); color: #bae6fd; }
-    .conf-kind.done { background: rgba(52, 211, 153, 0.2); color: #a7f3d0; }
-    .conf-time { font-size: 9.5px; color: #94a3b8; }
+    .conf-right {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .conf-kind {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(245, 158, 11, 0.14);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.24);
+    }
+    .conf-kind svg {
+      width: 10px;
+      height: 10px;
+      flex-shrink: 0;
+    }
+    .conf-kind.plan {
+      background: rgba(161, 161, 170, 0.14);
+      color: #e4e4e7;
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+    .conf-kind.done {
+      background: rgba(34, 197, 94, 0.14);
+      color: #86efac;
+      border-color: rgba(34, 197, 94, 0.24);
+    }
+    .conf-time { font-size: 9.5px; color: #71717a; }
     .conf-dismiss {
       background: transparent;
       border: none;
-      color: #94a3b8;
+      color: #71717a;
       cursor: pointer;
       font-size: 12px;
       padding: 0 3px;
       line-height: 1;
+      transition: color 140ms ease;
     }
-    .conf-dismiss:hover { color: #fb7185; }
+    .conf-dismiss:hover { color: #f4f4f5; }
     .conf-sum {
       font-size: 11px;
-      color: #cbd5e1;
+      line-height: 1.4;
+      color: #a1a1aa;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .conf-actions { display: flex; gap: 5px; margin-top: 4px; }
+    .conf-actions { display: flex; gap: 6px; margin-top: 6px; }
     .conf-act {
-      border: none;
-      border-radius: 6px;
-      font-size: 10px;
+      border-radius: 7px;
+      font-size: 10.5px;
       font-weight: 600;
-      padding: 2px 8px;
+      padding: 3px 10px;
       cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
     }
-    .conf-act.allow { background: #16a34a; color: #fff; }
-    .conf-act.reject { background: #dc2626; color: #fff; }
+    .conf-act:disabled { opacity: 0.5; cursor: default; }
+    .conf-act.allow {
+      background: rgba(34, 197, 94, 0.18);
+      color: #86efac;
+      border: 1px solid rgba(34, 197, 94, 0.34);
+    }
+    .conf-act.allow:hover:not(:disabled) { background: rgba(34, 197, 94, 0.28); }
+    .conf-act.reject {
+      background: rgba(239, 68, 68, 0.16);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.32);
+    }
+    .conf-act.reject:hover:not(:disabled) { background: rgba(239, 68, 68, 0.26); }
     .conf-overflow {
       display: flex;
       align-items: center;
       justify-content: space-between;
       font-size: 10px;
-      color: #fde68a;
-      background: rgba(59, 23, 36, 0.92);
-      border: 1px solid #fbbf24;
+      color: #d4d4d8;
+      background: rgba(24, 24, 27, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 999px;
-      padding: 2px 8px;
+      padding: 3px 10px;
     }
     .desk-chips {
       display: flex;
       flex-wrap: wrap;
-      gap: 5px;
-      margin-top: 6px;
+      gap: 6px;
+      margin-top: 7px;
+      padding-top: 5px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
     }
     .desk-chip {
-      border: 1px solid rgba(167, 139, 250, 0.6);
-      background: rgba(124, 58, 237, 0.28);
-      color: #f5f3ff;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f4f4f5;
       border-radius: 999px;
-      font-size: 10.5px;
-      font-weight: 600;
-      padding: 2px 9px;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 3px 9px;
       cursor: pointer;
-      transition: background 0.14s ease, transform 0.12s ease;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
     }
     .desk-chip:hover {
-      background: rgba(139, 92, 246, 0.55);
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.28);
+      color: #ffffff;
       transform: translateY(-1px);
     }
     .pets-row { display: flex; align-items: flex-end; justify-content: center; gap: 4px; }
@@ -428,23 +496,24 @@ const desktopHtml = `<!doctype html>
     .chibi-bubble {
       font-size: 9.5px;
       line-height: 1.25;
-      background: #151e34;
-      color: #bae6fd;
-      border: 1px solid #38bdf8;
-      border-radius: 7px;
-      padding: 2px 5px;
+      background: rgba(24, 24, 27, 0.92);
+      color: #e4e4e7;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 8px;
+      padding: 2px 6px;
       text-align: center;
-      max-width: 86px;
+      max-width: 92px;
       word-break: break-word;
-      margin-bottom: 2px;
+      margin-bottom: 3px;
     }
     .chibi-svg { width: 66px; height: 76px; }
     .chibi-tag {
       font-size: 9.5px;
-      color: #f5f3ff;
-      background: #1a1336;
-      padding: 1px 5px;
-      border-radius: 6px;
+      color: #d4d4d8;
+      background: rgba(24, 24, 27, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      padding: 1px 6px;
+      border-radius: 999px;
       max-width: 78px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -470,4 +539,12 @@ await esbuild.build({
   outfile: path.join(UI_DIR, 'composer-bundle.js'),
 });
 
-console.log('Built ui/app.html (' + Buffer.byteLength(appHtml, 'utf8') + ' bytes), ui/desktop.html, and ui/composer-bundle.js');
+// 4. Build offline motion debug page (ui/motion-lab.html)
+const motionLabHtml = buildMotionLabHtml();
+fs.writeFileSync(path.join(UI_DIR, 'motion-lab.html'), motionLabHtml, 'utf8');
+
+// 5. Build offline asset & action audit page (ui/asset-audit.html)
+const assetAuditHtml = buildAssetAuditHtml();
+fs.writeFileSync(path.join(UI_DIR, 'asset-audit.html'), assetAuditHtml, 'utf8');
+
+console.log('Built ui/app.html (' + Buffer.byteLength(appHtml, 'utf8') + ' bytes), ui/desktop.html, ui/motion-lab.html, ui/asset-audit.html, and ui/composer-bundle.js');

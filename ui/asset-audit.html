@@ -1,0 +1,1945 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gemini Pet Asset &amp; Action Audit</title>
+  <style>
+    
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes floatChibi {
+  0%, 100% { transform: translateY(0px) rotate(-1.5deg); }
+  50% { transform: translateY(-4px) rotate(1.5deg); }
+}
+@keyframes celebrateJump {
+  0%, 100% { transform: translateY(0px) scaleX(1) scaleY(1); }
+  15% { transform: translateY(2px) scaleX(1.06) scaleY(0.94); }
+  42% { transform: translateY(-9px) scaleX(0.96) scaleY(1.05); }
+  72% { transform: translateY(2px) scaleX(1.05) scaleY(0.95); }
+  88% { transform: translateY(-1px) scaleX(0.99) scaleY(1.01); }
+}
+@keyframes praiseLean {
+  0%, 100% { transform: translate(0px, 0px) rotate(1deg); }
+  50% { transform: translate(3px, -2px) rotate(4deg); }
+}
+@keyframes patHandBob {
+  0%, 100% { transform: translateY(0px) rotate(-6deg); }
+  40%, 55% { transform: translateY(6px) rotate(4deg); }
+}
+@keyframes sleepBreath {
+  0%, 100% { transform: translateY(0px) scaleX(1) scaleY(1); }
+  50% { transform: translateY(2px) scaleX(1.02) scaleY(0.98); }
+}
+@keyframes loafBreath {
+  0%, 100% { transform: translateY(4px) scaleY(1) scaleX(1); }
+  50% { transform: translateY(5.5px) scaleY(0.96) scaleX(1.04); }
+}
+@keyframes zzzFloat {
+  0% { opacity: 0; transform: translate(0, 4px) scale(0.75); }
+  40% { opacity: 1; }
+  100% { opacity: 0; transform: translate(12px, -18px) scale(1.2); }
+}
+.gemini-float { transform-origin: center bottom; animation: floatSlow 3.2s ease-in-out infinite; }
+.gemini-celebrate { transform-origin: center bottom; animation: celebrateJump 0.95s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.gemini-praise { transform-origin: center bottom; animation: praiseLean 0.85s ease-in-out infinite; }
+.gemini-sleep { transform-origin: center bottom; animation: sleepBreath 3.6s ease-in-out infinite; }
+.gemini-loaf { transform-origin: center bottom; animation: loafBreath 2.8s ease-in-out infinite; }
+.power-save * { animation-play-state: paused !important; }
+@keyframes rigPendulum { 0% { transform: rotate(-3deg) translateY(0px); } 50% { transform: rotate(0deg) translateY(-1.5px); } 100% { transform: rotate(3deg) translateY(0px); } }
+@keyframes rigKickL { 0%, 100% { transform: rotate(9deg); } 50% { transform: rotate(-7deg); } }
+@keyframes rigKickR { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(9deg); } }
+@keyframes rigTail { 0% { transform: rotate(-8deg); } 100% { transform: rotate(8deg); } }
+.desktop-rig { position: relative; width: 100%; height: 100%; pointer-events: none; transform-origin: center 14%; animation: rigPendulum 0.65s ease-in-out infinite alternate; }
+.desktop-rig img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.desktop-rig-tail { z-index: 1; transform-origin: 66.0% 71.3%; animation: rigTail 0.38s ease-in-out -0.08s infinite alternate; }
+.desktop-rig-legl { z-index: 2; transform-origin: 41.5% 73.2%; animation: rigKickL 0.48s cubic-bezier(0.37, 0, 0.63, 1) infinite; }
+.desktop-rig-legr { z-index: 2; transform-origin: 57.2% 72.9%; animation: rigKickR 0.48s cubic-bezier(0.37, 0, 0.63, 1) infinite; }
+.desktop-rig-body { z-index: 3; }
+.pat-hand-svg {
+  position: absolute;
+  left: 50%;
+  top: -14px;
+  width: 28px;
+  height: 22px;
+  margin-left: -14px;
+  transform-origin: 75% 80%;
+  animation: patHandBob 0.48s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 6;
+}
+.chibi-float { transform-origin: center bottom; animation: floatChibi 2.4s ease-in-out infinite; }
+.pet-sprite {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  transform-origin: center bottom;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  transition: transform 0.14s ease-out;
+}
+.zzz-overlay {
+  position: absolute;
+  right: 12px;
+  top: 8px;
+  color: #38bdf8;
+  font-weight: 800;
+  font-size: 16px;
+  animation: zzzFloat 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+.heart-overlay {
+  position: absolute;
+  right: 14px;
+  top: 10px;
+  color: #fb7185;
+  font-size: 20px;
+  animation: zzzFloat 1.5s ease-in-out infinite;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+    
+@keyframes gpFloat { 0%,100% { transform: translateY(0px); } 50% { transform: translateY(-4px); } }
+@keyframes gpRigPendulum {
+  0% { transform: rotate(-3deg) translateY(0px); }
+  50% { transform: rotate(0deg) translateY(-1.5px); }
+  100% { transform: rotate(3deg) translateY(0px); }
+}
+@keyframes gpRigKickL {
+  0%, 100% { transform: rotate(9deg); }
+  50% { transform: rotate(-7deg); }
+}
+@keyframes gpRigKickR {
+  0%, 100% { transform: rotate(-7deg); }
+  50% { transform: rotate(9deg); }
+}
+@keyframes gpRigTail {
+  0% { transform: rotate(-8deg); }
+  100% { transform: rotate(8deg); }
+}
+#ag-gemini-pet-dock .gp-rig {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform-origin: center 14%;
+  animation: gpRigPendulum 0.65s ease-in-out infinite alternate;
+}
+#ag-gemini-pet-dock .gp-rig img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  transition: none !important;
+  filter: drop-shadow(0 2px 5px rgba(0,0,0,0.45));
+}
+#ag-gemini-pet-dock .gp-rig-tail {
+  z-index: 1;
+  transform-origin: 66.0% 71.3%;
+  animation: gpRigTail 0.38s ease-in-out -0.08s infinite alternate;
+}
+#ag-gemini-pet-dock .gp-rig-legl {
+  z-index: 2;
+  transform-origin: 41.5% 73.2%;
+  animation: gpRigKickL 0.48s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+#ag-gemini-pet-dock .gp-rig-legr {
+  z-index: 2;
+  transform-origin: 57.2% 72.9%;
+  animation: gpRigKickR 0.48s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+#ag-gemini-pet-dock .gp-rig-body {
+  z-index: 3;
+}
+@keyframes gpLoafBreath { 0%,100% { transform: translateY(3px) scaleY(1) scaleX(1); } 50% { transform: translateY(4.5px) scaleY(0.96) scaleX(1.04); } }
+@keyframes gpZeroG { 0%,100% { transform: translateY(-2px) rotate(-2deg); } 50% { transform: translateY(-8px) rotate(2deg); } }
+@keyframes gpDizzyWobble { 0%,100% { transform: rotate(-6deg) translateX(-2px); } 50% { transform: rotate(6deg) translateX(2px); } }
+@keyframes gpBounceLand {
+  0% { transform: translateY(0px) scaleX(1) scaleY(1); }
+  24% { transform: translateY(3px) scaleX(1.12) scaleY(0.87); }
+  56% { transform: translateY(-4px) scaleX(0.96) scaleY(1.05); }
+  80% { transform: translateY(1px) scaleX(1.03) scaleY(0.98); }
+  100% { transform: translateY(0px) scaleX(1) scaleY(1); }
+}
+@keyframes gpShadowLand {
+  0% { transform: scaleX(1) scaleY(1); opacity: 0.85; }
+  24% { transform: scaleX(1.18) scaleY(1.15); opacity: 0.96; }
+  56% { transform: scaleX(0.84) scaleY(0.85); opacity: 0.62; }
+  80% { transform: scaleX(1.04) scaleY(1.04); opacity: 0.88; }
+  100% { transform: scaleX(1) scaleY(1); opacity: 0.85; }
+}
+@keyframes gpShadowJump {
+  0%, 100% { transform: scaleX(1) scaleY(1); opacity: 0.82; }
+  15% { transform: scaleX(1.08) scaleY(1.06); opacity: 0.92; }
+  42% { transform: scaleX(0.76) scaleY(0.8); opacity: 0.48; }
+  72% { transform: scaleX(1.06) scaleY(1.05); opacity: 0.9; }
+}
+@keyframes gpWalkBob { 0%,100% { transform: translateY(0px) rotate(-2deg); } 50% { transform: translateY(-3px) rotate(2deg); } }
+@keyframes gpJump {
+  0%, 100% { transform: translateY(0px) scaleX(1) scaleY(1); }
+  15% { transform: translateY(2px) scaleX(1.06) scaleY(0.94); }
+  42% { transform: translateY(-8px) scaleX(0.96) scaleY(1.05); }
+  72% { transform: translateY(2px) scaleX(1.05) scaleY(0.95); }
+  88% { transform: translateY(-1px) scaleX(0.99) scaleY(1.01); }
+}
+@keyframes gpPraiseLean { 0%,100% { transform: translate(0px,0px) rotate(1deg); } 50% { transform: translate(3px,-2px) rotate(4deg); } }
+@keyframes gpChibi { 0%,100% { transform: translateY(0px) rotate(-1.5deg); } 50% { transform: translateY(-3px) rotate(1.5deg); } }
+@keyframes gpPatHand { 0%,100% { transform: translateY(0px) rotate(-6deg); } 40%,55% { transform: translateY(5px) rotate(4deg); } }
+@keyframes gpHeartRise { 0% { opacity: 0; transform: translateY(4px) scale(0.7); } 45% { opacity: 1; } 100% { opacity: 0; transform: translateY(-18px) scale(1.18); } }
+@keyframes gpToastPop {
+  0% { opacity: 0; transform: translateX(calc(50% - 40px)) translateY(4px); }
+  100% { opacity: 1; transform: translateX(calc(50% - 40px)) translateY(0); }
+}
+#ag-gemini-pet-dock {
+  position: absolute;
+  right: 54px;
+  bottom: calc(100% - 8px);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  pointer-events: none;
+  user-select: none;
+  font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  will-change: transform;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+#ag-gemini-pet-dock.gp-no-trans, #ag-gemini-pet-dock.gp-no-trans * { transition: none !important; }
+#ag-gemini-pet-dock[data-hidden="1"],
+#ag-gemini-pet-dock:not([data-gp-live="1"]) { display: none !important; }
+#ag-gemini-pet-dock .gp-toast {
+  --pet-accent: #8FA2FF;
+  position: relative;
+  pointer-events: auto;
+  cursor: pointer;
+  align-self: flex-end;
+  max-width: 220px;
+  box-sizing: border-box;
+  background: rgba(20, 22, 34, 0.86);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  color: #F3F5FB;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 12px;
+  padding: 7px 12px;
+  margin-bottom: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px -6px rgba(0, 0, 0, 0.48);
+  font-size: 12.5px;
+  font-weight: 450;
+  line-height: 1.45;
+  letter-spacing: 0.2px;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  word-break: break-word;
+  transform: translateX(calc(50% - 40px));
+  animation: gpToastPop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#ag-gemini-pet-dock .gp-toast-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+#ag-gemini-pet-dock .gp-toast-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--pet-accent);
+  flex-shrink: 0;
+  margin-top: 6px;
+}
+#ag-gemini-pet-dock .gp-toast-txt {
+  position: relative;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-width: 0;
+}
+#ag-gemini-pet-dock .gp-stage {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  pointer-events: none;
+}
+#ag-gemini-pet-dock .gp-main {
+  width: 72px;
+  height: 82px;
+  pointer-events: auto;
+  cursor: grab;
+  animation: gpFloat 3.2s ease-in-out infinite;
+  position: relative;
+  transform-origin: center bottom;
+}
+#ag-gemini-pet-dock .gp-main.gp-loaf {
+  transform-origin: center bottom;
+  animation: gpLoafBreath 2.8s ease-in-out infinite;
+}
+#ag-gemini-pet-dock .gp-main.gp-floating {
+  animation: gpZeroG 2.6s ease-in-out infinite;
+}
+#ag-gemini-pet-dock .gp-main.gp-dragged {
+  animation: none !important;
+  cursor: grabbing;
+}
+#ag-gemini-pet-dock .gp-main.gp-dizzy {
+  animation: gpDizzyWobble 0.36s ease-in-out infinite;
+}
+#ag-gemini-pet-dock .gp-main.gp-walking {
+  animation: gpWalkBob 0.35s ease-in-out infinite;
+}
+#ag-gemini-pet-dock .gp-main.gp-land {
+  transform-origin: center bottom;
+  animation: gpBounceLand 0.42s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+@keyframes gpCodingTap {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.5px); }
+}
+#ag-gemini-pet-dock .gp-main.gp-coding > img {
+  animation: gpCodingTap 0.36s ease-in-out infinite;
+}
+#ag-gemini-pet-dock .gp-main.gp-happy { animation: gpJump 0.95s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+#ag-gemini-pet-dock .gp-main.gp-praising { animation: gpPraiseLean 0.85s ease-in-out infinite; }
+#ag-gemini-pet-dock .gp-main:active { cursor: grabbing; }
+#ag-gemini-pet-dock .gp-main.gp-flip-left > img,
+#ag-gemini-pet-dock .gp-main.gp-flip-left > .gp-rig {
+  transform: scaleX(-1);
+}
+#ag-gemini-pet-dock .gp-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 44px;
+  height: 7px;
+  margin-left: -22px;
+  border-radius: 999px;
+  background: radial-gradient(ellipse at center, rgba(139, 92, 246, 0.45), transparent 72%);
+  pointer-events: none;
+  transform-origin: center center;
+  transition: opacity 0.2s, transform 0.2s;
+}
+#ag-gemini-pet-dock .gp-main.gp-land .gp-shadow {
+  animation: gpShadowLand 0.42s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+#ag-gemini-pet-dock .gp-main.gp-happy .gp-shadow {
+  animation: gpShadowJump 0.95s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+#ag-gemini-pet-dock .gp-chibi {
+  width: 46px;
+  height: 52px;
+  transform-origin: center bottom;
+  animation: gpChibi 2.4s ease-in-out infinite;
+  position: relative;
+}
+#ag-gemini-pet-dock .gp-chibi.gp-praised {
+  animation: gpJump 0.78s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.7));
+}
+#ag-gemini-pet-dock .gp-pat-hand {
+  position: absolute;
+  left: 50%;
+  top: -12px;
+  width: 24px;
+  height: 20px;
+  margin-left: -12px;
+  transform-origin: 75% 80%;
+  animation: gpPatHand 0.48s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 5;
+}
+#ag-gemini-pet-dock .gp-sub-heart {
+  position: absolute;
+  right: -2px;
+  top: -8px;
+  color: #fb7185;
+  font-size: 12px;
+  font-weight: 800;
+  animation: gpHeartRise 1.1s ease-in-out infinite;
+  pointer-events: none;
+}
+#ag-gemini-pet-dock .gp-main > img, #ag-gemini-pet-dock .gp-chibi > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  transform-origin: center bottom;
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 5px rgba(0,0,0,0.45));
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+#ag-gemini-pet-dock .gp-chibis {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  pointer-events: none;
+}
+#ag-gemini-pet-dock .gp-chibi-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: auto;
+}
+#ag-gemini-pet-dock .gp-chibi-tip {
+  font-size: 9.5px;
+  line-height: 1.25;
+  background: rgba(24, 24, 27, 0.90);
+  color: #e4e4e7;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 999px;
+  padding: 2px 7px;
+  max-width: 108px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 3px;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.36);
+}
+@keyframes gpPixBob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2px); }
+}
+@keyframes gpPixHopOnce {
+  0% { transform: translateY(0px) scale(1); }
+  35% { transform: translateY(-9px) scale(1.06, 0.96); }
+  70% { transform: translateY(1px) scale(1.04, 0.94); }
+  100% { transform: translateY(0px) scale(1); }
+}
+#ag-gemini-pet-dock .gp-props {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  margin-right: 4px;
+  margin-bottom: 5px;
+  pointer-events: auto;
+  cursor: pointer;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+}
+#ag-gemini-pet-dock .gp-pix-buddy {
+  width: 34px;
+  height: 28px;
+  animation: gpPixBob 2.6s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+#ag-gemini-pet-dock .gp-pix-catwrap {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  animation: gpPixBob 2.2s ease-in-out infinite 0.55s;
+  transform-origin: bottom center;
+}
+#ag-gemini-pet-dock .gp-pix-cat {
+  width: 30px;
+  height: 30px;
+  display: block;
+}
+#ag-gemini-pet-dock .gp-pix-cactus {
+  width: 18px;
+  height: 22px;
+  display: block;
+  margin-left: -4px;
+}
+#ag-gemini-pet-dock .gp-props.gp-props-hop .gp-pix-buddy,
+#ag-gemini-pet-dock .gp-props.gp-props-hop .gp-pix-catwrap {
+  animation: gpPixHopOnce 0.48s cubic-bezier(0.34, 1.56, 0.64, 1) 1;
+}
+#ag-gemini-pet-dock .gp-fx {
+  position: absolute;
+  right: 4px;
+  top: -4px;
+  color: #fb7185;
+  font-size: 13px;
+  font-weight: 700;
+  animation: gpHeartRise 1.2s ease-out infinite;
+  pointer-events: none;
+}
+#ag-gemini-pet-settings-sec {
+  --pet-accent: #8FA2FF;
+  --pet-accent-soft: rgba(143, 162, 255, 0.18);
+  --pet-accent-fg: #0f172a;
+  --gps-card-bg: rgba(255, 255, 255, 0.032);
+  --gps-card-border: rgba(255, 255, 255, 0.08);
+  --gps-card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --gps-divider: rgba(255, 255, 255, 0.055);
+  --gps-ctrl-bg: rgba(255, 255, 255, 0.045);
+  --gps-ctrl-border: rgba(255, 255, 255, 0.10);
+  --gps-toggle-off: rgba(255, 255, 255, 0.16);
+  --gps-pill-bg: rgba(255, 255, 255, 0.06);
+  --gps-danger-bg: rgba(248, 113, 113, 0.14);
+  --gps-danger-bg-hover: rgba(248, 113, 113, 0.24);
+  --gps-danger-fg: #FCA5A5;
+  margin-top: 16px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  max-width: 720px;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#ag-gemini-pet-settings-sec[data-gps-theme="light"] {
+  --gps-card-bg: rgba(0, 0, 0, 0.025);
+  --gps-card-border: rgba(0, 0, 0, 0.08);
+  --gps-card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --gps-divider: rgba(0, 0, 0, 0.06);
+  --gps-ctrl-bg: rgba(0, 0, 0, 0.035);
+  --gps-ctrl-border: rgba(0, 0, 0, 0.12);
+  --gps-toggle-off: rgba(0, 0, 0, 0.18);
+  --gps-pill-bg: rgba(0, 0, 0, 0.05);
+  --gps-danger-bg: rgba(239, 68, 68, 0.10);
+  --gps-danger-bg-hover: rgba(239, 68, 68, 0.18);
+  --gps-danger-fg: #DC2626;
+}
+#ag-gemini-pet-settings-sec * {
+  box-sizing: border-box;
+}
+#ag-gemini-pet-settings-sec .gps-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 2px 4px;
+}
+#ag-gemini-pet-settings-sec .gps-banner-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+#ag-gemini-pet-settings-sec .gps-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--pet-accent);
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+#ag-gemini-pet-settings-sec .gps-meta {
+  font-size: 11.5px;
+  opacity: 0.62;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ag-gemini-pet-settings-sec .gps-card {
+  background: var(--gps-card-bg);
+  border: 1px solid var(--gps-card-border);
+  box-shadow: var(--gps-card-hi);
+  border-radius: 14px;
+  padding: 14px 16px;
+  transition: border-color 0.18s ease;
+}
+#ag-gemini-pet-settings-sec .gps-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+#ag-gemini-pet-settings-sec .gps-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+#ag-gemini-pet-settings-sec .gps-card-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#ag-gemini-pet-settings-sec .gps-status-pill {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gps-pill-bg);
+  border: 1px solid var(--gps-card-border);
+  opacity: 0.85;
+}
+#ag-gemini-pet-settings-sec .gps-status-pill.is-accent {
+  background: var(--pet-accent-soft);
+  border-color: var(--pet-accent);
+  opacity: 1;
+}
+#ag-gemini-pet-settings-sec .gps-saved {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--pet-accent);
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  pointer-events: none;
+}
+#ag-gemini-pet-settings-sec .gps-saved.show {
+  opacity: 0.95;
+  transform: translateY(0);
+}
+#ag-gemini-pet-settings-sec .gps-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--gps-divider);
+}
+#ag-gemini-pet-settings-sec .gps-card-head + .gps-row {
+  border-top: none;
+  padding-top: 6px;
+}
+#ag-gemini-pet-settings-sec .gps-row:last-child {
+  padding-bottom: 2px;
+}
+#ag-gemini-pet-settings-sec .gps-row-info {
+  min-width: 0;
+  flex: 1;
+}
+#ag-gemini-pet-settings-sec .gps-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+#ag-gemini-pet-settings-sec .gps-desc {
+  font-size: 11.5px;
+  opacity: 0.62;
+  margin-top: 2px;
+  line-height: 1.4;
+}
+#ag-gemini-pet-settings-sec .gps-skin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+}
+#ag-gemini-pet-settings-sec .gps-skin-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--gps-ctrl-border);
+  background: var(--gps-ctrl-bg);
+  color: inherit;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease;
+}
+#ag-gemini-pet-settings-sec .gps-skin-card:hover {
+  border-color: var(--pet-accent);
+  transform: translateY(-1px);
+}
+#ag-gemini-pet-settings-sec .gps-skin-card.active {
+  border-color: var(--pet-accent);
+  background: var(--pet-accent-soft);
+  font-weight: 600;
+}
+#ag-gemini-pet-settings-sec .gps-skin-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14);
+}
+#ag-gemini-pet-settings-sec .gps-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--gps-ctrl-border);
+  background: var(--gps-ctrl-bg);
+  flex-shrink: 0;
+}
+#ag-gemini-pet-settings-sec .gps-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  opacity: 0.74;
+  transition: background 0.15s ease, opacity 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+#ag-gemini-pet-settings-sec .gps-btn:hover {
+  opacity: 1;
+  background: var(--gps-pill-bg);
+}
+#ag-gemini-pet-settings-sec .gps-btn.active {
+  opacity: 1;
+  background: var(--pet-accent-soft);
+  border-color: var(--pet-accent);
+  font-weight: 600;
+}
+#ag-gemini-pet-settings-sec .gps-ghost-btn {
+  border: 1px solid var(--gps-ctrl-border);
+  background: var(--gps-ctrl-bg);
+  color: inherit;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+#ag-gemini-pet-settings-sec .gps-ghost-btn:hover {
+  border-color: var(--pet-accent);
+  background: var(--pet-accent-soft);
+}
+#ag-gemini-pet-settings-sec .gps-ghost-btn.is-primary {
+  border-color: var(--pet-accent);
+  background: var(--pet-accent-soft);
+  font-weight: 600;
+}
+#ag-gemini-pet-settings-sec .gps-ghost-btn.gps-danger {
+  border-color: rgba(248, 113, 113, 0.28);
+  background: var(--gps-danger-bg);
+  color: var(--gps-danger-fg);
+}
+#ag-gemini-pet-settings-sec .gps-ghost-btn.gps-danger:hover {
+  background: var(--gps-danger-bg-hover);
+  border-color: rgba(248, 113, 113, 0.55);
+}
+#ag-gemini-pet-settings-sec .gps-toggle {
+  position: relative;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  border: none;
+  padding: 0;
+  background: var(--gps-toggle-off);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+#ag-gemini-pet-settings-sec .gps-toggle::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 0.18s cubic-bezier(0.34, 1.32, 0.64, 1);
+}
+#ag-gemini-pet-settings-sec .gps-toggle[aria-checked="true"] {
+  background: var(--pet-accent);
+}
+#ag-gemini-pet-settings-sec .gps-toggle[aria-checked="true"]::after {
+  transform: translateX(15px);
+}
+#ag-gemini-pet-settings-sec .gps-toggle-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+#ag-gemini-pet-settings-sec .gps-toggle-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  opacity: 0.85;
+}
+#ag-gemini-pet-settings-sec .gps-tone-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+#ag-gemini-pet-settings-sec .gps-num,
+#ag-gemini-pet-settings-sec .gps-select,
+#ag-gemini-pet-settings-sec .gps-input,
+#ag-gemini-pet-settings-sec .gps-textarea {
+  background: var(--gps-ctrl-bg);
+  color: inherit;
+  border: 1px solid var(--gps-ctrl-border);
+  border-radius: 10px;
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+#ag-gemini-pet-settings-sec .gps-num,
+#ag-gemini-pet-settings-sec .gps-select,
+#ag-gemini-pet-settings-sec .gps-input {
+  height: 30px;
+  padding: 0 10px;
+}
+#ag-gemini-pet-settings-sec .gps-num {
+  width: 58px;
+  padding: 0 6px;
+  text-align: center;
+}
+#ag-gemini-pet-settings-sec .gps-num:focus,
+#ag-gemini-pet-settings-sec .gps-select:focus,
+#ag-gemini-pet-settings-sec .gps-input:focus,
+#ag-gemini-pet-settings-sec .gps-textarea:focus {
+  border-color: var(--pet-accent);
+  box-shadow: 0 0 0 2px var(--pet-accent-soft);
+}
+#ag-gemini-pet-settings-sec .gps-unit {
+  font-size: 11.5px;
+  opacity: 0.62;
+  align-self: center;
+}
+#ag-gemini-pet-settings-sec .gps-col {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+}
+#ag-gemini-pet-settings-sec .gps-textarea {
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.45;
+}
+#ag-gemini-pet-settings-sec .gps-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+#ag-gemini-pet-settings-sec .gps-dual {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+#ag-gemini-pet-settings-sec .gps-dual-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--gps-ctrl-bg);
+  border: 1px solid var(--gps-divider);
+}
+#ag-gemini-pet-settings-sec .gps-subfold {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--gps-divider);
+  background: var(--gps-ctrl-bg);
+  padding: 8px 10px;
+}
+#ag-gemini-pet-settings-sec .gps-subfold > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 500;
+  user-select: none;
+}
+#ag-gemini-pet-settings-sec .gps-subfold > summary::-webkit-details-marker {
+  display: none;
+}
+#ag-gemini-pet-settings-sec .gps-subfold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--gps-divider);
+}
+#ag-gemini-pet-settings-sec .gps-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+#ag-gemini-pet-settings-sec .gps-fact-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--pet-accent-soft);
+  border: 1px solid var(--gps-ctrl-border);
+}
+#ag-gemini-pet-settings-sec .gps-fact-del {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 2px;
+  opacity: 0.65;
+  line-height: 1;
+}
+#ag-gemini-pet-settings-sec .gps-fact-del:hover {
+  opacity: 1;
+  color: var(--gps-danger-fg);
+}
+#ag-gemini-pet-dock .gp-toast {
+  pointer-events: auto;
+  cursor: pointer;
+}
+#ag-gemini-pet-dock .gp-chat-pop {
+  --pet-accent: #8FA2FF;
+  --pet-accent-soft: rgba(143, 162, 255, 0.16);
+  --pet-accent-ring: rgba(143, 162, 255, 0.45);
+  --pet-accent-fg: #0f172a;
+  position: relative;
+  width: 296px;
+  box-sizing: border-box;
+  background: rgba(22, 24, 36, 0.92);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  color: #EEF0F8;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 16px;
+  padding: 12px 14px;
+  margin-bottom: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 28px -8px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+  font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  z-index: 2;
+}
+#ag-gemini-pet-dock .gp-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#ag-gemini-pet-dock .gp-chat-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+#ag-gemini-pet-dock .gp-chat-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--pet-accent);
+  flex-shrink: 0;
+}
+#ag-gemini-pet-dock .gp-chat-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #F2F4FB;
+  white-space: nowrap;
+}
+#ag-gemini-pet-dock .gp-chat-aff {
+  font-size: 11px;
+  font-weight: 400;
+  color: rgba(226, 232, 248, 0.52);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ag-gemini-pet-dock .gp-chat-close {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #EEF0F8;
+  border-radius: 999px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.45;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+#ag-gemini-pet-dock .gp-chat-close:hover {
+  opacity: 0.95;
+  background: rgba(255, 255, 255, 0.08);
+}
+#ag-gemini-pet-dock .gp-chat-body {
+  max-height: 136px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #EEF0F8;
+  margin: 10px 0 12px;
+  user-select: text;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+#ag-gemini-pet-dock .gp-cmd {
+  display: inline-block;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(226, 232, 248, 0.82);
+}
+#ag-gemini-pet-dock .gp-chat-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 5px 0 11px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+#ag-gemini-pet-dock .gp-chat-form:focus-within {
+  border-color: var(--pet-accent-ring);
+  box-shadow: 0 0 0 2px var(--pet-accent-soft);
+}
+#ag-gemini-pet-dock .gp-chat-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: transparent;
+  color: #EEF0F8;
+  border: none;
+  padding: 0;
+  font-size: 12.5px;
+  font-family: inherit;
+  outline: none;
+}
+#ag-gemini-pet-dock .gp-chat-input::placeholder {
+  color: rgba(226, 232, 248, 0.38);
+}
+#ag-gemini-pet-dock .gp-chat-send {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(226, 232, 248, 0.42);
+  border-radius: 8px;
+  padding: 0;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease, opacity 0.15s ease;
+}
+#ag-gemini-pet-dock .gp-chat-send.is-ready {
+  background: var(--pet-accent);
+  color: var(--pet-accent-fg);
+}
+#ag-gemini-pet-dock .gp-chat-send.is-ready:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+#ag-gemini-pet-dock .gp-chat-send:disabled {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
+}
+#ag-gemini-pet-dock .gp-stack {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 6px;
+  width: 280px;
+  margin-bottom: 6px;
+  pointer-events: auto;
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+#ag-gemini-pet-dock .gp-card {
+  background: rgba(24, 24, 27, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #f4f4f5;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 12px;
+  padding: 8px 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px -6px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+#ag-gemini-pet-dock .gp-card:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(28, 28, 32, 0.96);
+}
+#ag-gemini-pet-dock .gp-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  margin-bottom: 3px;
+}
+#ag-gemini-pet-dock .gp-card-proj {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+  color: #f4f4f5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ag-gemini-pet-dock .gp-card-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+#ag-gemini-pet-dock .gp-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: #71717a;
+}
+#ag-gemini-pet-dock .gp-card-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.24);
+}
+#ag-gemini-pet-dock .gp-card-kind svg {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+}
+#ag-gemini-pet-dock .gp-card-kind.plan {
+  background: rgba(161, 161, 170, 0.14);
+  color: #e4e4e7;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+#ag-gemini-pet-dock .gp-card-kind.done {
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.24);
+}
+#ag-gemini-pet-dock .gp-card-del {
+  border: none;
+  background: transparent;
+  color: #71717a;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 2px;
+  line-height: 1;
+  transition: color 140ms ease;
+}
+#ag-gemini-pet-dock .gp-card-del:hover { color: #f4f4f5; }
+#ag-gemini-pet-dock .gp-card-sum {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #a1a1aa;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ag-gemini-pet-dock .gp-card-acts { display: flex; gap: 6px; margin-top: 6px; }
+#ag-gemini-pet-dock .gp-card-act {
+  border-radius: 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+#ag-gemini-pet-dock .gp-card-act:disabled { opacity: 0.5; cursor: default; }
+#ag-gemini-pet-dock .gp-card-act.allow {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.34);
+}
+#ag-gemini-pet-dock .gp-card-act.allow:hover:not(:disabled) {
+  background: rgba(34, 197, 94, 0.28);
+}
+#ag-gemini-pet-dock .gp-card-act.reject {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.32);
+}
+#ag-gemini-pet-dock .gp-card-act.reject:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.26);
+}
+#ag-gemini-pet-dock .gp-stack-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #d4d4d8;
+  background: rgba(24, 24, 27, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+#ag-gemini-pet-dock .gp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+#ag-gemini-pet-dock .gp-chip {
+  pointer-events: auto;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #F3F5FB;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 9px;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: all 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+#ag-gemini-pet-dock .gp-chip:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #FFFFFF;
+  transform: translateY(-1px);
+}
+#ag-gemini-pet-dock .gp-chibi-say {
+  position: absolute;
+  bottom: 104%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  font-weight: 600;
+  color: #f4f4f5;
+  background: rgba(24, 24, 27, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 1px 6px;
+  pointer-events: none;
+  z-index: 8;
+}
+@media (prefers-reduced-motion: reduce) {
+  #ag-gemini-pet-dock,
+  #ag-gemini-pet-dock * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+    :root {
+      --bg: #0a0d16;
+      --surface: #121726;
+      --surface-2: #182034;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #eef2ff;
+      --muted: #94a3b8;
+      --accent: #8fa2ff;
+      --accent-soft: rgba(143, 162, 255, 0.16);
+      --warn: #fbbf24;
+      --danger: #fb7185;
+      --ok: #34d399;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    }
+
+    .audit-wrap {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 18px 22px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 18px;
+    }
+
+    .title-box { display: flex; align-items: center; gap: 10px; }
+    .title-box svg { color: var(--accent); flex-shrink: 0; }
+    .title-main { font-size: 16px; font-weight: 650; }
+    .title-sub { font-size: 12px; color: var(--muted); }
+
+    .controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+    .seg {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+
+    .seg-btn.active { background: var(--accent-soft); color: var(--accent); }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    .panel-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: 0.3px;
+      margin: 0;
+    }
+
+    .summary-pills { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; }
+    .pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+    .pill.warn { border-color: rgba(251, 191, 36, 0.4); color: var(--warn); }
+    .pill.danger { border-color: rgba(251, 113, 133, 0.45); color: var(--danger); }
+
+    /* Top Asset Grid */
+    .asset-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+      gap: 10px;
+    }
+
+    .asset-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .asset-card.is-orphan { border-color: rgba(251, 113, 133, 0.45); }
+    .asset-card.is-mismatch { border-color: rgba(251, 191, 36, 0.45); }
+
+    .sprite-stage {
+      position: relative;
+      width: 108px;
+      height: 123px;
+      margin: 0 auto;
+      background-color: rgba(10, 13, 22, 0.65);
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 16px 16px;
+      border: 1px dashed rgba(143, 162, 255, 0.36);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .sprite-stage img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Bottom-center red alignment guides */
+    .sprite-stage::before {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      border-left: 1px dashed rgba(251, 113, 133, 0.6);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .sprite-stage::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background: rgba(251, 113, 133, 0.85);
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .foot-dot {
+      position: absolute;
+      left: 50%;
+      bottom: 0;
+      width: 7px;
+      height: 7px;
+      margin-left: -3.5px;
+      margin-bottom: -2.5px;
+      border-radius: 999px;
+      background: #fb7185;
+      border: 1px solid #fff;
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    .asset-name {
+      font-size: 11px;
+      font-weight: 600;
+      font-family: ui-monospace, Consolas, monospace;
+      color: var(--text);
+      word-break: break-all;
+    }
+
+    .asset-dim {
+      font-size: 10.5px;
+      font-family: ui-monospace, Consolas, monospace;
+      color: var(--ok);
+    }
+    .asset-dim.warn { color: var(--warn); }
+    .asset-dim.err { color: var(--danger); }
+
+    .asset-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px;
+    }
+
+    .tag {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(143, 162, 255, 0.14);
+      color: #c7d2fe;
+    }
+    .tag.orphan { background: rgba(251, 113, 133, 0.18); color: #fda4af; }
+
+    /* Bottom Forced Action Test Area */
+    .force-layout {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 16px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .force-layout { grid-template-columns: 1fr; }
+    }
+
+    .action-btn-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+      gap: 7px;
+    }
+
+    .force-btn {
+      text-align: left;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 7px 9px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+
+    .force-btn:hover { border-color: rgba(143, 162, 255, 0.5); }
+    .force-btn.active { border-color: var(--accent); background: var(--accent-soft); }
+
+    .force-btn-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .force-btn-sub {
+      font-size: 10px;
+      font-family: ui-monospace, Consolas, monospace;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .badge-mini {
+      font-size: 9.5px;
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .badge-mini.no-trig { background: rgba(251, 113, 133, 0.2); color: #fda4af; }
+    .badge-mini.desk-miss { background: rgba(251, 191, 36, 0.2); color: #fde68a; }
+
+    .preview-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: sticky;
+      top: 14px;
+    }
+
+    .preview-stage {
+      position: relative;
+      height: 230px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background-color: #0b0e17;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 20px 20px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding-bottom: 34px;
+      overflow: hidden;
+    }
+
+    .preview-stage .foot-guide {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 34px;
+      height: 1px;
+      background: rgba(251, 113, 133, 0.7);
+      pointer-events: none;
+    }
+
+    .preview-stage .center-guide {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 1px;
+      border-left: 1px dashed rgba(251, 113, 133, 0.55);
+      pointer-events: none;
+    }
+
+    .preview-stage #ag-gemini-pet-dock {
+      position: relative !important;
+      right: auto !important;
+      bottom: auto !important;
+      display: flex !important;
+      align-items: center !important;
+    }
+
+    .preview-stage .gp-main {
+      outline: 1px dashed rgba(56, 189, 248, 0.55);
+    }
+
+    .preview-stage .gp-main.force-loop {
+      animation-iteration-count: infinite !important;
+    }
+
+    .status-readout {
+      font-size: 11.5px;
+      font-family: ui-monospace, Consolas, monospace;
+      color: var(--muted);
+      background: rgba(10, 13, 22, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      line-height: 1.55;
+      word-break: break-word;
+    }
+
+    .status-readout strong { color: var(--text); }
+  </style>
+</head>
+<body>
+  <div class="audit-wrap">
+    <header class="top-bar">
+      <div class="title-box">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <rect x="14" y="14" width="7" height="7" rx="1" />
+        </svg>
+        <div>
+          <div class="title-main">Gemini Pet 素材对齐与全动作强测台</div>
+          <div class="title-sub">只读离线诊断页面 · 脚底居中红线对齐检查 + 忽略冷却强制循环动作测试</div>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <div class="seg" role="group" aria-label="Sprite Directory">
+          <button type="button" class="seg-btn active" data-dir="gemini">原图 gemini/ (66)</button>
+          <button type="button" class="seg-btn" data-dir="gemini_compact">紧凑包 gemini_compact/ (64)</button>
+        </div>
+
+        <div class="seg" role="group" aria-label="Asset Filter">
+          <button type="button" class="seg-btn active" data-filter="all">全部</button>
+          <button type="button" class="seg-btn" data-filter="issue">异常尺寸/孤立</button>
+          <button type="button" class="seg-btn" data-filter="main">主立绘</button>
+          <button type="button" class="seg-btn" data-filter="chibi">Q版</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">1. 上方素材对比区（半透明边框 + 底部居中红线标尺）</h2>
+        <div class="summary-pills" id="assetSummary">
+          <span class="pill">加载统计中...</span>
+        </div>
+      </div>
+      <div class="asset-grid" id="assetGrid"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">2. 下方动作强测区（忽略冷却与概率 · 强制循环播放）</h2>
+        <div class="controls-row">
+          <div class="seg" role="group" aria-label="Playback Speed">
+            <button type="button" class="seg-btn" data-speed="0.5">0.5x 慢放</button>
+            <button type="button" class="seg-btn active" data-speed="1">1x 原速</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="force-layout">
+        <div class="action-btn-grid" id="actionGrid"></div>
+
+        <div class="preview-box">
+          <div class="preview-stage" id="previewStage">
+            <div class="center-guide"></div>
+            <div class="foot-guide"></div>
+            <div id="ag-gemini-pet-dock" data-gp-live="1">
+              <div class="gp-stage">
+                <div class="gp-main" id="auditMain">
+                  <div class="gp-shadow"></div>
+                  <img id="auditMainImg" src="../assets/sprites/gemini/idle.webp" alt="预览" />
+                  <div class="gp-rig" id="auditRig" style="display:none">
+                    <img class="gp-rig-tail" src="../assets/sprites/gemini/rig-tail.webp" alt="" />
+                    <img class="gp-rig-legl" src="../assets/sprites/gemini/rig-leg-l.webp" alt="" />
+                    <img class="gp-rig-legr" src="../assets/sprites/gemini/rig-leg-r.webp" alt="" />
+                    <img class="gp-rig-body" src="../assets/sprites/gemini/rig-body.webp" alt="" />
+                  </div>
+                  <svg class="gp-pat-hand" id="auditPatHand" style="display:none" viewBox="0 0 36 28">
+                    <path d="M8 16 C8 10 13 6 19 6 C25 6 29 10 29 15 C29 20 25 23 18 23 C12 23 8 20 8 16 Z" fill="#ffe8dc" stroke="#7c3aed" stroke-width="2"/>
+                    <path d="M13 13 L13 18 M18 12 L18 18 M23 13 L23 18" stroke="#f472b6" stroke-width="1.8" stroke-linecap="round"/>
+                  </svg>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="status-readout" id="statusReadout">
+            等待选择动作...
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const FULL_FILES = ["approval-wave.webp","asking.webp","celebrate-confetti.webp","chibi/f0.webp","chibi/f1.webp","chibi/f10.webp","chibi/f11.webp","chibi/f12.webp","chibi/f13.webp","chibi/f14.webp","chibi/f15.webp","chibi/f16.webp","chibi/f17.webp","chibi/f18.webp","chibi/f19.webp","chibi/f2.webp","chibi/f3.webp","chibi/f4.webp","chibi/f5.webp","chibi/f6.webp","chibi/f7.webp","chibi/f8.webp","chibi/f9.webp","coaxed.webp","compact.webp","dangle-1.webp","dangle-2.webp","delegating.webp","dizzy.webp","drink.webp","edge_left_peek.webp","edge_right_peek.webp","float.webp","forgiven.webp","happy.webp","hum.webp","idle-2.webp","idle-3.webp","idle.webp","listening.webp","loaf.webp","mini.webp","oops.webp","pat.webp","pomodoro-tea.webp","proud.webp","puffed.webp","reading.webp","redhot.webp","rig-body-squint.webp","rig-body.webp","rig-leg-l.webp","rig-leg-r.webp","rig-tail.webp","running.webp","searching.webp","sleeping.webp","stretch.webp","sulk.webp","surprised.webp","thinking.webp","tired.webp","typing-bongo.webp","vision-peek.webp","writing.webp","yawn.webp"];
+    const COMPACT_SET = new Set(["approval-wave.webp","asking.webp","celebrate-confetti.webp","chibi/f0.webp","chibi/f1.webp","chibi/f10.webp","chibi/f11.webp","chibi/f12.webp","chibi/f13.webp","chibi/f14.webp","chibi/f15.webp","chibi/f16.webp","chibi/f17.webp","chibi/f18.webp","chibi/f19.webp","chibi/f2.webp","chibi/f3.webp","chibi/f4.webp","chibi/f5.webp","chibi/f6.webp","chibi/f7.webp","chibi/f8.webp","chibi/f9.webp","coaxed.webp","compact.webp","dangle-1.webp","dangle-2.webp","delegating.webp","dizzy.webp","drink.webp","edge_right_peek.webp","float.webp","forgiven.webp","happy.webp","hum.webp","idle-2.webp","idle-3.webp","idle.webp","listening.webp","loaf.webp","oops.webp","pat.webp","pomodoro-tea.webp","proud.webp","puffed.webp","reading.webp","redhot.webp","rig-body-squint.webp","rig-body.webp","rig-leg-l.webp","rig-leg-r.webp","rig-tail.webp","running.webp","searching.webp","sleeping.webp","stretch.webp","sulk.webp","surprised.webp","thinking.webp","tired.webp","typing-bongo.webp","vision-peek.webp","writing.webp","yawn.webp"]);
+    const FILE_ACTIONS = {"idle.webp":["idle","desk:idle"],"hum.webp":["bored","desk:bored"],"sleeping.webp":["sleeping","desk:sleeping"],"thinking.webp":["thinking","desk:thinking"],"reading.webp":["reading","desk:reading"],"typing-bongo.webp":["writing","desk:writing"],"running.webp":["terminal","desk:terminal"],"searching.webp":["searching","browser","desk:searching","desk:browser"],"delegating.webp":["delegating","desk:delegating"],"celebrate-confetti.webp":["celebrating","desk:celebrating"],"happy.webp":["praising","happy","desk:praising","desk:happy"],"asking.webp":["waiting","desk:waiting"],"approval-wave.webp":["waiting_approval","desk:waiting_approval"],"oops.webp":["error","desk:error"],"vision-peek.webp":["vision","desk:vision"],"pomodoro-tea.webp":["pomodoro","desk:pomodoro"],"loaf.webp":["loaf","desk:loaf"],"float.webp":["floating","desk:floating"],"dizzy.webp":["dizzy","desk:dizzy"],"redhot.webp":["redhot","desk:redhot"],"coaxed.webp":["coaxed","desk:coaxed"],"forgiven.webp":["forgiven","desk:forgiven"],"puffed.webp":["puffed","desk:puffed"],"sulk.webp":["sulk","desk:sulk"],"yawn.webp":["yawn","desk:yawn"],"drink.webp":["drink","desk:drink"],"stretch.webp":["stretch","desk:stretch"],"listening.webp":["listening","desk:listening"],"surprised.webp":["surprised","desk:surprised"],"tired.webp":["tired","desk:tired"],"dangle-1.webp":["dangle1"],"dangle-2.webp":["dangle2"],"proud.webp":["proud","desk:proud"],"pat.webp":["pat","desk:pat"],"chibi/f0.webp":["chibi:idle","chibi:waiting"],"chibi/f1.webp":["chibi:celebrating"],"chibi/f16.webp":["chibi:praised"],"chibi/f2.webp":["chibi:sleeping"],"chibi/f4.webp":["chibi:terminal"],"chibi/f7.webp":["chibi:reading"],"chibi/f8.webp":["chibi:thinking"],"chibi/f10.webp":["chibi:writing"],"chibi/f11.webp":["chibi:delegating"],"chibi/f13.webp":["chibi:searching","chibi:browser"],"chibi/f15.webp":["chibi:error"],"chibi/f19.webp":["chibi:loaf"],"idle-2.webp":["idle轮播"],"idle-3.webp":["idle轮播"],"edge_right_peek.webp":["peek"],"rig-body.webp":["drag-rig"],"rig-body-squint.webp":["drag-rig-squint"],"rig-tail.webp":["drag-rig"],"rig-leg-l.webp":["drag-rig"],"rig-leg-r.webp":["drag-rig"]};
+    const ORPHAN_SET = new Set(["compact.webp","edge_left_peek.webp","mini.webp","writing.webp","chibi/f3.webp","chibi/f5.webp","chibi/f6.webp","chibi/f9.webp","chibi/f12.webp","chibi/f14.webp"]);
+    const ACTIONS = [{"id":"idle","label":"待机摸鱼","sprite":"idle.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"bored","label":"无聊晃悠","sprite":"hum.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"sleeping","label":"打盹休眠","sprite":"sleeping.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"thinking","label":"思考规划","sprite":"thinking.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"reading","label":"阅读资料","sprite":"reading.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"writing","label":"编写代码","sprite":"typing-bongo.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"terminal","label":"运行终端","sprite":"running.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"searching","label":"联网检索","sprite":"searching.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"browser","label":"操控网页","sprite":"searching.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"delegating","label":"指挥子代理","sprite":"delegating.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"celebrating","label":"庆祝胜利","sprite":"celebrate-confetti.webp","cls":"gp-happy","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"praising","label":"摸头夸夸","sprite":"happy.webp","cls":"gp-praising","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"waiting","label":"等你回应","sprite":"asking.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"waiting_approval","label":"等待审批","sprite":"approval-wave.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"error","label":"遇到异常","sprite":"oops.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"vision","label":"看屏幕中","sprite":"vision-peek.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"pomodoro","label":"喝茶休息","sprite":"pomodoro-tea.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"loaf","label":"趴着小憩","sprite":"loaf.webp","cls":"gp-loaf","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"floating","label":"反重力浮空","sprite":"float.webp","cls":"gp-floating","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"dizzy","label":"晕头转向","sprite":"dizzy.webp","cls":"gp-dizzy","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"redhot","label":"炸毛红温","sprite":"redhot.webp","cls":"gp-dizzy","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"coaxed","label":"顺毛哄好","sprite":"coaxed.webp","cls":"gp-happy","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"forgiven","label":"勉强原谅","sprite":"forgiven.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":true},{"id":"puffed","label":"鼓脸傲娇","sprite":"puffed.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"sulk","label":"委屈撇嘴","sprite":"sulk.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":true},{"id":"yawn","label":"犯困打哈欠","sprite":"yawn.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"drink","label":"喝水充能","sprite":"drink.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"stretch","label":"伸懒腰中","sprite":"stretch.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"listening","label":"认真聆听","sprite":"listening.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"surprised","label":"吓了一跳","sprite":"surprised.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"tired","label":"电量告急","sprite":"tired.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"dangle1","label":"dangle1","sprite":"dangle-1.webp","cls":"","pat":false,"inDesktopMap":false,"noTrigger":true},{"id":"dangle2","label":"dangle2","sprite":"dangle-2.webp","cls":"","pat":false,"inDesktopMap":false,"noTrigger":true},{"id":"happy","label":"开心雀跃","sprite":"happy.webp","cls":"gp-happy","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"proud","label":"得意洋洋","sprite":"proud.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"pat","label":"pat","sprite":"pat.webp","cls":"gp-happy","pat":true,"inDesktopMap":true,"noTrigger":false},{"id":"walking","label":"巡逻散步 (walk)","sprite":"running.webp","cls":"gp-walking","walk":true,"inDesktopMap":true,"noTrigger":false},{"id":"land","label":"落地回弹 (land)","sprite":"idle.webp","cls":"gp-land","forceLoop":true,"inDesktopMap":true,"noTrigger":false},{"id":"rig-drag","label":"拖拽分体骨骼","sprite":"rig-body.webp","cls":"gp-dragged","isRig":true,"inDesktopMap":true,"noTrigger":false},{"id":"peeking","label":"贴边偷看 (peek)","sprite":"edge_right_peek.webp","cls":"","inDesktopMap":true,"noTrigger":false},{"id":"writing-raw","label":"孤立资源 writing.webp","sprite":"writing.webp","cls":"","inDesktopMap":false,"noTrigger":true}];
+
+    const assetGrid = document.getElementById('assetGrid');
+    const assetSummary = document.getElementById('assetSummary');
+    const actionGrid = document.getElementById('actionGrid');
+    const previewStage = document.getElementById('previewStage');
+    const dockEl = document.getElementById('ag-gemini-pet-dock');
+    const mainEl = document.getElementById('auditMain');
+    const mainImg = document.getElementById('auditMainImg');
+    const rigEl = document.getElementById('auditRig');
+    const patHandEl = document.getElementById('auditPatHand');
+    const statusReadout = document.getElementById('statusReadout');
+
+    let currentDir = 'gemini';
+    let currentFilter = 'all';
+    let currentSpeed = 1;
+    let currentActionId = 'idle';
+    let walkLoopTimer = null;
+    const loadedDims = new Map();
+
+    function isAnomalousDim(rel, w, h) {
+      if (!w || !h) return true;
+      if (rel.startsWith('chibi/')) return w < 100 || w > 120 || h < 125 || h > 145;
+      if (currentDir === 'gemini') {
+        if (rel.startsWith('rig-')) return w !== 572 || h !== 680;
+        return h !== 640 || w < 440 || w > 600;
+      }
+      return Math.abs(h - 224) > 25;
+    }
+
+    function updateSummary() {
+      const files = currentDir === 'gemini' ? FULL_FILES : [...COMPACT_SET];
+      let orphanCount = 0;
+      let mismatchCount = 0;
+      for (const f of files) {
+        if (ORPHAN_SET.has(f)) orphanCount++;
+        const d = loadedDims.get(currentDir + ':' + f);
+        if (d && isAnomalousDim(f, d.w, d.h)) mismatchCount++;
+      }
+      assetSummary.innerHTML =
+        '<span class="pill">当前目录: ' + currentDir + '/ (' + files.length + ' 张)</span>' +
+        '<span class="pill warn">尺寸偏差: ' + mismatchCount + ' 张</span>' +
+        '<span class="pill danger">孤立未引用: ' + orphanCount + ' 张</span>';
+    }
+
+    function renderAssetGrid() {
+      const files = currentDir === 'gemini' ? FULL_FILES : [...COMPACT_SET];
+      const base = '../assets/sprites/' + currentDir + '/';
+      const filtered = files.filter((f) => {
+        if (currentFilter === 'chibi') return f.startsWith('chibi/');
+        if (currentFilter === 'main') return !f.startsWith('chibi/');
+        if (currentFilter === 'issue') {
+          const d = loadedDims.get(currentDir + ':' + f);
+          return ORPHAN_SET.has(f) || (d ? isAnomalousDim(f, d.w, d.h) : false);
+        }
+        return true;
+      });
+
+      assetGrid.innerHTML = filtered.map((rel) => {
+        const actions = FILE_ACTIONS[rel] || [];
+        const isOrphan = ORPHAN_SET.has(rel);
+        const tagsHtml = isOrphan
+          ? '<span class="tag orphan">孤立未引用</span>'
+          : actions.slice(0, 4).map((a) => '<span class="tag">' + a + '</span>').join('');
+        return '<div class="asset-card' + (isOrphan ? ' is-orphan' : '') + '" data-rel="' + rel + '">' +
+          '<div class="sprite-stage">' +
+            '<img src="' + base + rel + '" alt="' + rel + '" />' +
+            '<span class="foot-dot"></span>' +
+          '</div>' +
+          '<div class="asset-name">' + rel + '</div>' +
+          '<div class="asset-dim" data-dim>读取分辨率中...</div>' +
+          '<div class="asset-tags">' + tagsHtml + '</div>' +
+        '</div>';
+      }).join('');
+
+      assetGrid.querySelectorAll('.asset-card').forEach((card) => {
+        const rel = card.getAttribute('data-rel');
+        const img = card.querySelector('img');
+        const dimEl = card.querySelector('[data-dim]');
+        const applyDim = () => {
+          const w = img.naturalWidth;
+          const h = img.naturalHeight;
+          loadedDims.set(currentDir + ':' + rel, { w, h });
+          if (!w || !h) {
+            dimEl.textContent = '404 加载失败';
+            dimEl.className = 'asset-dim err';
+            return;
+          }
+          const bad = isAnomalousDim(rel, w, h);
+          dimEl.textContent = w + ' × ' + h + (bad ? ' (尺寸不一致)' : '');
+          dimEl.className = 'asset-dim' + (bad ? ' warn' : '');
+          if (bad) card.classList.add('is-mismatch');
+          updateSummary();
+        };
+        if (img.complete) applyDim();
+        else {
+          img.addEventListener('load', applyDim);
+          img.addEventListener('error', applyDim);
+        }
+      });
+      updateSummary();
+    }
+
+    function syncPlaybackRate() {
+      try {
+        for (const a of previewStage.getAnimations({ subtree: true })) {
+          a.playbackRate = currentSpeed;
+        }
+      } catch {}
+    }
+
+    function renderActionButtons() {
+      actionGrid.innerHTML = ACTIONS.map((a) => {
+        const badge = a.noTrigger
+          ? '<span class="badge-mini no-trig">无入口</span>'
+          : (!a.inDesktopMap ? '<span class="badge-mini desk-miss">桌面缺图</span>' : '');
+        return '<button type="button" class="force-btn' + (a.id === currentActionId ? ' active' : '') + '" data-act="' + a.id + '">' +
+          '<div class="force-btn-top"><span>' + a.label + '</span>' + badge + '</div>' +
+          '<div class="force-btn-sub">' + a.id + ' -> ' + a.sprite + '</div>' +
+        '</button>';
+      }).join('');
+      actionGrid.querySelectorAll('.force-btn').forEach((btn) => {
+        btn.addEventListener('click', () => triggerForcedAction(btn.getAttribute('data-act')));
+      });
+    }
+
+    function triggerForcedAction(id) {
+      currentActionId = id;
+      renderActionButtons();
+      if (walkLoopTimer) { clearInterval(walkLoopTimer); walkLoopTimer = null; }
+      dockEl.style.transition = '';
+      dockEl.style.transform = '';
+
+      const act = ACTIONS.find((x) => x.id === id) || ACTIONS[0];
+      const base = '../assets/sprites/' + currentDir + '/';
+      const useSprite = (currentDir === 'gemini_compact' && !COMPACT_SET.has(act.sprite))
+        ? '../assets/sprites/gemini/' + act.sprite
+        : base + act.sprite;
+
+      mainEl.className = 'gp-main';
+      if (act.cls) mainEl.classList.add(act.cls);
+      if (act.forceLoop) mainEl.classList.add('force-loop');
+      void mainEl.offsetWidth;
+
+      if (act.isRig) {
+        mainImg.style.display = 'none';
+        rigEl.style.display = '';
+        rigEl.querySelectorAll('img').forEach((im) => {
+          const fname = im.className.replace('gp-rig-legl', 'rig-leg-l.webp').replace('gp-rig-legr', 'rig-leg-r.webp').replace('gp-rig-tail', 'rig-tail.webp').replace('gp-rig-body', 'rig-body.webp');
+          im.src = (currentDir === 'gemini_compact' && COMPACT_SET.has(fname)) ? base + fname : '../assets/sprites/gemini/' + fname;
+        });
+      } else {
+        rigEl.style.display = 'none';
+        mainImg.style.display = '';
+        mainImg.src = useSprite;
+      }
+
+      patHandEl.style.display = act.pat ? '' : 'none';
+
+      if (act.walk) {
+        let dir = -1;
+        const step = () => {
+          dir *= -1;
+          mainEl.classList.toggle('gp-flip-left', dir > 0);
+          dockEl.style.transition = 'transform ' + (1.4 / currentSpeed).toFixed(2) + 's cubic-bezier(0.22, 1, 0.36, 1)';
+          dockEl.style.transform = 'translate3d(' + (dir * 60) + 'px, 0, 0)';
+        };
+        step();
+        walkLoopTimer = setInterval(step, Math.round(1550 / currentSpeed));
+      }
+
+      const rigBodyImg = rigEl.querySelector('.gp-rig-body');
+      const activeImg = act.isRig && rigBodyImg ? rigBodyImg : mainImg;
+      const updateReadout = () => {
+        const w = activeImg.naturalWidth || 0;
+        const h = activeImg.naturalHeight || 0;
+        const cs = getComputedStyle(mainEl);
+        statusReadout.innerHTML =
+          '<div><strong>动作:</strong> ' + act.id + ' (' + act.label + ')</div>' +
+          '<div><strong>资源:</strong> ' + act.sprite + ' (' + (w ? w + '×' + h : '加载中') + ')</div>' +
+          '<div><strong>类名:</strong> ' + mainEl.className + '</div>' +
+          '<div><strong>倍速:</strong> ' + currentSpeed + 'x · <strong>origin:</strong> ' + cs.transformOrigin + '</div>' +
+          '<div><strong>桌面端映射:</strong> ' + (act.inDesktopMap ? '已映射' : '缺失 (会回退 idle.webp)') +
+          (act.noTrigger ? ' · <span style="color:#fda4af">无主动触发入口</span>' : '') + '</div>';
+      };
+      if (activeImg.complete) updateReadout();
+      else activeImg.addEventListener('load', updateReadout, { once: true });
+      updateReadout();
+      requestAnimationFrame(syncPlaybackRate);
+    }
+
+    document.querySelectorAll('[data-dir]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentDir = btn.getAttribute('data-dir');
+        document.querySelectorAll('[data-dir]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderAssetGrid();
+        triggerForcedAction(currentActionId);
+      });
+    });
+
+    document.querySelectorAll('[data-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentFilter = btn.getAttribute('data-filter');
+        document.querySelectorAll('[data-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderAssetGrid();
+      });
+    });
+
+    document.querySelectorAll('[data-speed]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentSpeed = Number(btn.getAttribute('data-speed') || '1');
+        document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', b === btn));
+        syncPlaybackRate();
+        triggerForcedAction(currentActionId);
+      });
+    });
+
+    renderAssetGrid();
+    renderActionButtons();
+    triggerForcedAction('idle');
+  </script>
+</body>
+</html>

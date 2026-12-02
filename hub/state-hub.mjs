@@ -92,7 +92,9 @@ const DEFAULT_SETTINGS = {
   typingSync: true,    // 敲代码节奏微动作同步
   pomodoroMin: 45,     // 久坐/喝水提醒间隔分钟数 (0=关闭)
   skin: 'default',     // 角色皮肤包 ('default' | 'sakura' | 'cyber' | 'moonlight' | ...)
-  pixelProps: true,    // 输入框边沿像素小伙伴 & 小盆栽挂件
+  pixelProps: false,   // 输入框边沿像素小伙伴 & 小盆栽挂件（默认关闭，保持画风统一）
+  staticFocusMode: false, // 专注静态模式（暂停自主漫步与随机冒泡）
+  compactNotify: true, // 自动压缩桌宠播报开关
   processBlacklist: DEFAULT_PROCESS_BLACKLIST, // 前台进程黑名单（自动隐身休眠）
   tonePreset: 'catgirl', // 对话语气预设
   customPrompt: '',      // 自定义人设补充
@@ -449,6 +451,41 @@ function getOrCreateConv(id, defaults = {}) {
   return conv;
 }
 
+const compactHistory = [];
+let lastCompactEvent = null;
+
+function readAntimetroTokenHint() {
+  try {
+    const dir = path.join(os.homedir(), '.gemini', 'antigravity', 'sidecar_data', 'antimetro');
+    if (!fs.existsSync(dir)) return '';
+    for (const fname of ['state.json', 'status.json', 'metrics.json']) {
+      const fp = path.join(dir, fname);
+      if (!fs.existsSync(fp)) continue;
+      const obj = JSON.parse(fs.readFileSync(fp, 'utf8'));
+      const tok = Number(obj?.tokens || obj?.contextTokens || obj?.lastTokens || 0);
+      if (tok > 0) return `${Math.round(tok / 1000)}k tok`;
+    }
+  } catch {}
+  return '';
+}
+
+function recordCompactEvent(conv, info = {}) {
+  const now = Date.now();
+  const hint = info.tokenReport || readAntimetroTokenHint() || '';
+  const summary = info.summary || (hint ? `上下文已自动压缩瘦身（${hint}）` : '上下文已自动压缩瘦身');
+  const item = {
+    id: `cmp-${now}-${Math.random().toString(36).slice(2, 6)}`,
+    ts: now,
+    sessionId: conv?.id || '',
+    summary,
+    tokenReport: hint,
+  };
+  compactHistory.unshift(item);
+  if (compactHistory.length > 10) compactHistory.length = 10;
+  lastCompactEvent = item;
+  broadcastState();
+}
+
 function parseTranscriptIncremental(conv) {
   return runTranscriptParse(conv, {
     conversations,
@@ -460,6 +497,9 @@ function parseTranscriptIncremental(conv) {
     onActiveMain: (id) => { activeMainId = id; },
     onSessionAdvanced: (c) => {
       confirmationStore.resolveBySession(c.id);
+    },
+    onCompact: (c, info) => {
+      recordCompactEvent(c, info);
     },
     onPlanReview: (c, summary) => {
       confirmationStore.upsert({
@@ -634,6 +674,11 @@ function handleHookEvent(payload) {
     }
   } else if (eventName === 'PostInvocation') {
     parseTranscriptIncremental(conv);
+  } else if (eventName === 'Compact' || eventName === 'PreCompact' || eventName === 'AutoCompact') {
+    recordCompactEvent(conv, {
+      summary: payload.summary ? String(payload.summary).slice(0, 80) : undefined,
+      tokenReport: payload.tokenReport ? String(payload.tokenReport).slice(0, 40) : undefined,
+    });
   } else if (eventName === 'Stop') {
     confirmationStore.resolveBySession(conv.id, { kinds: ['approval'] });
     parseTranscriptIncremental(conv);
@@ -749,15 +794,26 @@ function buildSnapshot() {
     .filter((c) => c.active || (c.finishedAt && now - c.finishedAt < 45000))
     .sort((a, b) => Number(b.active) - Number(a.active) || b.updatedAt - a.updatedAt)
     .slice(0, 6)
-    .map((c) => ({
-      id: c.id,
-      role: c.role,
-      typeName: c.typeName,
-      status: c.status,
-      actionText: c.actionText,
-      active: c.active,
-      updatedAt: c.updatedAt,
-    }));
+    .map((c, idx) => {
+      const rawRole = String(c.role || '').trim();
+      const role = (!rawRole || rawRole === '子代理小分身' || rawRole === 'Gemini 娘' || rawRole.toLowerCase() === 'subagent')
+        ? `子代理 #${idx + 1}`
+        : rawRole;
+      let rawAct = String(c.actionText || '').trim();
+      if (!rawAct || rawAct.includes('已出动！正在执行') || rawAct.includes('子代理小分身')) {
+        rawAct = '执行子任务中';
+      }
+      const actionText = rawAct.length > 18 ? rawAct.slice(0, 17) + '…' : rawAct;
+      return {
+        id: c.id,
+        role,
+        typeName: c.typeName,
+        status: c.status,
+        actionText,
+        active: c.active,
+        updatedAt: c.updatedAt,
+      };
+    });
 
   const elapsedSec = main?.active && main.turnStartedAt ? Math.max(0, Math.floor((now - main.turnStartedAt) / 1000)) : 0;
 
@@ -795,6 +851,8 @@ function buildSnapshot() {
       recentErrors: (memory.recentErrors || []).slice(-6),
     },
     visionResult: lastVisionResult && (now - lastVisionResult.ts < 15000) ? lastVisionResult : null,
+    compactEvent: lastCompactEvent && (now - lastCompactEvent.ts < 8000) ? lastCompactEvent : null,
+    compactHistory: compactHistory.slice(0, 10),
     main: main
       ? {
           id: main.id,
@@ -963,6 +1021,8 @@ async function applySettingsPatch(body = {}) {
   if (typeof body.desktopAttach === 'boolean') settings.desktopAttach = body.desktopAttach;
   if (typeof body.typingSync === 'boolean') settings.typingSync = body.typingSync;
   if (typeof body.pixelProps === 'boolean') settings.pixelProps = body.pixelProps;
+  if (typeof body.staticFocusMode === 'boolean') settings.staticFocusMode = body.staticFocusMode;
+  if (typeof body.compactNotify === 'boolean') settings.compactNotify = body.compactNotify;
   if (Array.isArray(body.processBlacklist)) {
     settings.processBlacklist = body.processBlacklist
       .map((s) => String(s || '').trim().toLowerCase())
@@ -1337,9 +1397,15 @@ const ambientBrain = createAmbientBrain({
   getSettings: () => settings,
   getSensory: () => {
     const conf = confirmationStore.getSnapshot();
+    const mainConv = activeMainId ? conversations.get(activeMainId) : null;
+    const isAgentBusy = Boolean(
+      activeChatControllers.size > 0 ||
+      (mainConv?.active && mainConv.status !== 'idle' && mainConv.status !== 'bored' && mainConv.status !== 'sleeping')
+    );
     return {
       affinity: computeAffinity(stats, memory),
       hasPendingApproval: conf.items.some((x) => x.kind === 'approval'),
+      isAgentBusy,
       workMinutes: Math.max(0, Math.floor((Date.now() - lastBreakAt) / 60000)),
     };
   },
@@ -1718,11 +1784,33 @@ const server = http.createServer(async (req, res) => {
     let spritePath = '';
     if (rel.startsWith('skins/')) {
       const parts = rel.split('/');
+      const skinName = parts[1] || '';
       const skinFile = parts.slice(2).join('/');
+      const skinDir = path.join(baseRoot, 'skins', skinName);
       const overridePath = path.join(baseRoot, rel);
       const fallbackPath = path.join(geminiRoot, skinFile);
       if (overridePath.startsWith(path.join(baseRoot, 'skins')) && fs.existsSync(overridePath)) {
         spritePath = overridePath;
+      } else if (skinFile.startsWith('chibi/') && skinDir.startsWith(path.join(baseRoot, 'skins'))) {
+        const chibiMap = {
+          'chibi/f1.webp': 'happy.webp',
+          'chibi/f16.webp': 'happy.webp',
+          'chibi/f2.webp': 'sleeping.webp',
+          'chibi/f4.webp': 'running.webp',
+          'chibi/f7.webp': 'reading.webp',
+          'chibi/f8.webp': 'thinking.webp',
+          'chibi/f10.webp': 'writing.webp',
+          'chibi/f11.webp': 'delegating.webp',
+          'chibi/f13.webp': 'searching.webp',
+          'chibi/f15.webp': 'oops.webp',
+          'chibi/f19.webp': 'loaf.webp',
+        };
+        const mapped = chibiMap[skinFile] || 'idle.webp';
+        const skinMainCandidate = path.join(skinDir, mapped);
+        const skinIdleCandidate = path.join(skinDir, 'idle.webp');
+        if (fs.existsSync(skinMainCandidate)) spritePath = skinMainCandidate;
+        else if (fs.existsSync(skinIdleCandidate)) spritePath = skinIdleCandidate;
+        else if (fallbackPath.startsWith(geminiRoot) && fs.existsSync(fallbackPath)) spritePath = fallbackPath;
       } else if (fallbackPath.startsWith(geminiRoot) && fs.existsSync(fallbackPath)) {
         spritePath = fallbackPath;
       }

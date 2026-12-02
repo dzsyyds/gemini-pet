@@ -19,7 +19,7 @@ import {
   pickAmbientLineAndPose,
 } from '../companion.js';
 
-const COMPOSER_VERSION = 35;
+const COMPOSER_VERSION = 47;
 
 const STATUS_LABELS = {
   idle: '待机摸鱼', bored: '无聊晃悠', sleeping: '打盹休眠',
@@ -44,7 +44,7 @@ const MAIN_MAP = {
   redhot: 'redhot.webp', coaxed: 'coaxed.webp', forgiven: 'forgiven.webp',
   puffed: 'puffed.webp', sulk: 'sulk.webp', yawn: 'yawn.webp',
   drink: 'drink.webp', stretch: 'stretch.webp', listening: 'listening.webp',
-  surprised: 'surprised.webp', tired: 'tired.webp',
+  surprised: 'surprised.webp', tired: 'tired.webp', compact: 'compact.webp',
   dangle1: 'dangle-1.webp', dangle2: 'dangle-2.webp',
 };
 
@@ -201,6 +201,9 @@ export function mountComposerPet(spritesMap, initialState) {
     const chatPopInputEl = chatPopEl.querySelector('.gp-chat-input');
     const chatPopFormEl = chatPopEl.querySelector('.gp-chat-form');
     const chatPopSendEl = chatPopEl.querySelector('.gp-chat-send');
+    for (const evName of ['mousedown', 'click', 'dblclick', 'contextmenu']) {
+      chatPopEl.addEventListener(evName, (e) => { e.stopPropagation(); });
+    }
 
     function syncChatPopAccent() {
       const tok = CHAT_SKIN_ACCENTS[currentState?.settings?.skin || 'default'] || CHAT_SKIN_ACCENTS.default;
@@ -226,6 +229,7 @@ export function mountComposerPet(spritesMap, initialState) {
     toastEl.appendChild(toastChipsEl);
     let ambHover = false;
     let lastAmbientBubbleId = '';
+    let lastCompactId = '';
     let ambExpireTimer = null;
     toastEl.addEventListener('mouseenter', () => { ambHover = true; });
     toastEl.addEventListener('mouseleave', () => { ambHover = false; });
@@ -255,6 +259,7 @@ export function mountComposerPet(spritesMap, initialState) {
     let chatStreamBuf = '';
     let lastAmbient = { lastLine: '', lastPose: '' };
     let headpatUntil = 0;
+    let headpatTimer = null;
     const bubbleCollapsed = false;
     let customRightPx = 54;
     let customLiftPx = 0;
@@ -263,8 +268,14 @@ export function mountComposerPet(spritesMap, initialState) {
     let tempLine = '';
     let tempFx = '';
     let tempUntil = 0;
+    let tempTimer = null;
+    let aiMood = '';
+    let aiMoodText = '';
+    let aiMoodUntil = 0;
+    let aiMoodTimer = null;
     let walkingDir = 0;
     let landBounceUntil = 0;
+    let landTimer = null;
     let flipLeft = false;
     let lastRenderSig = '';
     let currentAnchor = null;
@@ -272,6 +283,12 @@ export function mountComposerPet(spritesMap, initialState) {
     let keyBurstTimes = [];
     let lastActivityAt = Date.now();
     let animPhase = 0;
+    const MIN_STATE_HOLD_MS = 600;
+    let heldBaseStatus = '';
+    let heldBaseSince = 0;
+    let pendingHoldTimer = null;
+    let walkFinishTimer = null;
+    let walkStepTimer = null;
 
     let quotaInfo = null;
     let lastQuotaData = null;
@@ -297,17 +314,55 @@ export function mountComposerPet(spritesMap, initialState) {
       } catch {}
     }
 
+    function isAiBusyNow(now = Date.now()) {
+      return Boolean(chatWaiting || (aiMood && now < aiMoodUntil));
+    }
+
+    function setAiMoodState(mood, text, durationMs = 6500) {
+      if (aiMoodTimer) { clearTimeout(aiMoodTimer); aiMoodTimer = null; }
+      aiMood = mood || '';
+      aiMoodText = text || '';
+      aiMoodUntil = aiMood ? Date.now() + durationMs : 0;
+      if (aiMood) {
+        aiMoodTimer = setTimeout(() => {
+          aiMoodTimer = null;
+          if (!isAlive()) { destroySelf(); return; }
+          if (Date.now() >= aiMoodUntil - 30) {
+            aiMood = '';
+            aiMoodText = '';
+            aiMoodUntil = 0;
+            render(true);
+          }
+        }, durationMs + 40);
+      }
+      render(true);
+    }
+
+    function clearTransientTimer() {
+      if (tempTimer) { clearTimeout(tempTimer); tempTimer = null; }
+      if (headpatTimer) { clearTimeout(headpatTimer); headpatTimer = null; }
+    }
+
     function setTempReaction(mood, line, durationMs = 3600, fx = '') {
       if (!isAlive()) { destroySelf(); return; }
+      clearTransientTimer();
+      const safeDur = Math.max(600, Number(durationMs) || 3600);
       tempMood = mood;
       tempLine = line;
       tempFx = fx;
-      tempUntil = Date.now() + durationMs;
+      tempUntil = Date.now() + safeDur;
       render(true);
-      setTimeout(() => {
+      tempTimer = setTimeout(() => {
+        tempTimer = null;
         if (!isAlive()) { destroySelf(); return; }
-        if (Date.now() >= tempUntil - 30) render(true);
-      }, durationMs + 40);
+        if (Date.now() >= tempUntil - 30) {
+          tempMood = '';
+          tempLine = '';
+          tempFx = '';
+          tempUntil = 0;
+          render(true);
+        }
+      }, safeDur + 40);
     }
 
     let rigPhysics = null;
@@ -316,6 +371,7 @@ export function mountComposerPet(spritesMap, initialState) {
       const now = Date.now();
       lastActivityAt = now;
       sound.play('PURR');
+      clearTransientTimer();
       if ((tempUntil > now && (tempMood === 'dizzy' || tempMood === 'redhot')) || (rigPhysics && rigPhysics.getShakeScore() >= 5)) {
         if (rigPhysics) rigPhysics.setShakeScore(0);
         tempUntil = 0;
@@ -323,9 +379,18 @@ export function mountComposerPet(spritesMap, initialState) {
         sendCmd({ type: 'headpat' });
         return;
       }
+      if (currentState?.main?.status === 'error') {
+        tempUntil = 0;
+        setTempReaction('forgiven', '好嘛…看在主人摸头哄我的份上，就不跟报错计较啦喵~', 3200, '♥');
+        sendCmd({ type: 'headpat' });
+        return;
+      }
       headpatUntil = now + 2600;
       render(true);
-      setTimeout(() => render(true), 2650);
+      headpatTimer = setTimeout(() => {
+        headpatTimer = null;
+        if (isAlive()) render(true);
+      }, 2650);
       sendCmd({ type: 'headpat' });
       if (currentState?.chatOnline && currentState?.settings?.ambientAiEnabled !== false) {
         sendCmd({ type: 'ambientPoke', kind: 'pat' });
@@ -344,15 +409,29 @@ export function mountComposerPet(spritesMap, initialState) {
         if (chatPopAffEl) chatPopAffEl.textContent = aff;
         syncSendReady();
         setTimeout(() => { try { chatPopInputEl?.focus(); } catch {} }, 20);
+      } else if (!chatWaiting) {
+        setAiMoodState('', '', 0);
       }
       render(true);
     }
 
+    let toastDownPt = null;
+    toastEl.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      toastDownPt = { x: e.clientX, y: e.clientY };
+    });
     toastEl.addEventListener('click', (e) => {
       e.stopPropagation();
       if (rigPhysics.isDragging() || currentState?.main?.status === 'waiting_approval') return;
+      if (toastDownPt && Math.hypot(e.clientX - toastDownPt.x, e.clientY - toastDownPt.y) >= 5) {
+        toastDownPt = null;
+        return;
+      }
+      toastDownPt = null;
       setChatPopOpen(!chatPopOpen);
     });
+    chatPopEl.addEventListener('mousedown', (e) => e.stopPropagation());
+    chatPopEl.addEventListener('click', (e) => e.stopPropagation());
     chatPopEl.querySelector('.gp-chat-close')?.addEventListener('click', (e) => {
       e.stopPropagation();
       setChatPopOpen(false);
@@ -365,10 +444,22 @@ export function mountComposerPet(spritesMap, initialState) {
       sound.unlock();
       chatWaiting = true;
       chatStreamBuf = '';
+      if (walkingDir !== 0) {
+        if (walkStepTimer) { clearInterval(walkStepTimer); walkStepTimer = null; }
+        if (walkFinishTimer) { clearTimeout(walkFinishTimer); walkFinishTimer = null; }
+        walkingDir = 0;
+        dock.style.transition = '';
+        dock.style.transform = '';
+      }
+      if (aiMoodTimer) { clearTimeout(aiMoodTimer); aiMoodTimer = null; }
+      aiMood = '';
+      aiMoodText = '';
+      aiMoodUntil = 0;
       if (chatPopSendEl) chatPopSendEl.disabled = true;
       if (chatPopBodyEl) chatPopBodyEl.textContent = '我: ' + val + '\n\nGemini 娘: …';
       if (chatPopInputEl) chatPopInputEl.value = '';
       syncSendReady();
+      render(true);
       sendCmd({ type: 'chatSend', sessionId: chatSessionId || undefined, message: val });
     });
 
@@ -408,11 +499,17 @@ export function mountComposerPet(spritesMap, initialState) {
       onSound: (name) => sound.play(name),
       onInteraction: (kind, detail) => sendCmd({ type: 'interaction', kind, detail }),
       onAmbientPoke: (kind) => sendCmd({ type: 'ambientPoke', kind }),
+      isAiActive: () => isAiBusyNow(),
       onLandBounce: (ms) => {
         sound.play('BOING');
+        if (landTimer) { clearTimeout(landTimer); landTimer = null; }
         landBounceUntil = Date.now() + ms;
         render(true);
-        setTimeout(() => { landBounceUntil = 0; render(true); }, ms + 20);
+        landTimer = setTimeout(() => {
+          landTimer = null;
+          landBounceUntil = 0;
+          if (isAlive()) render(true);
+        }, ms + 20);
       },
     });
 
@@ -424,7 +521,7 @@ export function mountComposerPet(spritesMap, initialState) {
       keyBurstTimes = keyBurstTimes.filter((t) => now - t < 1500);
       keyBurstTimes.push(now);
       const st = currentState?.main?.status || 'idle';
-      if (rigPhysics.isDragging() || headpatUntil > now) return;
+      if (rigPhysics.isDragging() || headpatUntil > now || isAiBusyNow(now)) return;
       if (st !== 'idle' && st !== 'bored') return;
       if (keyBurstTimes.length >= 9) {
         if (tempMood !== 'happy' || now > tempUntil - 500) {
@@ -585,9 +682,21 @@ export function mountComposerPet(spritesMap, initialState) {
       const ambRaw = currentState.ambientBubble && (!currentState.ambientBubble.expiresAt || now < currentState.ambientBubble.expiresAt)
         ? currentState.ambientBubble
         : null;
-      const activeAmbient = ambRaw && !topApprovalConf && !chatPopOpen ? ambRaw : null;
+      const headpat = now < headpatUntil;
+      const hasTemp = now < tempUntil && tempMood;
+      const isAiActive = isAiBusyNow(now);
+      const isLanding = now < landBounceUntil;
+      const isBusyWorking = isAiActive || (main.active && main.status !== 'idle' && main.status !== 'bored' && main.status !== 'sleeping');
+      if (currentState.compactEvent && currentState.compactEvent.id && currentState.compactEvent.id !== lastCompactId) {
+        lastCompactId = currentState.compactEvent.id;
+        if (cfg.compactNotify !== false && !rigPhysics.isDragging() && !isBusyWorking) {
+          setTempReaction('compact', currentState.compactEvent.summary || '上下文已自动压缩瘦身', 3000, '');
+        }
+      }
+      const activeAmbient = ambRaw && !topApprovalConf && !chatPopOpen && !isAiActive && !isBusyWorking ? ambRaw : null;
       if (activeAmbient && activeAmbient.id !== lastAmbientBubbleId) {
         lastAmbientBubbleId = activeAmbient.id;
+        clearTransientTimer();
         tempUntil = 0;
         headpatUntil = 0;
         if (cfg.soundEnabled !== false) {
@@ -600,18 +709,31 @@ export function mountComposerPet(spritesMap, initialState) {
           if (!ambHover && isAlive()) render(true);
         }, remMs + 120);
       }
-      const headpat = now < headpatUntil;
-      const hasTemp = now < tempUntil && tempMood;
-      const isLanding = now < landBounceUntil;
-      const isBusyWorking = main.active && main.status !== 'idle' && main.status !== 'bored';
       const dragging = rigPhysics.isDragging();
       const dragMoved = rigPhysics.isDragMoved();
       const shakeScore = rigPhysics.getShakeScore();
 
-      let poseKey = main.status || 'idle';
+      const rawStatus = main.status || 'idle';
+      const bypassHold = !heldBaseStatus || rawStatus === 'error' || rawStatus === 'waiting_approval' || rawStatus === 'celebrating' || rawStatus === 'praising';
+      if (rawStatus !== heldBaseStatus) {
+        if (bypassHold || now - heldBaseSince >= MIN_STATE_HOLD_MS) {
+          heldBaseStatus = rawStatus;
+          heldBaseSince = now;
+          if (pendingHoldTimer) { clearTimeout(pendingHoldTimer); pendingHoldTimer = null; }
+        } else if (!pendingHoldTimer) {
+          const waitMs = Math.max(40, MIN_STATE_HOLD_MS - (now - heldBaseSince) + 10);
+          pendingHoldTimer = setTimeout(() => {
+            pendingHoldTimer = null;
+            if (isAlive()) render(true);
+          }, waitMs);
+        }
+      }
+
+      let poseKey = heldBaseStatus || rawStatus;
       let displayLine = main.actionText || '待机中';
       let fxChar = '';
 
+      // Priority: 拖拽 > 审批 > AI 活跃对话 > 手动互动 > 随机闲置动作 > baseState
       if (dragging && dragMoved) {
         if (shakeScore >= 9) {
           poseKey = 'redhot';
@@ -626,6 +748,20 @@ export function mountComposerPet(spritesMap, initialState) {
           displayLine = '喵！？突然被主人拎起来了！';
           fxChar = '❗';
         }
+      } else if (topApprovalConf) {
+        poseKey = 'waiting_approval';
+        displayLine = topApprovalConf.summary || main.actionText || '有后台对话正在等 Allow/Reject 确认喵！';
+        fxChar = '⏳';
+      } else if (isAiActive) {
+        if (chatWaiting) {
+          poseKey = 'thinking';
+          displayLine = '认真思考回复中…';
+          fxChar = '💭';
+        } else {
+          poseKey = aiMood;
+          displayLine = aiMoodText || '…';
+          fxChar = '✦';
+        }
       } else if (headpat) {
         poseKey = 'pat';
         displayLine = manualPose === 'loaf' ? '趴着被主人呼噜呼噜…暖呼呼的喵～' : '呼噜噜…再多摸两下喵～';
@@ -638,17 +774,6 @@ export function mountComposerPet(spritesMap, initialState) {
         poseKey = tempMood;
         displayLine = tempLine || STATUS_LABELS[tempMood] || displayLine;
         fxChar = tempFx || '';
-      } else if (topApprovalConf) {
-        poseKey = 'waiting_approval';
-        displayLine = topApprovalConf.summary || main.actionText || '有后台对话正在等 Allow/Reject 确认喵！';
-        fxChar = '⏳';
-      } else if (activeAmbient) {
-        poseKey = activeAmbient.mood || 'happy';
-        displayLine = activeAmbient.text || displayLine;
-        fxChar = activeAmbient.mood === 'celebrating' ? '✦' : (activeAmbient.mood === 'oops' ? '💦' : '');
-      } else if (walkingDir !== 0 && !isBusyWorking) {
-        poseKey = 'terminal';
-        displayLine = walkingDir > 0 ? '溜达溜达…向右巡逻边框喵～' : '哒哒哒…在输入框上散步巡逻中～';
       } else if (customLiftPx > 28) {
         poseKey = 'floating';
         displayLine = '悬停在半空偷看主人写字~（拖下去或点归位落下）';
@@ -662,6 +787,13 @@ export function mountComposerPet(spritesMap, initialState) {
         displayLine = isBusyWorking
           ? '趴在输入框上监工中：' + (main.actionText || '工作')
           : '舒舒服服趴在输入框篮子上晒太阳喵～';
+      } else if (activeAmbient) {
+        poseKey = activeAmbient.mood || 'happy';
+        displayLine = activeAmbient.text || displayLine;
+        fxChar = activeAmbient.mood === 'celebrating' ? '✦' : (activeAmbient.mood === 'oops' ? '💦' : '');
+      } else if (walkingDir !== 0 && !isBusyWorking) {
+        poseKey = 'terminal';
+        displayLine = walkingDir > 0 ? '溜达溜达…向右巡逻边框喵～' : '哒哒哒…在输入框上散步巡逻中～';
       }
 
       applyPositionStyles(poseKey);
@@ -670,10 +802,11 @@ export function mountComposerPet(spritesMap, initialState) {
       const sig = JSON.stringify({
         h: headpat, pk: poseKey, dl: displayLine, fx: fxChar, b: bubbleCollapsed,
         m: main, s: subs, d: cfg.displayMode, p: cfg.praiseMode, sk: cfg.skin || 'default',
-        pp: cfg.pixelProps !== false,
+        pp: cfg.pixelProps === true,
         mp: manualPose, dr: dragging && dragMoved, lf: customLiftPx > 28,
         wl: walkingDir, lb: isLanding, fl: flipLeft, ap: animPhase,
         pc: confKeyList, cpo: chatPopOpen, ab: activeAmbient ? activeAmbient.id : '',
+        cw: chatWaiting, am: aiMood, au: aiMoodUntil > now,
       });
       if (!force && sig === lastRenderSig) return;
       lastRenderSig = sig;
@@ -703,16 +836,21 @@ export function mountComposerPet(spritesMap, initialState) {
           stackEl.innerHTML =
             visCards.map((c) => {
               const kindCls = c.kind === 'plan_review' ? 'plan' : c.kind === 'turn_done' ? 'done' : '';
-              const kindTxt = c.kind === 'plan_review' ? '📋 等拍板' : c.kind === 'turn_done' ? '✦ 已完成' : '⚠ 待审批';
+              const kindIcon = c.kind === 'plan_review'
+                ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2.5" width="10" height="11" rx="1.5"/><path d="M5.5 6h5M5.5 8.8h5M5.5 11.4h3"/></svg>'
+                : c.kind === 'turn_done'
+                  ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg>'
+                  : '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5L14 13H2L8 2.5z"/><path d="M8 6.5v3M8 11.3h.01"/></svg>';
+              const kindTxt = c.kind === 'plan_review' ? kindIcon + '等拍板' : c.kind === 'turn_done' ? kindIcon + '已完成' : kindIcon + '待审批';
               const actsHtml = c.kind === 'approval' && c.canQuickAction
                 ? '<div class="gp-card-acts">' +
                     '<button type="button" class="gp-card-act allow" data-gpc-act="allow" data-gpc-id="' + esc(c.id) + '">允许</button>' +
                     '<button type="button" class="gp-card-act reject" data-gpc-act="reject" data-gpc-id="' + esc(c.id) + '">拒绝</button>' +
                   '</div>'
                 : '';
-              return '<div class="gp-card" data-gpc-card="' + esc(c.id) + '" style="border-left-color:' + esc(c.projectColor || '#38bdf8') + '">' +
+              return '<div class="gp-card" data-gpc-card="' + esc(c.id) + '">' +
                 '<div class="gp-card-head">' +
-                  '<span class="gp-card-proj">' + esc((c.projectName || 'Antigravity') + ' · ' + (c.sessionTitle || '')) + '</span>' +
+                  '<span class="gp-card-proj"><span class="gp-card-dot" style="background:' + esc(c.projectColor || '#a1a1aa') + '"></span>' + esc((c.projectName || 'Antigravity') + ' · ' + (c.sessionTitle || '')) + '</span>' +
                   '<span class="gp-card-meta">' +
                     '<span class="gp-card-kind ' + kindCls + '">' + kindTxt + '</span>' +
                     '<span>' + (c.elapsedSec || 0) + 's</span>' +
@@ -761,21 +899,52 @@ export function mountComposerPet(spritesMap, initialState) {
 
       const activeSkin = rigPhysics.getActiveSkin();
       rigPhysics.syncRigSkin(false);
-      propsEl.style.display = (cfg.pixelProps === false) ? 'none' : '';
+      propsEl.style.display = (cfg.pixelProps === true) ? '' : 'none';
 
       let mainFile = poseKey === 'pat' ? 'pat.webp' : (MAIN_MAP[poseKey] || 'idle.webp');
-      if (!headpat && !dragging && !hasTemp && main.status === 'celebrating' && subs.length > 0 && poseKey === 'celebrating') {
+      if (!headpat && !dragging && !hasTemp && !isAiActive && main.status === 'celebrating' && subs.length > 0 && poseKey === 'celebrating') {
         mainFile = 'proud.webp';
-      } else if (!headpat && !dragging && !hasTemp && walkingDir !== 0) {
+      } else if (!headpat && !dragging && !hasTemp && !isAiActive && walkingDir !== 0) {
         mainFile = (animPhase % 2 === 0) ? 'running.webp' : 'happy.webp';
-      } else if (!headpat && !dragging && !hasTemp && !manualPose && poseKey === 'idle') {
+      } else if (!headpat && !dragging && !hasTemp && !isAiActive && !manualPose && (poseKey === 'idle' || poseKey === 'bored')) {
         const slot = animPhase % 16;
-        mainFile = (slot === 5 || slot === 6) ? 'idle-2.webp'
-          : (slot === 11 || slot === 12) ? 'idle-3.webp'
-          : (slot === 15) ? 'yawn.webp'
-          : 'idle.webp';
+        if (poseKey === 'bored') {
+          mainFile = (slot === 6 || slot === 7 || slot === 14 || slot === 15) ? 'yawn.webp' : 'hum.webp';
+        } else {
+          mainFile = (slot === 5 || slot === 6) ? 'idle-2.webp'
+            : (slot === 11 || slot === 12) ? 'idle-3.webp'
+            : (slot === 15) ? 'yawn.webp'
+            : 'idle.webp';
+        }
       }
-      const mainSrc = rigPhysics.resolveSprite(mainFile);
+
+      let mirrorSprite = false;
+      const resolveMainSpriteSafe = (file) => {
+        if (activeSkin !== 'default') {
+          const prefix = 'skins/' + activeSkin + '/';
+          if (SPRITES[prefix + file]) return SPRITES[prefix + file];
+          if (file === 'edge_left_peek.webp' && SPRITES[prefix + 'edge_right_peek.webp']) {
+            mirrorSprite = true;
+            return SPRITES[prefix + 'edge_right_peek.webp'];
+          }
+          if (file === 'mini.webp') {
+            if (SPRITES[prefix + 'compact.webp']) return SPRITES[prefix + 'compact.webp'];
+            if (SPRITES[prefix + 'idle.webp']) return SPRITES[prefix + 'idle.webp'];
+          }
+          if (SPRITES[prefix + 'idle.webp']) return SPRITES[prefix + 'idle.webp'];
+        }
+        if (SPRITES[file]) return SPRITES[file];
+        if (file === 'edge_left_peek.webp' && SPRITES['edge_right_peek.webp']) {
+          mirrorSprite = true;
+          return SPRITES['edge_right_peek.webp'];
+        }
+        if (file === 'mini.webp') {
+          return SPRITES['compact.webp'] || SPRITES['idle.webp'] || '';
+        }
+        return SPRITES['idle.webp'] || rigPhysics.resolveSprite(file);
+      };
+
+      const mainSrc = resolveMainSpriteSafe(mainFile);
       const isPraising = main.status === 'praising' && !dragging && !headpat;
 
       const mainClasses = ['gp-main'];
@@ -787,7 +956,7 @@ export function mountComposerPet(spritesMap, initialState) {
       else if (isPraising) mainClasses.push('gp-praising');
       else if (headpat || poseKey === 'celebrating' || poseKey === 'happy' || poseKey === 'coaxed') mainClasses.push('gp-happy');
       if (isLanding) mainClasses.push('gp-land');
-      if (flipLeft) mainClasses.push('gp-flip-left');
+      if (flipLeft !== mirrorSprite) mainClasses.push('gp-flip-left');
 
       const patHandSvg = '<svg class="gp-pat-hand" viewBox="0 0 36 28" xmlns="http://www.w3.org/2000/svg"><path d="M8 16 C8 10 13 6 19 6 C25 6 29 10 29 15 C29 20 25 23 18 23 C12 23 8 20 8 16 Z" fill="#ffe8dc" stroke="#7c3aed" stroke-width="2"/><path d="M13 13 L13 18 M18 12 L18 18 M23 13 L23 18" stroke="#f472b6" stroke-width="1.8" stroke-linecap="round"/></svg>';
 
@@ -795,7 +964,10 @@ export function mountComposerPet(spritesMap, initialState) {
         ? subs.slice(0, 4).map((s, i) => {
             const isPraised = s.status === 'praised' || (isPraising && !s.active);
             const cf = isPraised ? 'chibi/f16.webp' : (CHIBI_MAP[s.status] || 'chibi/f8.webp');
-            const csrc = SPRITES[cf] || '';
+            const skinPose = isPraised ? 'happy.webp' : (MAIN_MAP[s.status] || 'thinking.webp');
+            const csrc = activeSkin !== 'default'
+              ? (SPRITES['skins/' + activeSkin + '/' + cf] || rigPhysics.resolveSprite(skinPose) || SPRITES[cf] || '')
+              : (SPRITES[cf] || '');
             const tip = (s.role ? s.role + ': ' : '') + (s.actionText || '');
             const subSay = i === 0 && activeAmbient?.subagentLine ? activeAmbient.subagentLine : '';
             return '<div class="gp-chibi-wrap" title="' + esc(tip) + '">' +
@@ -846,6 +1018,7 @@ export function mountComposerPet(spritesMap, initialState) {
             '<button type="button" class="gp-chip" data-amb-id="' + esc(activeAmbient.id) + '" data-amb-label="' + esc(ch.label) + '" data-amb-intent="' + esc(ch.intent || ch.label) + '">' + esc(ch.label) + '</button>'
           )).join('');
           toastChipsEl.querySelectorAll('.gp-chip').forEach((btn) => {
+            btn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
             btn.addEventListener('click', (e) => {
               e.stopPropagation();
               sound.unlock();
@@ -874,7 +1047,7 @@ export function mountComposerPet(spritesMap, initialState) {
         toastChipsEl.innerHTML = '';
       }
 
-      const chibisSig = JSON.stringify({ subs, isPraising, subSay: activeAmbient?.subagentLine || '' });
+      const chibisSig = JSON.stringify({ subs, isPraising, subSay: activeAmbient?.subagentLine || '', skin: activeSkin });
       if (chibisSig !== lastChibisSig) {
         lastChibisSig = chibisSig;
         if (subs.length) {
@@ -914,7 +1087,7 @@ export function mountComposerPet(spritesMap, initialState) {
     const exprTicker = setInterval(() => {
       if (!isAlive()) { destroySelf(); return; }
       const cfg = currentState?.settings || {};
-      if (cfg.displayMode === 'desktop' || rigPhysics.isDragging() || headpatUntil > Date.now() || Date.now() < tempUntil || manualPose) return;
+      if (cfg.displayMode === 'desktop' || rigPhysics.isDragging() || isAiBusyNow() || chatPopOpen || headpatUntil > Date.now() || Date.now() < tempUntil || manualPose) return;
       const st = currentState?.main?.status || 'idle';
       if (st === 'idle' || walkingDir !== 0) {
         animPhase++;
@@ -934,7 +1107,11 @@ export function mountComposerPet(spritesMap, initialState) {
           const main = currentState?.main || {};
           const cfg = currentState?.settings || {};
           if (cfg.displayMode === 'desktop') return;
-          const gateOk = canTriggerAmbient({
+          if (cfg.staticFocusMode) {
+            if (walkingDir !== 0) { walkingDir = 0; render(true); }
+            return;
+          }
+          const gateOk = !isAiBusyNow(now) && canTriggerAmbient({
             isDragging: rigPhysics.isDragging(),
             isDropping: landBounceUntil > now,
             isSleeping: main.status === 'sleeping',
@@ -959,16 +1136,34 @@ export function mountComposerPet(spritesMap, initialState) {
             walkingDir = dir;
             flipLeft = dir > 0;
             const delta = Math.round(32 + Math.random() * 68);
-            customRightPx = Math.max(18, Math.min(maxR, customRightPx + dir * delta));
+            const nextRight = Math.max(18, Math.min(maxR, customRightPx + dir * delta));
+            const moveDx = customRightPx - nextRight;
+            if (walkStepTimer) { clearInterval(walkStepTimer); walkStepTimer = null; }
+            if (walkFinishTimer) { clearTimeout(walkFinishTimer); walkFinishTimer = null; }
             render(true);
-            const walkStepTimer = setInterval(() => {
-              if (!isAlive() || walkingDir === 0) { clearInterval(walkStepTimer); return; }
+            dock.style.transition = 'transform 1.85s cubic-bezier(0.22, 1, 0.36, 1)';
+            dock.style.transform = 'translate3d(' + moveDx.toFixed(1) + 'px,0,0)';
+            walkStepTimer = setInterval(() => {
+              if (!isAlive() || walkingDir === 0 || rigPhysics.isDragging()) {
+                clearInterval(walkStepTimer);
+                walkStepTimer = null;
+                return;
+              }
               animPhase++;
               render(false);
-            }, 210);
-            setTimeout(() => {
-              clearInterval(walkStepTimer);
+            }, 240);
+            walkFinishTimer = setTimeout(() => {
+              walkFinishTimer = null;
+              if (walkStepTimer) { clearInterval(walkStepTimer); walkStepTimer = null; }
               if (!isAlive()) { destroySelf(); return; }
+              if (!rigPhysics.isDragging() && walkingDir !== 0) {
+                customRightPx = nextRight;
+                dock.classList.add('gp-no-trans');
+                dock.style.transition = '';
+                dock.style.transform = '';
+                void dock.offsetHeight;
+                dock.classList.remove('gp-no-trans');
+              }
               walkingDir = 0;
               render(true);
             }, 1900);
@@ -1025,6 +1220,14 @@ export function mountComposerPet(spritesMap, initialState) {
       if (destroyedSelf) return;
       destroyedSelf = true;
       try { if (ambientTimer) clearTimeout(ambientTimer); } catch {}
+      try { if (ambExpireTimer) clearTimeout(ambExpireTimer); } catch {}
+      try { if (pendingHoldTimer) clearTimeout(pendingHoldTimer); } catch {}
+      try { if (tempTimer) clearTimeout(tempTimer); } catch {}
+      try { if (headpatTimer) clearTimeout(headpatTimer); } catch {}
+      try { if (landTimer) clearTimeout(landTimer); } catch {}
+      try { if (aiMoodTimer) clearTimeout(aiMoodTimer); } catch {}
+      try { if (walkFinishTimer) clearTimeout(walkFinishTimer); } catch {}
+      try { if (walkStepTimer) clearInterval(walkStepTimer); } catch {}
       try { clearInterval(exprTicker); } catch {}
       try { clearInterval(quotaTicker); } catch {}
       try { clearInterval(telTicker); } catch {}
@@ -1092,7 +1295,7 @@ export function mountComposerPet(spritesMap, initialState) {
         if (ev.sessionId && chatSessionId && ev.sessionId !== chatSessionId) return;
         if (ev.requestId && chatReqId && ev.requestId !== chatReqId) return;
         if (ev.type === 'mood' && ev.mood) {
-          setTempReaction(ev.mood, chatStreamBuf || '…', 6500, '✦');
+          setAiMoodState(ev.mood, chatStreamBuf || '…', 6500);
           sound.play(ev.mood === 'redhot' || ev.mood === 'puffed' ? 'ANGRY' : 'CHIME');
         } else if (ev.type === 'delta' && ev.text) {
           chatStreamBuf += ev.text;
@@ -1102,12 +1305,14 @@ export function mountComposerPet(spritesMap, initialState) {
           if (chatPopSendEl) chatPopSendEl.disabled = false;
           const finalTxt = String(ev.text || chatStreamBuf || '').trim();
           if (chatPopBodyEl && finalTxt) chatPopBodyEl.textContent = finalTxt;
-          if (ev.mood && finalTxt) setTempReaction(ev.mood, finalTxt, 5600, '✦');
+          if (ev.mood && finalTxt) setAiMoodState(ev.mood, finalTxt, 5600);
+          else render(true);
           sound.play('SPARKLE');
         } else if (ev.type === 'error') {
           chatWaiting = false;
           if (chatPopSendEl) chatPopSendEl.disabled = false;
           if (chatPopBodyEl) chatPopBodyEl.textContent = '刚刚走神了一下，再说一遍好不好喵~';
+          setAiMoodState('', '', 0);
         }
       },
       getTelemetry() {

@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Windows.Forms;
+using Microsoft.Win32;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -93,6 +94,8 @@ internal sealed class PetForm : Form
     private readonly uint _selfPid = (uint)Environment.ProcessId;
 
     private const int DefaultHeight = 395;
+    private const int HOME_MARGIN_RIGHT = 20;
+    private const int HOME_MARGIN_BOTTOM = 60;
     private bool _isPeeking;
     private bool _webReady;
     private bool _chatOpen;
@@ -249,6 +252,9 @@ internal sealed class PetForm : Form
         _flingTimer = new System.Windows.Forms.Timer { Interval = 16 };
         _flingTimer.Tick += (_, _) => OnFlingStep();
 
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        DpiChanged += OnDpiChangedHandler;
+
         LocationChanged += (_, _) =>
         {
             if (!_positionReady || _suppressLocationEvents || !Visible || WindowState == FormWindowState.Minimized) return;
@@ -269,6 +275,8 @@ internal sealed class PetForm : Form
         {
             _tickTimer.Stop();
             _flingTimer.Stop();
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            DpiChanged -= OnDpiChangedHandler;
             _tray.Visible = false;
             _http.Dispose();
             SavePosition();
@@ -365,8 +373,8 @@ internal sealed class PetForm : Form
         {
             int dx = pt.X - _dragStartCursor.X;
             int dy = pt.Y - _dragStartCursor.Y;
-            _dragVx = _dragVx * 0.4f + (pt.X - _lastDragCursor.X) * 0.6f;
-            _dragVy = _dragVy * 0.4f + (pt.Y - _lastDragCursor.Y) * 0.6f;
+            _dragVx = _dragVx * 0.55f + (pt.X - _lastDragCursor.X) * 0.45f;
+            _dragVy = _dragVy * 0.55f + (pt.Y - _lastDragCursor.Y) * 0.45f;
             _lastDragCursor = pt;
             Location = new Point(_dragStartForm.X + dx, _dragStartForm.Y + dy);
             SendToWeb(new { type = "dragState", dragging = true, vx = _dragVx, vy = _dragVy });
@@ -675,6 +683,7 @@ internal sealed class PetForm : Form
     {
         _flingTimer.Stop();
         _manualDragging = false;
+        _tickTimer.Interval = 45;
         Capture = false;
         if (!IsReasonableLocation(Location))
         {
@@ -795,6 +804,7 @@ internal sealed class PetForm : Form
         _flingTimer.Stop();
         if (!IsReasonableLocation(Location)) RestoreLastValidOrReset();
         _manualDragging = true;
+        _tickTimer.Interval = 16;
         SetClickThrough(false);
         _dragStartCursor = Cursor.Position;
         _lastDragCursor = _dragStartCursor;
@@ -814,6 +824,7 @@ internal sealed class PetForm : Form
     {
         if (!_manualDragging) return;
         _manualDragging = false;
+        _tickTimer.Interval = 45;
         Capture = false;
         SendToWeb(new { type = "dragState", dragging = false });
 
@@ -972,14 +983,41 @@ internal sealed class PetForm : Form
         catch { }
     }
 
+    private Point GetHomePos()
+    {
+        Rectangle wa = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
+        int tx = Math.Max(wa.Left + 8, wa.Right - Width - HOME_MARGIN_RIGHT);
+        int ty = Math.Max(wa.Top + 8, wa.Bottom - Height - HOME_MARGIN_BOTTOM);
+        return new Point(tx, ty);
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (_manualDragging || _isPeeking || _chatOpen || _attachWindow) return;
+                ClampToWorkArea();
+            });
+        }
+        catch { }
+    }
+
+    private void OnDpiChangedHandler(object? sender, DpiChangedEventArgs e)
+    {
+        if (_manualDragging || _isPeeking || _chatOpen || _attachWindow) return;
+        ClampToWorkArea();
+    }
+
     private void ResetPosition()
     {
         _isPeeking = false;
-        _flingTimer.Stop();
-        Rectangle wa = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
-        int tx = Math.Max(wa.Left + 20, wa.Right - Width - 24);
-        int ty = Math.Max(wa.Top + 20, wa.Bottom - Height - 16);
-        SetLocationSafe(new Point(tx, ty));
+        _flingTimer?.Stop();
+        Point home = GetHomePos();
+        SetLocationSafe(home);
+        _lastValidLocation = home;
         _positionReady = true;
         SavePosition();
     }
@@ -1058,26 +1096,7 @@ internal sealed class PetForm : Form
 
     private void RestorePosition()
     {
-        try
-        {
-            if (File.Exists(_posPath))
-            {
-                using var doc = JsonDocument.Parse(File.ReadAllText(_posPath));
-                if (doc.RootElement.TryGetProperty("x", out var xEl) && xEl.TryGetInt32(out int x) &&
-                    doc.RootElement.TryGetProperty("y", out var yEl) && yEl.TryGetInt32(out int y))
-                {
-                    Point loaded = new Point(x, y);
-                    if (IsReasonableLocation(loaded))
-                    {
-                        SetLocationSafe(loaded);
-                        _positionReady = true;
-                        ClampToWorkArea();
-                        return;
-                    }
-                }
-            }
-        }
-        catch { }
+        // Always lock initial startup position to primary screen bottom-right HOME_POS
         ResetPosition();
     }
 

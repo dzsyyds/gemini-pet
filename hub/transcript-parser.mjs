@@ -113,6 +113,36 @@ export function buildTurnTokenReport(conv) {
   return `📊 本轮耗 ${formatTokensShort(freshTok)} tok（输出 ${formatTokensShort(outTok)} · 新输入 ${formatTokensShort(inTok)}${cacheTok > 0 ? ` · 缓存 ${formatTokensShort(cacheTok)}` : ''}）`;
 }
 
+export function detectCompactEvent(step) {
+  if (!step || typeof step !== 'object') return null;
+  const t = String(step.type || '').toUpperCase();
+  const content = typeof step.content === 'string' ? step.content : '';
+  const isStructuredType = t === 'CHECKPOINT' || t === 'CONTEXT_COMPACT' || t === 'COMPACT';
+  const isStrictGenericOrSys =
+    (t === 'GENERIC' || t === 'SYSTEM_MESSAGE') &&
+    content.length > 0 &&
+    !content.includes('<USER_REQUEST>') &&
+    (/(^|\n)\s*<CONTEXT_SUMMARY>/i.test(content) ||
+      /\b(auto-?compact|context\s+compacted|conversation\s+compacted|compacted\s+chat)\b/i.test(content) ||
+      /\[antimetro\][^\n]*compact/i.test(content));
+
+  if (!isStructuredType && !isStrictGenericOrSys) return null;
+
+  const beforeTok = Number(step.tokens_before || step.before_tokens || 0);
+  const afterTok = Number(step.tokens_after || step.after_tokens || step.token_count || 0);
+  let tokenReport = '';
+  if (beforeTok > 0 && afterTok > 0) {
+    tokenReport = `${formatTokensShort(beforeTok)} → ${formatTokensShort(afterTok)}`;
+  } else if (afterTok > 0) {
+    tokenReport = `当前 ${formatTokensShort(afterTok)} tok`;
+  }
+  return {
+    summary: tokenReport ? `上下文已自动压缩瘦身（${tokenReport}）` : '上下文已自动压缩瘦身',
+    tokenReport,
+    sig: `${t}:${step.created_at || ''}:${afterTok || content.slice(0, 32)}`,
+  };
+}
+
 export function parseTranscriptIncremental(conv, deps) {
   if (!conv?.transcriptPath || !fs.existsSync(conv.transcriptPath)) return false;
   const {
@@ -126,6 +156,7 @@ export function parseTranscriptIncremental(conv, deps) {
     onSessionAdvanced,
     onPlanReview,
     onTurnDone,
+    onCompact,
     onError,
     nowMs,
   } = deps;
@@ -162,7 +193,14 @@ export function parseTranscriptIncremental(conv, deps) {
       const isRecent = !Number.isNaN(stepTime) && now - stepTime < 90000;
       let stepChanged = false;
 
-      if (step.type === 'USER_INPUT' && step.content) {
+      const compactInfo = detectCompactEvent(step);
+      if (compactInfo) {
+        if (!conv.parentId && !isInitialCatchup && isRecent && conv.lastCompactSig !== compactInfo.sig) {
+          conv.lastCompactSig = compactInfo.sig;
+          if (typeof onCompact === 'function') onCompact(conv, compactInfo);
+        }
+        stepChanged = true;
+      } else if (step.type === 'USER_INPUT' && step.content) {
         const cleaned = cleanUserInput(step.content);
         if (cleaned) {
           conv.lastPrompt = cleaned;

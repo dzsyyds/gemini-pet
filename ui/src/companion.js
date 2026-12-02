@@ -1,7 +1,7 @@
 export const ACTIVITY_RANGES = {
-  quiet: [30000, 60000],
-  normal: [10000, 20000],
-  lively: [5000, 10000],
+  quiet: [75000, 140000],
+  normal: [35000, 65000],
+  lively: [18000, 32000],
 };
 
 export function getNextAmbientDelayMs(activity = 'normal', rng = Math.random) {

@@ -170,10 +170,12 @@ export function createSettingsPanel({
     const proto = cp.protocol === 'openai' ? 'openai' : 'gemini';
     const qth = getQuotaThreshold();
     const trOn = cfg.tokenReport !== false;
+    const cmpOn = cfg.compactNotify !== false;
     const atOn = cfg.desktopAttach !== false;
     const tsOn = cfg.typingSync !== false;
     const pomo = Number(cfg.pomodoroMin ?? 45);
-    const ppOn = cfg.pixelProps !== false;
+    const ppOn = cfg.pixelProps === true;
+    const staticOn = Boolean(cfg.staticFocusMode);
     const quotaInfo = getQuotaInfo();
     const dm = cfg.displayMode || 'both';
     const pm = cfg.praiseMode !== false;
@@ -262,6 +264,10 @@ export function createSettingsPanel({
             '</div>' +
             '<button type="button" class="gps-ghost-btn" data-gps-reset="1">归位</button>' +
           '</div>' +
+        '</div>' +
+        '<div class="gps-row">' +
+          '<div class="gps-row-info"><div class="gps-label">专注静态模式</div><div class="gps-desc">一键暂停随机小动作冒泡与自主散步巡逻，仅保留真实 AI 与审批提醒</div></div>' +
+          toggleBtnHtml('data-gps-static-toggle', staticOn, '专注静态模式') +
         '</div>' +
         '<div class="gps-row">' +
           '<div class="gps-row-info"><div class="gps-label">像素小伙伴挂件</div><div class="gps-desc">在输入框上沿显示像素小猫、橙色小怪与仙人掌小盆栽</div></div>' +
@@ -399,6 +405,10 @@ export function createSettingsPanel({
           toggleBtnHtml('data-gps-tok-toggle', trOn, '汇报 Token') +
         '</div>' +
         '<div class="gps-row">' +
+          '<div class="gps-row-info"><div class="gps-label">自动压缩桌宠播报</div><div class="gps-desc">检测到 Antimetro / 上下文自动压缩时展示轻量提示与瘦身动作，关闭则仅留痕面板</div></div>' +
+          toggleBtnHtml('data-gps-compact-toggle', cmpOn, '自动压缩桌宠播报') +
+        '</div>' +
+        '<div class="gps-row">' +
           '<div class="gps-row-info"><div class="gps-label">低额度预警</div><div class="gps-desc">' + (qaOn ? ('模型 5h 或周额度低于 ' + qth + '% 时提醒') : '已关闭低额度提醒') + '</div></div>' +
           '<div class="gps-inline">' +
             '<div class="gps-seg">' +
@@ -508,6 +518,10 @@ export function createSettingsPanel({
       flashSaved(sec, 'appearance');
       ensureSettingsMounted();
       render(true);
+    });
+    sec.querySelector('[data-gps-static-toggle]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      patchSetting('appearance', { staticFocusMode: !staticOn }, true);
     });
     sec.querySelector('[data-gps-props-toggle]')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -622,6 +636,10 @@ export function createSettingsPanel({
     sec.querySelector('[data-gps-tok-toggle]')?.addEventListener('click', (e) => {
       e.stopPropagation();
       patchSetting('approval', { tokenReport: !trOn }, true);
+    });
+    sec.querySelector('[data-gps-compact-toggle]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      patchSetting('approval', { compactNotify: !cmpOn });
     });
     const applyThreshold = (val) => {
       const clamped = Math.max(1, Math.min(50, Math.round(Number(val) || 5)));

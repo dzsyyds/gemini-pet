@@ -43,6 +43,7 @@ export function createRigPhysics({
   onSound,
   onInteraction,
   onAmbientPoke,
+  isAiActive,
 }) {
   let dragging = false;
   let dragMoved = false;
@@ -56,11 +57,11 @@ export function createRigPhysics({
   let lastDragX = 0;
   let lastDragVx = 0;
   let dragTiltDeg = 0;
+  let targetTiltDeg = 0;
   let shakeScore = 0;
   let lastDragPoseKey = '';
   let dragMaxR = 440;
   let dragRafId = 0;
-  let dragAnimTimer = 0;
   let dropTimer = null;
   let clickTimer = null;
   let pokeIdx = 0;
@@ -71,9 +72,19 @@ export function createRigPhysics({
     return (sk && sk !== 'default') ? sk : 'default';
   }
 
+  function hasFullRigForSkin(sk) {
+    if (sk === 'default') return Boolean(sprites['rig-body.webp'] && sprites['rig-leg-l.webp']);
+    const p = 'skins/' + sk + '/';
+    return Boolean(sprites[p + 'rig-body.webp'] && sprites[p + 'rig-leg-l.webp']);
+  }
+
   function resolveSprite(file) {
     const sk = getActiveSkin();
-    return (sk !== 'default' && sprites['skins/' + sk + '/' + file]) || sprites[file] || sprites['idle.webp'] || '';
+    if (sk !== 'default') {
+      const p = 'skins/' + sk + '/';
+      return sprites[p + file] || sprites[p + 'float.webp'] || sprites[p + 'idle.webp'] || sprites[file] || sprites['idle.webp'] || '';
+    }
+    return sprites[file] || sprites['idle.webp'] || '';
   }
 
   function syncRigSkin(force) {
@@ -111,14 +122,23 @@ export function createRigPhysics({
 
   function applyDragTransformFrame() {
     dragRafId = 0;
-    if (!dragging || !dragMoved) return;
+    if (!isAlive() || !dragging || !dragMoved) return;
     syncRigSkin(false);
+    // Smooth velocity-damped spring follow for drag tilt
+    dragTiltDeg += (targetTiltDeg - dragTiltDeg) * 0.28;
+    targetTiltDeg *= 0.85;
+    if (Math.abs(dragTiltDeg) < 0.05 && Math.abs(targetTiltDeg) < 0.05) {
+      dragTiltDeg = 0;
+      targetTiltDeg = 0;
+    }
+
     const now = Date.now();
     const next = computeDragPose(now);
     const activeSkin = getActiveSkin();
-    const rigReady = Boolean(resolveSprite('rig-body.webp'));
+    const rigReady = hasFullRigForSkin(activeSkin);
+    const dragFile = (next.useRig && !rigReady) ? 'float.webp' : next.file;
     dock.style.transform = 'translate3d(' + dragDx.toFixed(1) + 'px,' + dragDy.toFixed(1) + 'px,0)';
-    mainEl.style.transform = 'rotate(' + dragTiltDeg.toFixed(1) + 'deg) scale(1.05)';
+    mainEl.style.transform = 'rotate(' + dragTiltDeg.toFixed(1) + 'deg) scale(1.04)';
     if (next.useRig && rigReady) {
       if (mainImgEl.style.display !== 'none') mainImgEl.style.display = 'none';
       if (rigEl.style.display !== '') rigEl.style.display = '';
@@ -131,11 +151,11 @@ export function createRigPhysics({
     const poseCacheKey = activeSkin + ':' + next.key;
     if (poseCacheKey !== lastDragPoseKey) {
       lastDragPoseKey = poseCacheKey;
-      const nextSrc = resolveSprite(next.file);
-      if (next.useRig && nextSrc) {
+      const nextSrc = resolveSprite(dragFile);
+      if (next.useRig && rigReady && nextSrc) {
         rigBodyEl.src = nextSrc;
       } else if (nextSrc) {
-        setLastMainFile(activeSkin + ':' + next.file);
+        setLastMainFile(activeSkin + ':' + dragFile);
         mainImgEl.src = nextSrc;
       }
       toastEl.style.display = '';
@@ -147,6 +167,15 @@ export function createRigPhysics({
       } else {
         fxEl.style.display = 'none';
       }
+    }
+    if (dragging && dragMoved) {
+      dragRafId = requestAnimationFrame(applyDragTransformFrame);
+    }
+  }
+
+  function scheduleDragRaf() {
+    if (!dragRafId && dragging && dragMoved) {
+      dragRafId = requestAnimationFrame(applyDragTransformFrame);
     }
   }
 
@@ -166,6 +195,7 @@ export function createRigPhysics({
     lastDragX = e.clientX;
     lastDragVx = 0;
     dragTiltDeg = 0;
+    targetTiltDeg = 0;
     shakeScore = 0;
     dragStartRight = getCustomRight();
     dragStartLift = getCustomLift();
@@ -179,24 +209,15 @@ export function createRigPhysics({
     if (!dragging) return;
     const rawDx = e.clientX - dragStartX;
     const rawDy = e.clientY - dragStartY;
-    if (!dragMoved && Math.hypot(rawDx, rawDy) > 4) {
+    if (!dragMoved && Math.hypot(rawDx, rawDy) > 5) {
       dragMoved = true;
+      if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
       dock.classList.add('gp-no-trans');
       lastDragPoseKey = '';
       mainEl.className = 'gp-main gp-dragged';
       shadowEl.style.display = 'none';
       try { onSound?.('BOING'); } catch {}
       try { onInteraction?.('drag'); } catch {}
-      if (!dragAnimTimer) {
-        dragAnimTimer = setInterval(() => {
-          if (!isAlive() || !dragging || !dragMoved) {
-            clearInterval(dragAnimTimer);
-            dragAnimTimer = 0;
-            return;
-          }
-          applyDragTransformFrame();
-        }, 65);
-      }
     }
     if (!dragMoved) return;
 
@@ -216,15 +237,14 @@ export function createRigPhysics({
       lastDragVx = vx;
       setFlipLeft(vx < -3);
     }
-    dragTiltDeg = Math.max(-24, Math.min(24, -vx * 0.85));
-    applyDragTransformFrame();
+    targetTiltDeg = Math.max(-18, Math.min(18, -vx * 0.72));
+    scheduleDragRaf();
   };
 
-  const onUp = () => {
+  const onUp = (e) => {
     if (!dragging) return;
     if (dragRafId) { cancelAnimationFrame(dragRafId); dragRafId = 0; }
-    if (dragAnimTimer) { clearInterval(dragAnimTimer); dragAnimTimer = 0; }
-    const moved = dragMoved;
+    const moved = dragMoved || (e && typeof e.clientX === 'number' && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) >= 5);
     const maxR = Math.max(20, (getCurrentAnchor()?.clientWidth || 520) - 84);
     const landedRight = Math.max(4, Math.min(maxR, dragStartRight - dragDx));
     const releasedLift = Math.max(-16, Math.min(260, dragStartLift - dragDy));
@@ -233,12 +253,14 @@ export function createRigPhysics({
     dragMoved = false;
     lastDragPoseKey = '';
     dragTiltDeg = 0;
+    targetTiltDeg = 0;
 
     if (!moved) {
       dock.classList.remove('gp-no-trans');
       if (clickTimer) clearTimeout(clickTimer);
       clickTimer = setTimeout(() => {
         clickTimer = null;
+        if (typeof isAiActive === 'function' && isAiActive()) return;
         const st = getState();
         if (st?.chatOnline && st?.settings?.ambientAiEnabled !== false && typeof onAmbientPoke === 'function') {
           setTempReaction('thinking', '嗯？主人找我呀…', 6500, '💭');
@@ -289,24 +311,24 @@ export function createRigPhysics({
     }
 
     if (releasedLift !== 0) {
-      const dropMs = Math.round(Math.min(480, Math.max(180, 140 + Math.abs(releasedLift) * 1.4)));
+      const dropMs = Math.round(Math.min(440, Math.max(170, 140 + Math.abs(releasedLift) * 1.3)));
       dock.classList.add('gp-no-trans');
       dock.style.transform = 'translate3d(0px,' + (-releasedLift).toFixed(1) + 'px,0)';
       void dock.offsetHeight;
       dock.classList.remove('gp-no-trans');
-      dock.style.transition = 'transform ' + dropMs + 'ms cubic-bezier(0.36, 0, 0.88, 0.44)';
+      dock.style.transition = 'transform ' + dropMs + 'ms cubic-bezier(0.32, 0, 0.84, 0.48)';
       dock.style.transform = 'translate3d(0px,0px,0)';
       if (dropTimer) clearTimeout(dropTimer);
       dropTimer = setTimeout(() => {
         dropTimer = null;
         dock.style.transition = '';
         dock.style.transform = '';
-        onLandBounce(480);
+        onLandBounce(420);
       }, dropMs);
     } else {
       dock.classList.remove('gp-no-trans');
       dock.style.transform = '';
-      onLandBounce(420);
+      onLandBounce(380);
     }
   };
 
@@ -329,6 +351,7 @@ export function createRigPhysics({
   mainEl.addEventListener('dblclick', (e) => {
     e.stopPropagation();
     if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
+    if (dragging || dragMoved) return;
     triggerHeadpat();
   });
 
@@ -346,7 +369,7 @@ export function createRigPhysics({
     getShakeScore: () => shakeScore,
     setShakeScore: (v) => { shakeScore = v; },
     cleanup() {
-      try { if (dragAnimTimer) clearInterval(dragAnimTimer); } catch {}
+      try { if (dragRafId) cancelAnimationFrame(dragRafId); dragRafId = 0; } catch {}
       try { if (clickTimer) clearTimeout(clickTimer); } catch {}
       try { if (dropTimer) clearTimeout(dropTimer); } catch {}
       try { window.removeEventListener('mousemove', onMove); } catch {}
