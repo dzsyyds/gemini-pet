@@ -18,9 +18,11 @@ irm https://raw.githubusercontent.com/dzsyyds/gemini-pet/main/scripts/install.ps
 
 ## 效果预览
 
-| 5 层骨骼物理 & 热插拔换装 | 零输入伴随式真 AI & 一键接茬胶囊 | 跨对话多窗口堆叠审批卡 |
+| 5 层骨骼物理 & 热插拔换装 | 零输入伴随式真 AI & 子代理同步 | 跨对话多窗口堆叠审批卡 |
 | :---: | :---: | :---: |
 | ![5 层骨骼物理与热插拔皮肤](assets/demo/rig-skins.gif) | ![零输入伴随式真 AI 与一键接茬胶囊](assets/demo/ambient-ai.gif) | ![跨对话多窗口堆叠审批卡片](assets/demo/approval-stack.gif) |
+
+![热插拔皮肤生态总览](assets/demo/skins-gallery.png)
 
 ---
 
@@ -54,7 +56,7 @@ git clone https://github.com/dzsyyds/gemini-pet.git "$env:USERPROFILE\.gemini\co
 cd "$env:USERPROFILE\.gemini\config\plugins\gemini-pet"
 npm install
 npm run build   # 构建 ui/app.html、ui/desktop.html 与 ui/composer-bundle.js
-npm test        # 运行 node --test 单元测试（12 套件 / 40 用例）
+npm test        # 运行 node --test 单元测试（13 套件 / 43 用例）
 ```
 
 编译 Windows 桌面悬浮桌宠（需 [.NET 8 SDK](https://dotnet.microsoft.com/download) 与 WebView2 Runtime）：
