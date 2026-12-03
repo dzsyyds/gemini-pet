@@ -12,6 +12,7 @@ import {
 } from './avatar.js';
 import { buildMotionLabHtml } from './motion-lab-gen.js';
 import { buildAssetAuditHtml } from './asset-audit-gen.js';
+import { syncComposerVersionFile } from '../../scripts/composer-version.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(__dirname, '..');
@@ -437,8 +438,12 @@ const desktopHtml = `<!doctype html>
       font-weight: 600;
       padding: 3px 10px;
       cursor: pointer;
+      background: rgba(255, 255, 255, 0.08);
+      color: #e4e4e7;
+      border: 1px solid rgba(255, 255, 255, 0.16);
       transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
     }
+    .conf-act:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
     .conf-act:disabled { opacity: 0.5; cursor: default; }
     .conf-act.allow {
       background: rgba(34, 197, 94, 0.18);
@@ -530,7 +535,8 @@ const desktopHtml = `<!doctype html>
 
 fs.writeFileSync(path.join(UI_DIR, 'desktop.html'), desktopHtml, 'utf8');
 
-// 3. Bundle Antigravity composer injector (ui/composer-bundle.js)
+// 3. Sync single-source COMPOSER_VERSION & bundle Antigravity composer injector (ui/composer-bundle.js)
+const composerVersion = syncComposerVersionFile(PLUGIN_ROOT);
 await esbuild.build({
   entryPoints: [path.join(__dirname, 'composer', 'index.js')],
   bundle: true,
@@ -547,4 +553,4 @@ fs.writeFileSync(path.join(UI_DIR, 'motion-lab.html'), motionLabHtml, 'utf8');
 const assetAuditHtml = buildAssetAuditHtml();
 fs.writeFileSync(path.join(UI_DIR, 'asset-audit.html'), assetAuditHtml, 'utf8');
 
-console.log('Built ui/app.html (' + Buffer.byteLength(appHtml, 'utf8') + ' bytes), ui/desktop.html, ui/motion-lab.html, ui/asset-audit.html, and ui/composer-bundle.js');
+console.log('Built ui/app.html (' + Buffer.byteLength(appHtml, 'utf8') + ' bytes), ui/desktop.html, ui/motion-lab.html, ui/asset-audit.html, and ui/composer-bundle.js (COMPOSER_VERSION=' + composerVersion + ')');

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COMPOSER_VERSION } from '../ui/src/composer/version.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
@@ -10,7 +11,7 @@ const FULL_DIR = path.join(PLUGIN_ROOT, 'assets', 'sprites', 'gemini');
 const SKINS_DIR = path.join(PLUGIN_ROOT, 'assets', 'sprites', 'skins');
 const COMPOSER_BUNDLE_PATH = path.join(PLUGIN_ROOT, 'ui', 'composer-bundle.js');
 
-const COMPOSER_VERSION = 47;
+export { COMPOSER_VERSION };
 
 const NEEDED_SPRITES = [
   'idle.webp',
@@ -121,7 +122,7 @@ function readDevToolsPort() {
   }
 }
 
-function isEligibleTarget(target) {
+export function isEligibleTarget(target) {
   if (!target || target.type !== 'page' || !target.webSocketDebuggerUrl) return false;
   const url = String(target.url || '').trim();
   const title = String(target.title || '').trim();
@@ -162,7 +163,7 @@ function buildInjectScript(bundleCode, spritesMap, initialState) {
   const stateJson = JSON.stringify(initialState);
   return `(() => {
   try {
-    if (window.__geminiComposerPet && window.__geminiComposerPet.version === ${COMPOSER_VERSION}) {
+    if (window.__geminiComposerPet && window.__geminiComposerPet.version === ${JSON.stringify(COMPOSER_VERSION)}) {
       window.__geminiComposerPet.setState(${stateJson});
       return 'already-mounted';
     }
@@ -277,6 +278,7 @@ export function createComposerBridge({ getSnapshot, onCommand, onTargetsUpdate }
         title: String(payload.title || prev.title || ''),
         hasFocus: Boolean(payload.hasFocus),
         visibleApproval: payload.visibleApproval || { found: false, unique: false },
+        visiblePlan: payload.visiblePlan || { found: false, unique: false },
         sidebarPendingCount: Number(payload.sidebarPendingCount || 0),
         updatedAt: Date.now(),
       });
@@ -353,6 +355,7 @@ export function createComposerBridge({ getSnapshot, onCommand, onTargetsUpdate }
                 title: String(tv.title || target.title || ''),
                 hasFocus: Boolean(tv.hasFocus),
                 visibleApproval: tv.visibleApproval || { found: false, unique: false },
+                visiblePlan: tv.visiblePlan || { found: false, unique: false },
                 sidebarPendingCount: Number(tv.sidebarPendingCount || 0),
                 updatedAt: Date.now(),
               });
@@ -393,11 +396,11 @@ export function createComposerBridge({ getSnapshot, onCommand, onTargetsUpdate }
     }
   }
 
-  async function tryClickApproval(targetId, decision) {
+  async function tryClickApproval(targetId, decision, kind = 'approval') {
     const client = targetId ? clients.get(targetId) : null;
     if (!client || !client.ready) return { clicked: false, reason: 'target_offline' };
     try {
-      const res = await client.evaluate(`window.__geminiComposerPet?.tryClickApproval?.(${JSON.stringify(decision)})`);
+      const res = await client.evaluate(`window.__geminiComposerPet?.tryClickApproval?.(${JSON.stringify(decision)}, ${JSON.stringify(kind)})`);
       return res?.result?.value || { clicked: false, reason: 'no_result' };
     } catch {
       return { clicked: false, reason: 'eval_error' };

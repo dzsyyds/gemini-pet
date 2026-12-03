@@ -1281,22 +1281,55 @@ async function handleConfirmationFocus(id) {
   return { ok: true, brought, targetId: entry.targetId, windowTitle: entry.windowTitle, projectName: entry.projectName };
 }
 
+function resolveActionTargetId(entry) {
+  if (entry?.targetId) return entry.targetId;
+  const targets = composerBridge?.getTargetsMeta?.() || [];
+  if (!targets.length) return '';
+  const pnLow = String(entry?.projectName || '').trim().toLowerCase();
+  const byTitle = pnLow ? targets.find((t) => String(t?.title || '').toLowerCase().includes(pnLow)) : null;
+  if (byTitle?.targetId) return byTitle.targetId;
+  const vis = targets.filter((t) => t?.visibleApproval?.found);
+  if (vis.length === 1 && vis[0]?.targetId) return vis[0].targetId;
+  return targets.length === 1 ? String(targets[0].targetId || '') : '';
+}
+
+function resolveTargetApprovals(targetId, primarySessionId) {
+  if (primarySessionId) confirmationStore.resolveBySession(primarySessionId);
+  if (!targetId) return;
+  confirmationStore.resolveBySession('target:' + targetId);
+  if (entry.kind === 'approval') {
+    for (const item of confirmationStore.getSnapshot().items) {
+      if (item.kind === 'approval' && item.targetId === targetId) {
+        confirmationStore.resolveBySession(item.sessionId);
+      }
+    }
+  }
+}
+
 async function handleConfirmationAction(id, decision) {
   const entry = confirmationStore.getById(id);
   if (!entry) return { ok: false, error: 'not_found' };
   const cleanDecision = decision === 'reject' ? 'reject' : 'allow';
   if (entry.canQuickAction && process.env.GEMINI_PET_MOCK_CDP_CLICK === '1') {
-    confirmationStore.resolveBySession(entry.sessionId);
+    resolveTargetApprovals(entry.targetId, entry.sessionId);
     broadcastState();
     return { ok: true, acted: true, decision: cleanDecision, mockCdp: true };
   }
-  if (entry.canQuickAction && entry.targetId && composerBridge?.tryClickApproval) {
-    const res = await composerBridge.tryClickApproval(entry.targetId, cleanDecision);
+  const targetId = resolveActionTargetId(entry);
+  if ((entry.kind === 'approval' || entry.kind === 'plan_review') && targetId && composerBridge?.tryClickApproval) {
+    const res = await composerBridge.tryClickApproval(targetId, cleanDecision, entry.kind);
     if (res?.clicked) {
-      confirmationStore.resolveBySession(entry.sessionId);
+      if (entry.kind === 'approval') {
+        resolveTargetApprovals(targetId, entry.sessionId);
+      } else {
+        confirmationStore.resolveBySession(entry.sessionId);
+      }
       broadcastState();
-      return { ok: true, acted: true, decision: cleanDecision };
+      try { composerBridge.syncTargets?.().catch(() => {}); } catch {}
+      return { ok: true, acted: true, decision: cleanDecision, label: res.label || '' };
     }
+    const focusRes = await handleConfirmationFocus(id);
+    return { ok: true, acted: false, reason: res?.reason || 'not_quick_actionable', fallbackFocused: true, ...focusRes };
   }
   const focusRes = await handleConfirmationFocus(id);
   return { ok: true, acted: false, reason: 'not_quick_actionable', fallbackFocused: true, ...focusRes };

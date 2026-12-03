@@ -11,6 +11,11 @@ import {
   looksLikePlanOrQuestion,
   createConfirmationStore,
 } from '../hub/confirmation-store.mjs';
+import {
+  findVisibleApprovalButtons,
+  findVisiblePlanButtons,
+  tryClickVisibleApprovalButton,
+} from '../ui/src/composer/ag-adapter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
@@ -179,6 +184,189 @@ describe('confirmation-store multi-session state machine', () => {
       isBackground: true,
     });
     assert.equal(store.getById('s-plan'), null);
+  });
+
+  it('matches single CDP target fallback when projectName differs from window title', () => {
+    let now = 150000;
+    const store = createConfirmationStore({
+      getSettings: () => ({ crossSessionAlert: true, bgPlanAlert: 'approval_and_plan', approvalRemindSec: 60 }),
+      nowMs: () => now,
+    });
+
+    store.upsert({
+      sessionId: 'conv-renamed-ws',
+      kind: 'approval',
+      projectName: 'gemini-pet',
+      toolName: 'run_command',
+      immediate: true,
+      isBackground: true,
+    });
+
+    store.syncContext({
+      foregroundTitle: 'Chrome',
+      isAntigravityForeground: false,
+      targets: [
+        {
+          targetId: 'T-SINGLE',
+          title: 'Workspace - 12345 - Antigravity',
+          hasFocus: false,
+          visibleApproval: { found: true, unique: true, allowLabel: 'Run', rejectLabel: 'Reject' },
+        },
+      ],
+      activeMainId: 'conv-renamed-ws',
+    });
+
+    now += 2000;
+    const snap = store.getSnapshot();
+    assert.equal(snap.totalPendingCount, 1);
+    assert.equal(snap.items[0].targetId, 'T-SINGLE');
+    assert.equal(snap.items[0].canQuickAction, true);
+  });
+
+  it('enables canQuickAction on plan_review when visiblePlan.unique is true', () => {
+    let now = 200000;
+    const store = createConfirmationStore({
+      getSettings: () => ({ crossSessionAlert: true, bgPlanAlert: 'approval_and_plan', approvalRemindSec: 60 }),
+      nowMs: () => now,
+    });
+
+    store.upsert({
+      sessionId: 'conv-plan-proceed',
+      kind: 'plan_review',
+      projectName: '12345',
+      summary: 'Review learning_proposal.md',
+      immediate: true,
+      isBackground: false,
+    });
+
+    store.syncContext({
+      foregroundTitle: 'Other Window',
+      isAntigravityForeground: false,
+      targets: [
+        {
+          targetId: 'T-PLAN',
+          title: '12345 - Antigravity',
+          hasFocus: false,
+          visibleApproval: { found: false, unique: false },
+          visiblePlan: { found: true, unique: true, proceedLabel: 'Proceed' },
+        },
+      ],
+      activeMainId: 'conv-plan-proceed',
+    });
+
+    now += 2000;
+    const snap = store.getSnapshot();
+    assert.equal(snap.totalPendingCount, 1);
+    assert.equal(snap.items[0].kind, 'plan_review');
+    assert.equal(snap.items[0].targetId, 'T-PLAN');
+    assert.equal(snap.items[0].canQuickAction, true);
+  });
+});
+
+describe('ag-adapter approval button detection & deduplication', () => {
+  it('matches Run/确定/取消 and deduplicates Allow Once + Always Allow sharing one Reject button', () => {
+    const prevDoc = globalThis.document;
+    const makeBtn = (text, parentScope, opts = {}) => {
+      const btn = {
+        tagName: opts.tagName || 'BUTTON',
+        textContent: text,
+        disabled: Boolean(opts.disabled),
+        clicked: 0,
+        parentElement: parentScope,
+        getAttribute: (k) => (k === 'aria-label' ? (opts.ariaLabel || '') : ''),
+        closest: () => null,
+        getBoundingClientRect: () => ({ width: 80, height: 28 }),
+        focus() {},
+        click() { this.clicked += 1; },
+      };
+      return btn;
+    };
+
+    try {
+      // Case 1: Multi-allow options ("Always Allow" + "Allow Once") sharing one "Reject"
+      const bar1 = {
+        btns: [],
+        contains(el) { return this.btns.includes(el); },
+      };
+      const bAlways = makeBtn('Always Allow', bar1);
+      const bOnce = makeBtn('Allow Once', bar1);
+      const bReject = makeBtn('Reject', bar1);
+      bar1.btns.push(bAlways, bOnce, bReject);
+
+      globalThis.document = {
+        querySelectorAll: () => bar1.btns,
+      };
+      const vis1 = findVisibleApprovalButtons();
+      assert.equal(vis1.found, true);
+      assert.equal(vis1.unique, true);
+      assert.equal(vis1.allowLabel, 'Allow Once');
+      assert.equal(vis1.rejectLabel, 'Reject');
+
+      const clickRes = tryClickVisibleApprovalButton('allow');
+      assert.equal(clickRes.clicked, true);
+      assert.equal(bOnce.clicked, 1);
+      assert.equal(bAlways.clicked, 0);
+
+      // Case 2: Chinese command confirm ("确定" + "取消")
+      const bar2 = {
+        btns: [],
+        contains(el) { return this.btns.includes(el); },
+      };
+      const bOk = makeBtn('确定', bar2, { tagName: 'DIV' });
+      const bCancel = makeBtn('取消', bar2, { tagName: 'DIV' });
+      bar2.btns.push(bOk, bCancel);
+      globalThis.document = {
+        querySelectorAll: () => bar2.btns,
+      };
+      const vis2 = findVisibleApprovalButtons();
+      assert.equal(vis2.found, true);
+      assert.equal(vis2.unique, true);
+      assert.equal(vis2.allowLabel, '确定');
+      assert.equal(vis2.rejectLabel, '取消');
+
+      const rejRes = tryClickVisibleApprovalButton('reject');
+      assert.equal(rejRes.clicked, true);
+      assert.equal(bCancel.clicked, 1);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('detects standalone Proceed button and clicks it for plan_review allow', () => {
+    const prevDoc = globalThis.document;
+    const prevGetComputedStyle = globalThis.getComputedStyle;
+    const makeBtn = (text) => ({
+      tagName: 'BUTTON',
+      textContent: text,
+      disabled: false,
+      clicked: 0,
+      getAttribute: () => '',
+      closest: () => null,
+      getBoundingClientRect: () => ({ width: 84, height: 28 }),
+      focus() {},
+      click() { this.clicked += 1; },
+    });
+
+    try {
+      const proceedBtn = makeBtn('Proceed');
+      globalThis.getComputedStyle = () => ({ display: 'inline-flex', visibility: 'visible', opacity: '1' });
+      globalThis.document = {
+        querySelectorAll: () => [proceedBtn],
+      };
+
+      const planVis = findVisiblePlanButtons();
+      assert.equal(planVis.found, true);
+      assert.equal(planVis.unique, true);
+      assert.equal(planVis.proceedLabel, 'Proceed');
+
+      const clickRes = tryClickVisibleApprovalButton('allow', 'plan_review');
+      assert.equal(clickRes.clicked, true);
+      assert.equal(clickRes.label, 'Proceed');
+      assert.equal(proceedBtn.clicked, 1);
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.getComputedStyle = prevGetComputedStyle;
+    }
   });
 
   it('detects plan_review prompts accurately without false positives on polite closings', () => {

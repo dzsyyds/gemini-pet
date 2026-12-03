@@ -248,7 +248,13 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
         const pnLow = entry.projectName.toLowerCase();
         matched =
           targets.find((t) => pnLow && String(t.title || '').toLowerCase().includes(pnLow)) ||
-          null;
+          (targets.length === 1 ? targets[0] : null) ||
+          (entry.kind === 'approval'
+            ? (() => {
+                const vis = targets.filter((t) => t?.visibleApproval?.unique);
+                return vis.length === 1 ? vis[0] : null;
+              })()
+            : null);
         if (matched && !entry.targetId) {
           entry.targetId = matched.targetId;
           entry.windowTitle = matched.title || entry.windowTitle;
@@ -257,6 +263,8 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
 
       if (entry.kind === 'approval') {
         entry.canQuickAction = Boolean(matched?.visibleApproval?.unique);
+      } else if (entry.kind === 'plan_review') {
+        entry.canQuickAction = Boolean(matched?.visibleApproval?.unique || matched?.visiblePlan?.unique);
       } else {
         entry.canQuickAction = false;
       }

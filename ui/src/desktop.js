@@ -798,7 +798,15 @@ function render(state, force = false) {
                 '<button class="conf-act allow" data-conf-act="allow" data-conf-id="' + escHtml(c.id) + '">允许</button>' +
                 '<button class="conf-act reject" data-conf-act="reject" data-conf-id="' + escHtml(c.id) + '">拒绝</button>' +
               '</div>'
-            : '';
+            : c.kind === 'plan_review'
+              ? '<div class="conf-actions">' +
+                  (c.canQuickAction
+                    ? '<button class="conf-act allow" data-conf-act="allow" data-conf-id="' + escHtml(c.id) + '">同意继续</button>' +
+                      '<button class="conf-act" data-conf-focus="1" data-conf-id="' + escHtml(c.id) + '">去查看</button>'
+                    : '<button class="conf-act allow" data-conf-focus="1" data-conf-id="' + escHtml(c.id) + '">去拍板</button>') +
+                  '<button class="conf-act" data-conf-dis="' + escHtml(c.id) + '">已处理</button>' +
+                '</div>'
+              : '';
           return '<div class="conf-card" data-conf-id="' + escHtml(c.id) + '" data-conf-wt="' + escHtml(c.windowTitle || '') + '" data-conf-pn="' + escHtml(c.projectName || '') + '">' +
             '<div class="conf-head">' +
               '<span class="conf-proj"><span class="conf-dot" style="background:' + escHtml(c.projectColor || '#a1a1aa') + '"></span>' + escHtml((c.projectName || 'Antigravity') + ' · ' + (c.sessionTitle || '')) + '</span>' +
@@ -1075,6 +1083,7 @@ function render(state, force = false) {
   const stackEl = document.getElementById('approvalStack');
   if (stackEl) {
     stackEl.querySelectorAll('[data-conf-dis]').forEach((btn) => {
+      btn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const cid = btn.getAttribute('data-conf-dis');
@@ -1082,18 +1091,50 @@ function render(state, force = false) {
       });
     });
     stackEl.querySelectorAll('[data-conf-act]').forEach((btn) => {
+      btn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const cid = btn.getAttribute('data-conf-id');
         const dec = btn.getAttribute('data-conf-act');
+        const card = btn.closest('.conf-card');
+        const wt = card?.getAttribute('data-conf-wt') || '';
+        const pn = card?.getAttribute('data-conf-pn') || '';
         if (cid && dec) {
           btn.disabled = true;
           apiFetch('/confirmations/' + encodeURIComponent(cid) + '/action', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ decision: dec }),
-          }).catch(() => {});
+          })
+            .then((r) => r.json().catch(() => null))
+            .then((res) => {
+              if (res?.acted) {
+                sound.play(dec === 'allow' ? 'SPARKLE' : 'CHIME');
+                apiFetch('/state').then((sr) => sr.json()).then((s) => render(s, true)).catch(() => {});
+              } else {
+                btn.disabled = false;
+                if (res?.fallbackFocused) {
+                  postHost({ type: 'focusIde', windowTitle: wt, projectName: pn });
+                  setDesktopTransient('asking.webp', '未命中可点按钮，已为你拉起编辑器窗口确认喵~', 3200);
+                }
+              }
+            })
+            .catch(() => {
+              btn.disabled = false;
+            });
         }
+      });
+    });
+    stackEl.querySelectorAll('[data-conf-focus]').forEach((btn) => {
+      btn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cid = btn.getAttribute('data-conf-id');
+        const card = btn.closest('.conf-card');
+        const wt = card?.getAttribute('data-conf-wt') || '';
+        const pn = card?.getAttribute('data-conf-pn') || '';
+        if (cid) apiFetch('/confirmations/' + encodeURIComponent(cid) + '/focus', { method: 'POST' }).catch(() => {});
+        postHost({ type: 'focusIde', windowTitle: wt, projectName: pn });
       });
     });
     stackEl.querySelectorAll('.conf-card').forEach((card) => {
@@ -1105,7 +1146,9 @@ function render(state, force = false) {
         postHost({ type: 'focusIde', windowTitle: wt, projectName: pn });
       });
     });
-    document.getElementById('btnDismissAllConf')?.addEventListener('click', (e) => {
+    const btnDismissAll = document.getElementById('btnDismissAllConf');
+    btnDismissAll?.addEventListener('mousedown', (e) => { e.stopPropagation(); });
+    btnDismissAll?.addEventListener('click', (e) => {
       e.stopPropagation();
       apiFetch('/confirmations/dismiss-all', { method: 'POST' }).then((r) => r.json()).then((s) => render(s, true)).catch(() => {});
     });

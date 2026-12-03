@@ -1067,7 +1067,13 @@ export const COMPOSER_CSS = `
   font-weight: 600;
   padding: 3px 10px;
   cursor: pointer;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e4e4e7;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+#ag-gemini-pet-dock .gp-card-act:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
 }
 #ag-gemini-pet-dock .gp-card-act:disabled { opacity: 0.5; cursor: default; }
 #ag-gemini-pet-dock .gp-card-act.allow {

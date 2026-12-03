@@ -18,8 +18,7 @@ import {
   AMBIENT_POOLS,
   pickAmbientLineAndPose,
 } from '../companion.js';
-
-const COMPOSER_VERSION = 47;
+import { COMPOSER_VERSION } from './version.js';
 
 const STATUS_LABELS = {
   idle: '待机摸鱼', bored: '无聊晃悠', sleeping: '打盹休眠',
@@ -842,12 +841,24 @@ export function mountComposerPet(spritesMap, initialState) {
                   ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg>'
                   : '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5L14 13H2L8 2.5z"/><path d="M8 6.5v3M8 11.3h.01"/></svg>';
               const kindTxt = c.kind === 'plan_review' ? kindIcon + '等拍板' : c.kind === 'turn_done' ? kindIcon + '已完成' : kindIcon + '待审批';
-              const actsHtml = c.kind === 'approval' && c.canQuickAction
-                ? '<div class="gp-card-acts">' +
-                    '<button type="button" class="gp-card-act allow" data-gpc-act="allow" data-gpc-id="' + esc(c.id) + '">允许</button>' +
-                    '<button type="button" class="gp-card-act reject" data-gpc-act="reject" data-gpc-id="' + esc(c.id) + '">拒绝</button>' +
-                  '</div>'
-                : '';
+              let actsHtml = '';
+              if (c.kind === 'approval' && c.canQuickAction) {
+                actsHtml = '<div class="gp-card-acts">' +
+                  '<button type="button" class="gp-card-act allow" data-gpc-act="allow" data-gpc-id="' + esc(c.id) + '">允许</button>' +
+                  '<button type="button" class="gp-card-act reject" data-gpc-act="reject" data-gpc-id="' + esc(c.id) + '">拒绝</button>' +
+                '</div>';
+              } else if (c.kind === 'plan_review') {
+                actsHtml = c.canQuickAction
+                  ? '<div class="gp-card-acts">' +
+                      '<button type="button" class="gp-card-act allow" data-gpc-act="allow" data-gpc-id="' + esc(c.id) + '">同意继续</button>' +
+                      '<button type="button" class="gp-card-act" data-gpc-focus="' + esc(c.id) + '">去查看</button>' +
+                      '<button type="button" class="gp-card-act" data-gpc-del="' + esc(c.id) + '">已处理</button>' +
+                    '</div>'
+                  : '<div class="gp-card-acts">' +
+                      '<button type="button" class="gp-card-act" data-gpc-focus="' + esc(c.id) + '">去拍板</button>' +
+                      '<button type="button" class="gp-card-act" data-gpc-del="' + esc(c.id) + '">已处理</button>' +
+                    '</div>';
+              }
               return '<div class="gp-card" data-gpc-card="' + esc(c.id) + '">' +
                 '<div class="gp-card-head">' +
                   '<span class="gp-card-proj"><span class="gp-card-dot" style="background:' + esc(c.projectColor || '#a1a1aa') + '"></span>' + esc((c.projectName || 'Antigravity') + ' · ' + (c.sessionTitle || '')) + '</span>' +
@@ -866,13 +877,23 @@ export function mountComposerPet(spritesMap, initialState) {
               : '');
 
           stackEl.querySelectorAll('[data-gpc-del]').forEach((btn) => {
+            btn.addEventListener('mousedown', (e) => e.stopPropagation());
             btn.addEventListener('click', (e) => {
               e.stopPropagation();
               const id = btn.getAttribute('data-gpc-del');
               if (id) sendCmd({ type: 'confirmationDismiss', id });
             });
           });
+          stackEl.querySelectorAll('[data-gpc-focus]').forEach((btn) => {
+            btn.addEventListener('mousedown', (e) => e.stopPropagation());
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const id = btn.getAttribute('data-gpc-focus');
+              if (id) sendCmd({ type: 'confirmationFocus', id });
+            });
+          });
           stackEl.querySelectorAll('[data-gpc-act]').forEach((btn) => {
+            btn.addEventListener('mousedown', (e) => e.stopPropagation());
             btn.addEventListener('click', (e) => {
               e.stopPropagation();
               const id = btn.getAttribute('data-gpc-id');
@@ -1318,8 +1339,8 @@ export function mountComposerPet(spritesMap, initialState) {
       getTelemetry() {
         return probePageConfirmationTelemetry();
       },
-      tryClickApproval(decision) {
-        return tryClickVisibleApprovalButton(decision);
+      tryClickApproval(decision, kind = 'approval') {
+        return tryClickVisibleApprovalButton(decision, kind);
       },
       getDebugState() {
         return {

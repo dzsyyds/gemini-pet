@@ -31,7 +31,11 @@ description: 切换、定制或调试 Gemini 娘输入框边沿虚拟形象与 W
    - 连续命中同一工作态（如 `coding`）只更新气泡文案，严禁重置动画进度或重载立绘；工作态（`coding`/`reading`/`thinking`）保留 `>=1200ms` 最小驻留防抖。
    - 主宠底部锚点固定，气泡向上延伸且微动效（`1px–2px`）作用于独立内层节点，禁止与外层拖拽 `transform` 冲突。
    - 容器基础 `img` 规则必须使用直接子代选择器（如 `.gp-main > img`），严禁后代 `img` 选择器覆盖 `.gp-rig-*` 关节 `transform-origin`；骨骼角度异常时优先通过 CDP `getComputedStyle` 实测计算样式。
-4. **修改后必跑验证清单**：
+4. **桌面端跨进程审批按钮识别与状态闭环**：
+   - `ui/src/composer/ag-adapter.js` 必须兼容 `Run / Confirm / 运行 / 执行 / 确定 / 确认` 与 `Reject / Cancel / 取消`（含 `[role="button"]`），同时显式排除运行中终端的 `Cancel (Ctrl+D)` 且限制匹配父容器不得爬升至 `document.body`。
+   - 同一审批栏存在多同意按钮（如 `Allow Once` + `Always Allow` 共用同一 `Reject`）时按 `reject` 按钮去重归并为单个可点提示并优先触发单次执行按钮；`confirmationStore.syncContext` 在单 CDP 窗口下允许兜底关联 `targetId`。
+   - `ui/src/desktop.js` 点击审批按钮须拦截 `mousedown` 冒泡，若 `/confirmations/:id/action` 返回 `acted: false` 须恢复按钮可点态并拉起编辑器窗口，禁止按钮永久置灰卡死。
+5. **修改后必跑验证清单**：
    - `npm run build`（生成 `ui/app.html`、`ui/desktop.html`、`ui/composer-bundle.js`）
    - `node --check` 校验 `hub/*.mjs`、`hooks/*.mjs`、`mcp/*.mjs`
    - `npm test`（`node --test test/*.test.mjs` 全量通过）

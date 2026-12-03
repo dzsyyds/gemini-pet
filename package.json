@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "node ui/src/build.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "check:guardrails": "node scripts/check-guardrails.mjs",
+    "verify:live": "node scripts/verify-live.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.0.1",
