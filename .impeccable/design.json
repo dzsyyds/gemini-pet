@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T19:45:00+08:00",
+  "title": "Design System: Gemini 娘桌宠 (gemini-pet)",
+  "extensions": {
+    "colorMeta": {
+      "accent-default": {
+        "role": "primary",
+        "displayName": "Starlight Periwinkle (星光原版)",
+        "canonical": "#8FA2FF",
+        "tonalRamp": ["#161b33", "#273161", "#3e4e99", "#5c70cc", "#8FA2FF", "#aebcff", "#cdd6ff", "#eef1ff"]
+      },
+      "accent-sakura": {
+        "role": "primary",
+        "displayName": "Sakura Blossom (樱花粉恋)",
+        "canonical": "#FF9EBB",
+        "tonalRamp": ["#33141f", "#63263d", "#993d60", "#cc6289", "#FF9EBB", "#ffb8ce", "#ffd4e1", "#fff0f5"]
+      },
+      "accent-cyber": {
+        "role": "primary",
+        "displayName": "Cyber Ice Cyan (赛博冰蓝)",
+        "canonical": "#5EEAD4",
+        "tonalRamp": ["#0a2926", "#134d47", "#1f7a70", "#34b3a3", "#5EEAD4", "#8cf0e0", "#bcf7ed", "#e8fcf9"]
+      },
+      "accent-moonlight": {
+        "role": "primary",
+        "displayName": "Moonlight Warm Gold (月光银白)",
+        "canonical": "#E8C987",
+        "tonalRamp": ["#2e2410", "#594620", "#8c6f35", "#bd9a55", "#E8C987", "#f0d9a5", "#f7e8c6", "#fcf6e8"]
+      },
+      "surface-desktop-glass": {
+        "role": "neutral",
+        "displayName": "Desktop Charcoal Glass",
+        "canonical": "rgba(24, 24, 27, 0.92)",
+        "tonalRamp": ["#09090b", "#18181b", "#27272a", "#3f3f46", "#52525b", "#71717a", "#a1a1aa", "#f4f4f5"]
+      },
+      "surface-composer-toast": {
+        "role": "neutral",
+        "displayName": "Composer Midnight Glass",
+        "canonical": "rgba(20, 22, 34, 0.86)",
+        "tonalRamp": ["#0c0d16", "#141622", "#1e2133", "#2d324d", "#454c70", "#7c85ab", "#b9c2de", "#F3F5FB"]
+      }
+    },
+    "typographyMeta": {
+      "title": { "displayName": "Section Title", "purpose": "Top banner title inside Antigravity Settings." },
+      "card-title": { "displayName": "Card Title", "purpose": "Settings group card headings." },
+      "body": { "displayName": "Bubble & Row Body", "purpose": "Floating speech bubble copy and settings row labels." },
+      "chat-body": { "displayName": "Chat Body", "purpose": "Streaming AI conversation text inside chat popovers." },
+      "label": { "displayName": "Control Label", "purpose": "Skin cards, form inputs, and collapsible summaries." },
+      "caption": { "displayName": "Caption & Chip", "purpose": "Helper descriptions, status pills, segmented buttons, and follow-up chips." },
+      "micro": { "displayName": "Micro Badge", "purpose": "Approval status pills, subagent tags, and elapsed timers." },
+      "mono": { "displayName": "Command Mono", "purpose": "Inline slash commands (/pat, /loaf, /sleep)." }
+    },
+    "shadows": [
+      { "name": "bubble-float", "value": "inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px -6px rgba(0, 0, 0, 0.48)", "purpose": "Floating toast/speech bubbles and approval cards." },
+      { "name": "chat-panel", "value": "inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 28px -8px rgba(0, 0, 0, 0.55)", "purpose": "Expanded floating chat popover." },
+      { "name": "settings-card-hi", "value": "inset 0 1px 0 rgba(255, 255, 255, 0.07)", "purpose": "Subtle top edge highlight on flat settings cards." }
+    ],
+    "motion": [
+      { "name": "ease-out-expo", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Toast pop-in, dock movement, and jump/bounce landing." },
+      { "name": "ease-toggle-spring", "value": "cubic-bezier(0.34, 1.32, 0.64, 1)", "purpose": "Settings toggle thumb slide." },
+      { "name": "duration-ui-fast", "value": "140ms-200ms", "purpose": "Hover, focus ring, border, and opacity transitions." },
+      { "name": "duration-idle-float", "value": "3.2s", "purpose": "Character idle floating cycle (paused in .power-save)." }
+    ],
+    "breakpoints": [
+      { "name": "settings-max", "value": "720px" },
+      { "name": "desktop-chat-range", "value": "260px-410px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Floating Speech Bubble",
+      "kind": "custom",
+      "refersTo": "bubble-composer-toast",
+      "description": "Compact 1-3 line glass speech bubble above the character with optional follow-up chips.",
+      "html": "<div class=\"ds-toast\"><div class=\"ds-toast-row\"><span class=\"ds-toast-dot\"></span><span class=\"ds-toast-txt\">这轮测试全绿啦，要不要顺手跑个构建？</span></div><div class=\"ds-chips\"><button class=\"ds-chip\">跑构建</button><button class=\"ds-chip\">歇一会</button></div></div>",
+      "css": ".ds-toast{max-width:220px;background:rgba(20,22,34,0.86);color:#F3F5FB;border:1px solid rgba(255,255,255,0.11);border-radius:12px;padding:7px 12px;box-shadow:inset 0 1px 0 rgba(255,255,255,0.14),0 8px 20px -6px rgba(0,0,0,0.48);font-size:12.5px;line-height:1.45}.ds-toast-row{display:flex;align-items:flex-start;gap:7px}.ds-toast-dot{width:5px;height:5px;border-radius:999px;background:#8FA2FF;margin-top:6px;flex-shrink:0}.ds-chips{display:flex;gap:6px;margin-top:7px;padding-top:5px;border-top:1px solid rgba(255,255,255,0.08)}.ds-chip{border:1px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.06);color:#F3F5FB;border-radius:999px;font-size:11px;padding:3px 9px;cursor:pointer;transition:background 0.14s,border-color 0.14s,transform 0.12s}.ds-chip:hover{background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.28);transform:translateY(-1px)}"
+    },
+    {
+      "name": "Skin Selector Card",
+      "kind": "button",
+      "refersTo": "skin-card-active",
+      "description": "Hot-swappable skin selector button with color swatch and accent active state.",
+      "html": "<div style=\"display:flex;gap:8px\"><button class=\"ds-skin active\"><span class=\"ds-sw\" style=\"background:#8FA2FF\"></span>星光原版</button><button class=\"ds-skin\"><span class=\"ds-sw\" style=\"background:#FF9EBB\"></span>樱花粉恋</button></div>",
+      "css": ".ds-skin{display:inline-flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.10);background:rgba(255,255,255,0.045);color:#F3F5FB;font-size:12px;font-weight:500;cursor:pointer;transition:border-color 0.16s,background 0.16s,transform 0.14s}.ds-skin:hover{border-color:#8FA2FF;transform:translateY(-1px)}.ds-skin.active{border-color:#8FA2FF;background:rgba(143,162,255,0.18);font-weight:600}.ds-sw{width:10px;height:10px;border-radius:999px;box-shadow:0 0 0 2px rgba(255,255,255,0.14)}"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "nav",
+      "refersTo": "seg-button-active",
+      "description": "Compact mutually exclusive option bar for display mode, activity, and reminders.",
+      "html": "<div class=\"ds-seg\"><button class=\"ds-seg-btn\">仅内置</button><button class=\"ds-seg-btn\">仅桌面</button><button class=\"ds-seg-btn active\">双开</button></div>",
+      "css": ".ds-seg{display:inline-flex;gap:3px;padding:3px;border-radius:10px;border:1px solid rgba(255,255,255,0.10);background:rgba(255,255,255,0.045)}.ds-seg-btn{border:1px solid transparent;background:transparent;color:#F3F5FB;font-size:11.5px;font-weight:500;padding:4px 10px;border-radius:7px;opacity:0.74;cursor:pointer;transition:all 0.15s}.ds-seg-btn:hover{opacity:1;background:rgba(255,255,255,0.06)}.ds-seg-btn.active{opacity:1;background:rgba(143,162,255,0.18);border-color:#8FA2FF;font-weight:600}"
+    },
+    {
+      "name": "Accent Toggle Switch",
+      "kind": "input",
+      "refersTo": "toggle-switch",
+      "description": "Compact pill switch tinted by the active skin accent when checked.",
+      "html": "<button class=\"ds-toggle\" role=\"switch\" aria-checked=\"true\"></button>",
+      "css": ".ds-toggle{position:relative;width:34px;height:19px;border-radius:999px;border:none;background:#8FA2FF;cursor:pointer}.ds-toggle::after{content:'';position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:999px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.28);transform:translateX(15px)}"
+    },
+    {
+      "name": "Two-Step Danger Button",
+      "kind": "button",
+      "refersTo": "settings-card",
+      "description": "Ghost danger button requiring a second click within 2.6s to confirm destructive actions.",
+      "html": "<button class=\"ds-danger\">清空记忆</button>",
+      "css": ".ds-danger{border:1px solid rgba(248,113,113,0.28);background:rgba(248,113,113,0.14);color:#FCA5A5;font-size:11.5px;font-weight:500;height:30px;padding:0 11px;border-radius:10px;cursor:pointer;transition:background 0.15s,border-color 0.15s}.ds-danger:hover{background:rgba(248,113,113,0.24);border-color:rgba(248,113,113,0.55)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "浮于深空窗沿的星光伴侣 (Luminous Glass Companion)",
+    "overview": "gemini-pet 的视觉系统服务于双宿主透明叠加场景：一侧寄生于 Antigravity 编辑器输入框上沿与原生设置页底部，另一侧作为 Windows 透明置顶 WebView2 窗口悬浮于任意多屏桌面之上。角色立绘与 5 层骨骼物理承担情绪与二次元辨识度，而气泡、对话弹层、审批卡片与设置面板全部收束为高对比深色磨砂玻璃，克制退让，不抢占编辑器代码与正文注意力。",
+    "keyCharacteristics": [
+      "透明宿主优先：桌面端根节点强制透明，点击热区由 DOM 动态上报 Win32 WS_EX_TRANSPARENT。",
+      "单点缀色四皮肤映射：以中性炭灰玻璃为底，仅通过皮肤点缀色区分人格氛围。",
+      "克制微动效与节能门禁：使用 transform 合成层动画，支持 prefers-reduced-motion 与 .power-save 一键冻结。",
+      "双宿主无缝融入：内置设置页自动检测宿主亮度切换 light/dark。"
+    ],
+    "rules": [
+      { "name": "The Single-Accent Discipline Rule", "body": "界面底板永远保持中性炭灰/轻透中性灰，皮肤点缀色 --pet-accent 仅用于激活态、状态圆点、聚焦环与主发送键，禁止大面积染色铺满气泡或卡片背景。", "section": "colors" },
+      { "name": "The Host-Adaptive Settings Rule", "body": "内置设置页禁止硬编码纯白或纯黑文字，正文必须继承宿主 color: inherit，并通过 data-gps-theme=\"light|dark\" 切换半透明层阶。", "section": "colors" },
+      { "name": "The Compact Readability Rule", "body": "悬浮气泡正文锁定 12.5px / 1.45 并以 3 行截断作为默认上限，确保多屏小窗下不遮挡过多工作区，完整长回复交由聊天面板滚动承载。", "section": "typography" },
+      { "name": "The Flat-In-Host, Glass-On-Float Rule", "body": "嵌入 Antigravity 设置页的卡片禁止添加外投影与 backdrop-filter；只有悬浮于内容或桌面之上的气泡/弹层才使用磨砂玻璃与投影分离层级。", "section": "elevation" }
+    ],
+    "dos": [
+      "Do 严格通过 --pet-accent、--pet-accent-soft、--pet-accent-ring、--pet-accent-fg 四枚 CSS 变量传递皮肤点缀色。",
+      "Do 在桌面透明窗口的 DOM 尺寸或可见性变化后，通过 requestAnimationFrame(pushHitRects) 同步更新 Win32 点击穿透热区。",
+      "Do 为所有危险操作保留二次点击武装确认，避免弹窗打断宿主设置流。",
+      "Do 在审批倒计时、额度百分比与统计数字上使用 font-variant-numeric: tabular-nums。"
+    ],
+    "donts": [
+      "Don't 为 gemini-pet 新增独立 Antigravity 侧边栏面板；所有可视化配置必须保留在宿主设置页底部。",
+      "Don't 在桌面透明窗口引入大面积高频重绘的动态模糊动画、非合成层位移动画或阻断点击穿透的全屏透明遮罩。",
+      "Don't 在设置页中硬编码深色专属文字色或背景色，破坏浅色宿主下的对比度。",
+      "Don't 使用系统彩色 Emoji 充当工具条或审批卡片的功能图标，优先使用统一线宽的轻量内联 SVG。"
+    ]
+  }
+}
