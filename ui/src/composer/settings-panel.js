@@ -1,11 +1,5 @@
 import { SETTINGS_SEC_ID, findSettingsSectionMount } from './ag-adapter.js';
-
-const SKIN_ACCENTS = {
-  default: { accent: '#8FA2FF', soft: 'rgba(143, 162, 255, 0.18)', fg: '#0f172a' },
-  sakura: { accent: '#FF9EBB', soft: 'rgba(255, 158, 187, 0.20)', fg: '#1f1020' },
-  cyber: { accent: '#5EEAD4', soft: 'rgba(94, 234, 212, 0.18)', fg: '#06201e' },
-  moonlight: { accent: '#E8C987', soft: 'rgba(232, 201, 135, 0.20)', fg: '#1e1608' },
-};
+import { getSkinTokens, applySkinTokens } from '../skin-tokens.js';
 
 function esc(s) {
   return String(s || '')
@@ -13,10 +7,6 @@ function esc(s) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function getSkinAccent(skinId) {
-  return SKIN_ACCENTS[skinId] || SKIN_ACCENTS.default;
 }
 
 function detectHostLightTheme(panel) {
@@ -54,6 +44,7 @@ export function createSettingsPanel({
 }) {
   let lastSettingsSig = '';
   let modelFoldOpen = false;
+  let reportFoldOpen = false;
   let lastSavedCard = '';
   let savedTimer = null;
   const armConfirmTimers = new Map();
@@ -61,10 +52,8 @@ export function createSettingsPanel({
   function applyThemeAndAccent(sec, panel, skinId) {
     const isLight = detectHostLightTheme(panel);
     sec.setAttribute('data-gps-theme', isLight ? 'light' : 'dark');
-    const tok = getSkinAccent(skinId);
-    sec.style.setProperty('--pet-accent', tok.accent);
-    sec.style.setProperty('--pet-accent-soft', tok.soft);
-    sec.style.setProperty('--pet-accent-fg', tok.fg);
+    applySkinTokens(sec, skinId, isLight);
+    return isLight;
   }
 
   function flashSaved(sec, cardKey) {
@@ -129,7 +118,7 @@ export function createSettingsPanel({
     const currentState = getState();
     const cfg = currentState?.settings || {};
     const sk = cfg.skin || 'default';
-    applyThemeAndAccent(sec, panel, sk);
+    const isLightTheme = applyThemeAndAccent(sec, panel, sk);
 
     const activeEl = document.activeElement;
     if (activeEl && sec.contains(activeEl) && /^(INPUT|TEXTAREA|SELECT)$/i.test(activeEl.tagName)) {
@@ -192,7 +181,8 @@ export function createSettingsPanel({
         ];
 
     const sig = JSON.stringify({
-      dm, pm, qa: qaOn, tr: trOn, at: atOn, ts: tsOn, pmo: pomo, sk,
+      dm, pm, qa: qaOn, tr: trOn, cmp: cmpOn, stf: staticOn, lt: isLightTheme,
+      at: atOn, ts: tsOn, pmo: pomo, sk,
       skins: availableSkins.map((x) => x.id + ':' + x.name),
       pp: ppOn, qth, qt: quotaInfo?.summaryText || '', dr: Boolean(cfg.desktopRunning),
       mp: getManualPose() || '', td: st.turnsDone || 0, wm: en.workMinutes || 0, hp: st.headpats || 0,
@@ -206,7 +196,7 @@ export function createSettingsPanel({
     lastSettingsSig = sig;
 
     const skinCardsHtml = availableSkins.map((item) => {
-      const sw = getSkinAccent(item.id).accent;
+      const sw = getSkinTokens(item.id, isLightTheme).accent;
       return '<button type="button" class="gps-skin-card ' + (sk === item.id ? 'active' : '') + '" data-gps-skin="' + esc(item.id) + '" title="' + esc(item.description || item.name) + '">' +
         '<span class="gps-skin-swatch" style="background:' + esc(sw) + '"></span>' +
         '<span>' + esc(item.name || item.id) + '</span>' +
@@ -394,32 +384,42 @@ export function createSettingsPanel({
           '</div>' +
         '</div>' +
         '<div class="gps-row">' +
-          '<div class="gps-row-info"><div class="gps-label">子代理夸夸与双簧演出</div><div class="gps-desc">子代理完成交接时摸头夸奖并在小分身头顶演出短对白</div></div>' +
-          '<div class="gps-toggle-pair">' +
-            '<span class="gps-toggle-item"><span>夸夸</span>' + toggleBtnHtml('data-gps-praise-toggle', pm, '子代理夸夸') + '</span>' +
-            '<span class="gps-toggle-item"><span>双簧</span>' + toggleBtnHtml('data-gps-subdlg-toggle', subDlgOn, '多分身双簧') + '</span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="gps-row">' +
-          '<div class="gps-row-info"><div class="gps-label">每次运行汇报 Token</div><div class="gps-desc">每轮执行结束时展示新输入/输出/缓存命中消耗统计</div></div>' +
-          toggleBtnHtml('data-gps-tok-toggle', trOn, '汇报 Token') +
-        '</div>' +
-        '<div class="gps-row">' +
-          '<div class="gps-row-info"><div class="gps-label">自动压缩桌宠播报</div><div class="gps-desc">检测到 Antimetro / 上下文自动压缩时展示轻量提示与瘦身动作，关闭则仅留痕面板</div></div>' +
-          toggleBtnHtml('data-gps-compact-toggle', cmpOn, '自动压缩桌宠播报') +
-        '</div>' +
-        '<div class="gps-row">' +
-          '<div class="gps-row-info"><div class="gps-label">低额度预警</div><div class="gps-desc">' + (qaOn ? ('模型 5h 或周额度低于 ' + qth + '% 时提醒') : '已关闭低额度提醒') + '</div></div>' +
-          '<div class="gps-inline">' +
-            '<div class="gps-seg">' +
-              '<button type="button" class="gps-btn ' + (qaOn && qth === 5 ? 'active' : '') + '" data-gps-qth="5">5%</button>' +
-              '<button type="button" class="gps-btn ' + (qaOn && qth === 10 ? 'active' : '') + '" data-gps-qth="10">10%</button>' +
-              '<button type="button" class="gps-btn ' + (qaOn && qth === 20 ? 'active' : '') + '" data-gps-qth="20">20%</button>' +
-              '<button type="button" class="gps-btn ' + (qaOn && qth === 30 ? 'active' : '') + '" data-gps-qth="30">30%</button>' +
+          '<details class="gps-subfold" data-gps-report-fold="1"' + (reportFoldOpen ? ' open' : '') + '>' +
+            '<summary>' +
+              '<span>状态播报与额度预警（夸夸 · Token · 自动压缩 · 低额度）</span>' +
+              '<span class="gps-desc" style="margin:0">' + (qaOn ? ('低额度<' + qth + '%') : '预警已关') + '</span>' +
+            '</summary>' +
+            '<div class="gps-subfold-body">' +
+              '<div class="gps-row" style="border-top:none;padding-top:2px">' +
+                '<div class="gps-row-info"><div class="gps-label">子代理夸夸与双簧演出</div><div class="gps-desc">子代理完成交接时摸头夸奖并在小分身头顶演出短对白</div></div>' +
+                '<div class="gps-toggle-pair">' +
+                  '<span class="gps-toggle-item"><span>夸夸</span>' + toggleBtnHtml('data-gps-praise-toggle', pm, '子代理夸夸') + '</span>' +
+                  '<span class="gps-toggle-item"><span>双簧</span>' + toggleBtnHtml('data-gps-subdlg-toggle', subDlgOn, '多分身双簧') + '</span>' +
+                '</div>' +
+              '</div>' +
+              '<div class="gps-row">' +
+                '<div class="gps-row-info"><div class="gps-label">每次运行汇报 Token</div><div class="gps-desc">每轮执行结束时展示新输入/输出/缓存命中消耗统计</div></div>' +
+                toggleBtnHtml('data-gps-tok-toggle', trOn, '汇报 Token') +
+              '</div>' +
+              '<div class="gps-row">' +
+                '<div class="gps-row-info"><div class="gps-label">自动压缩桌宠播报</div><div class="gps-desc">检测到 Antimetro / 上下文自动压缩时展示轻量提示与瘦身动作，关闭则仅留痕面板</div></div>' +
+                toggleBtnHtml('data-gps-compact-toggle', cmpOn, '自动压缩桌宠播报') +
+              '</div>' +
+              '<div class="gps-row">' +
+                '<div class="gps-row-info"><div class="gps-label">低额度预警</div><div class="gps-desc">' + (qaOn ? ('模型 5h 或周额度低于 ' + qth + '% 时提醒') : '已关闭低额度提醒') + '</div></div>' +
+                '<div class="gps-inline">' +
+                  '<div class="gps-seg">' +
+                    '<button type="button" class="gps-btn ' + (qaOn && qth === 5 ? 'active' : '') + '" data-gps-qth="5">5%</button>' +
+                    '<button type="button" class="gps-btn ' + (qaOn && qth === 10 ? 'active' : '') + '" data-gps-qth="10">10%</button>' +
+                    '<button type="button" class="gps-btn ' + (qaOn && qth === 20 ? 'active' : '') + '" data-gps-qth="20">20%</button>' +
+                    '<button type="button" class="gps-btn ' + (qaOn && qth === 30 ? 'active' : '') + '" data-gps-qth="30">30%</button>' +
+                  '</div>' +
+                  '<input type="number" class="gps-num" min="1" max="50" value="' + qth + '" title="自定义阈值 (1-50%)" data-gps-qinput="1" />' +
+                  toggleBtnHtml('data-gps-quota-toggle', qaOn, '低额度预警') +
+                '</div>' +
+              '</div>' +
             '</div>' +
-            '<input type="number" class="gps-num" min="1" max="50" value="' + qth + '" title="自定义阈值 (1-50%)" data-gps-qinput="1" />' +
-            toggleBtnHtml('data-gps-quota-toggle', qaOn, '低额度预警') +
-          '</div>' +
+          '</details>' +
         '</div>' +
       '</div>' +
 
@@ -609,6 +609,12 @@ export function createSettingsPanel({
     });
 
     /* Card 3 */
+    const reportFoldEl = sec.querySelector('[data-gps-report-fold]');
+    if (reportFoldEl) {
+      reportFoldEl.addEventListener('toggle', () => {
+        reportFoldOpen = reportFoldEl.open;
+      });
+    }
     sec.querySelector('[data-gps-cross-toggle]')?.addEventListener('click', (e) => {
       e.stopPropagation();
       patchSetting('approval', { crossSessionAlert: !crossOn });

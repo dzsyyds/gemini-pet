@@ -6,6 +6,7 @@ import {
   escHtml,
 } from './avatar.js';
 import { createSoundSynth } from './sound.js';
+import { applySkinTokens } from './skin-tokens.js';
 import {
   getNextAmbientDelayMs,
   canTriggerAmbient,
@@ -92,6 +93,9 @@ let chatWaiting = false;
 let chatStreamText = '';
 let chatAbortCtrl = null;
 let chatDraftText = '';
+let isComposingChat = false;
+let lastChatLogKey = '';
+let lastHostSync = { sleeping: null, active: null, attach: null, blacklist: '' };
 let panelW = 316;
 let panelH = 224;
 try {
@@ -145,9 +149,14 @@ function sendSettings(patch) {
 function pushHitRects() {
   const rects = [];
   const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
+  const stageHovered = Boolean(stageEl && stageEl.matches(':hover'));
   for (const sel of ['#approvalStack', '#dragHandle', '#chatPanel', '#petBody', '.toolbar', '.chibis']) {
     const el = document.querySelector(sel);
     if (!el) continue;
+    if (sel === '.toolbar') {
+      const op = parseFloat(getComputedStyle(el).opacity || '0');
+      if (!stageHovered && op < 0.05) continue;
+    }
     const r = el.getBoundingClientRect();
     if (Number.isFinite(r.left) && Number.isFinite(r.top) && r.width > 0 && r.height > 0) {
       rects.push({
@@ -159,6 +168,11 @@ function pushHitRects() {
     }
   }
   postHost({ type: 'hitRects', rects });
+}
+
+if (stageEl) {
+  stageEl.addEventListener('mouseenter', () => requestAnimationFrame(pushHitRects));
+  stageEl.addEventListener('mouseleave', () => requestAnimationFrame(pushHitRects));
 }
 
 async function loadSession(id) {
@@ -260,6 +274,8 @@ async function sendChatMessage(rawText) {
   if (!text || chatWaiting) return;
   sound.unlock();
   chatDraftText = '';
+  const curInp = document.getElementById('chatInput');
+  if (curInp) curInp.value = '';
   chatWaiting = true;
   chatStreamText = '';
   if (ambientExpireTimer) { clearTimeout(ambientExpireTimer); ambientExpireTimer = null; }
@@ -526,6 +542,10 @@ window.addEventListener('wheel', (e) => {
   const step = e.deltaY < 0 ? 0.08 : -0.08;
   currentScale = Math.max(0.6, Math.min(1.6, Math.round((currentScale + step) * 100) / 100));
   stageEl.style.transform = 'scale(' + currentScale + ')';
+  if (chatOpen) {
+    postHost({ type: 'chatOpen', open: true, panelHeight: Math.round(panelH * currentScale) });
+  }
+  requestAnimationFrame(pushHitRects);
   sendSettings({ scale: currentScale });
 }, { passive: false });
 
@@ -534,6 +554,7 @@ function render(state, force = false) {
   lastState = state;
   const cfg = state.settings || {};
   const staticFocus = Boolean(cfg.staticFocusMode);
+  applySkinTokens(stageEl, cfg.skin || 'default', false);
   if (typeof cfg.scale === 'number') {
     currentScale = cfg.scale;
     stageEl.style.transform = 'scale(' + currentScale + ')';
@@ -579,15 +600,35 @@ function render(state, force = false) {
     desktopTempUntil = nowTs + 8000;
   }
 
-  postHost({ type: 'sleepState', sleeping: baseStatus === 'sleeping' });
-  postHost({ type: 'agentState', active: Boolean(main.active) });
-  postHost({ type: 'syncAttach', attach: cfg.desktopAttach !== false });
+  const nextSleeping = baseStatus === 'sleeping';
+  const nextActive = Boolean(main.active);
+  const nextAttach = cfg.desktopAttach !== false;
+  if (lastHostSync.sleeping !== nextSleeping) {
+    lastHostSync.sleeping = nextSleeping;
+    postHost({ type: 'sleepState', sleeping: nextSleeping });
+  }
+  if (lastHostSync.active !== nextActive) {
+    lastHostSync.active = nextActive;
+    postHost({ type: 'agentState', active: nextActive });
+  }
+  if (lastHostSync.attach !== nextAttach) {
+    lastHostSync.attach = nextAttach;
+    postHost({ type: 'syncAttach', attach: nextAttach });
+  }
   if (Array.isArray(cfg.processBlacklist)) {
-    postHost({ type: 'syncBlacklist', list: cfg.processBlacklist });
+    const blSig = cfg.processBlacklist.join('|');
+    if (lastHostSync.blacklist !== blSig) {
+      lastHostSync.blacklist = blSig;
+      postHost({ type: 'syncBlacklist', list: cfg.processBlacklist });
+    }
   }
 
   const pendingList = Array.isArray(state.pendingConfirmations) ? state.pendingConfirmations : [];
   const topApproval = pendingList.find((x) => x.kind === 'approval');
+  stageEl.classList.toggle(
+    'idle-flat',
+    !chatOpen && !topApproval && !isDraggingHost && (baseStatus === 'idle' || baseStatus === 'bored' || baseStatus === 'sleeping')
+  );
   const aiActive = isAiActiveNow(nowTs);
   const isBusyWorking = aiActive || (main.active && baseStatus !== 'idle' && baseStatus !== 'bored' && baseStatus !== 'sleeping');
   const amb = state.ambientBubble && (!state.ambientBubble.expiresAt || nowTs < state.ambientBubble.expiresAt) ? state.ambientBubble : null;
@@ -776,7 +817,7 @@ function render(state, force = false) {
         '<div class="bhead"><span class="pill"><span class="pill-dot"></span>' + escHtml(label) + '</span>' +
         (isApproval ? '<span class="subcount">点击拉起窗口</span>' : subs.length ? '<span class="subcount">子代理×' + subs.length + '</span>' : '<span class="subcount">点击聊天</span>') +
         '</div>' +
-        '<div class="btext" id="bubbleClick">' + escHtml(cleanBubbleMsg) + '</div>' +
+        '<div class="btext" id="bubbleClick" title="' + escHtml(cleanBubbleMsg) + '">' + escHtml(cleanBubbleMsg) + '</div>' +
         chipsHtml +
         (main.praiseLine && !activeAmbient ? '<div class="bpraise">' + escHtml(String(main.praiseLine).replace(/\s*✦+/g, '').trim()) + '</div>' : '') +
       '</div>';
@@ -827,23 +868,67 @@ function render(state, force = false) {
     : '';
 
   const subSig = subs.map((x) => `${x.id}:${x.status}:${x.role || ''}:${x.actionText || ''}`).join('|') + '|' + (activeAmbient?.subagentLine || '');
+  const chatLogKey = JSON.stringify({
+    as: activeSessionId,
+    cm: chatMessages.length,
+    cw: chatWaiting,
+    on: Boolean(state.chatOnline),
+    cl: convList.map((c) => c.id + ':' + (c.title || '')),
+  });
   const visualKey = JSON.stringify({
     dg: isDraggingHost, rig: useDesktopRig, sk: cfg.skin || 'default',
-    co: chatOpen, cw: chatWaiting, cm: chatMessages.length, cs: chatStreamText, as: activeSessionId, pw: panelW, ph: panelH,
+    co: chatOpen, pw: panelW, ph: panelH,
     showBubble: Boolean(bubbleHtml), hasChips: Boolean(chipsHtml), abId: chipsHtml ? (activeAmbient?.id || '') : '',
     hasPraise: Boolean(main.praiseLine && !activeAmbient),
     pc: pendingList.map((x) => x.id + ':' + x.remindCount + ':' + x.canQuickAction),
     isApproval,
   });
 
-  if (visualKey === lastVisualKey && !chatOpen) {
+  if (visualKey === lastVisualKey) {
     const petsRowNow = stageEl.querySelector('.pets-row');
     const petBodyNow = document.getElementById('petBody');
     const dragElNow = document.getElementById('dragHandle');
-    if (petsRowNow && petBodyNow && (!bubbleHtml || dragElNow)) {
-      if (dragElNow) {
+    const chatPanelNow = document.getElementById('chatPanel');
+    const canPartial = petsRowNow && petBodyNow && (chatOpen ? Boolean(chatPanelNow) : (!bubbleHtml || Boolean(dragElNow)));
+    if (canPartial) {
+      if (chatOpen && chatPanelNow) {
+        const badgeEl = chatPanelNow.querySelector('.chat-badge');
+        if (badgeEl && badgeEl.textContent !== toneLabel) badgeEl.textContent = toneLabel;
+        const affEl = chatPanelNow.querySelector('.chat-aff');
+        const nextAff = '♥ ' + affinityLabel;
+        if (affEl && affEl.textContent !== nextAff) affEl.textContent = nextAff;
+        const inpEl = document.getElementById('chatInput');
+        if (inpEl) inpEl.disabled = chatWaiting;
+        const sendBtn = chatPanelNow.querySelector('.chat-send');
+        if (sendBtn) {
+          sendBtn.disabled = chatWaiting;
+          sendBtn.textContent = chatWaiting ? '…' : '↑';
+        }
+        if (chatLogKey !== lastChatLogKey) {
+          lastChatLogKey = chatLogKey;
+          const logEl = document.getElementById('chatLog');
+          if (logEl) {
+            logEl.innerHTML = msgsHtml + (chatWaiting ? '<div class="chat-msg pet streaming" id="chatStreamMsg">' + escHtml(chatStreamText || '…') + '</div>' : '');
+            scrollMessagesBottom();
+          }
+          const sessEl = document.getElementById('chatSessSel');
+          if (sessEl) {
+            sessEl.innerHTML = '<option value="">当前会话</option>' + sessionOpts;
+            sessEl.value = activeSessionId;
+          }
+        } else if (chatWaiting) {
+          const streamEl = document.getElementById('chatStreamMsg');
+          if (streamEl && streamEl.textContent !== (chatStreamText || '…')) {
+            streamEl.textContent = chatStreamText || '…';
+            scrollMessagesBottom();
+          }
+        }
+      } else if (dragElNow) {
         const btextEl = dragElNow.querySelector('.btext');
-        if (btextEl && btextEl.textContent !== cleanBubbleMsg) btextEl.textContent = cleanBubbleMsg;
+        if (btextEl && btextEl.textContent !== cleanBubbleMsg) {
+          btextEl.textContent = cleanBubbleMsg;
+          btextEl.title = cleanBubbleMsg;
+        }
         const pillEl = dragElNow.querySelector('.pill');
         if (pillEl) {
           const dotEl = pillEl.querySelector('.pill-dot');
@@ -908,6 +993,7 @@ function render(state, force = false) {
   }
   lastVisualKey = visualKey;
   lastSubKey = subSig;
+  lastChatLogKey = chatLogKey;
 
   stageEl.innerHTML =
     '<div class="toolbar">' +
@@ -1172,12 +1258,25 @@ function render(state, force = false) {
     const sel = document.getElementById('chatSessSel');
     if (sel) sel.addEventListener('change', (e) => loadSession(e.target.value));
     const inp = document.getElementById('chatInput');
-    if (inp) inp.addEventListener('input', (e) => { chatDraftText = e.target.value; });
+    if (inp) {
+      inp.addEventListener('input', (e) => { chatDraftText = e.target.value; });
+      inp.addEventListener('compositionstart', () => { isComposingChat = true; });
+      inp.addEventListener('compositionend', (e) => {
+        isComposingChat = false;
+        chatDraftText = e.target.value;
+      });
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && (e.isComposing || isComposingChat || e.keyCode === 229)) {
+          e.preventDefault();
+        }
+      });
+    }
     const form = document.getElementById('chatForm');
     if (form) {
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (isComposingChat) return;
         const v = document.getElementById('chatInput')?.value || '';
         sendChatMessage(v);
       });

@@ -11,6 +11,7 @@ import {
 import { createPixelProps } from './pixel-props.js';
 import { createRigPhysics } from './rig-physics.js';
 import { createSettingsPanel } from './settings-panel.js';
+import { applySkinTokens } from '../skin-tokens.js';
 import { createSoundSynth } from '../sound.js';
 import {
   getNextAmbientDelayMs,
@@ -173,12 +174,6 @@ export function mountComposerPet(spritesMap, initialState) {
     stackEl.className = 'gp-stack';
     stackEl.style.display = 'none';
 
-    const CHAT_SKIN_ACCENTS = {
-      default: { accent: '#8FA2FF', soft: 'rgba(143, 162, 255, 0.16)', ring: 'rgba(143, 162, 255, 0.45)', fg: '#0f172a' },
-      sakura: { accent: '#FF9EBB', soft: 'rgba(255, 158, 187, 0.18)', ring: 'rgba(255, 158, 187, 0.48)', fg: '#1f1020' },
-      cyber: { accent: '#5EEAD4', soft: 'rgba(94, 234, 212, 0.16)', ring: 'rgba(94, 234, 212, 0.45)', fg: '#06201e' },
-      moonlight: { accent: '#E8C987', soft: 'rgba(232, 201, 135, 0.18)', ring: 'rgba(232, 201, 135, 0.48)', fg: '#1e1608' },
-    };
     const SEND_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 13V3.5M8 3.5L3.8 7.7M8 3.5L12.2 7.7" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
     const chatPopEl = document.createElement('div');
@@ -187,7 +182,7 @@ export function mountComposerPet(spritesMap, initialState) {
     chatPopEl.innerHTML =
       '<div class="gp-chat-head">' +
         '<span class="gp-chat-title"><span class="gp-chat-dot"></span><span class="gp-chat-name">原版猫娘</span><span class="gp-chat-aff"></span></span>' +
-        '<button type="button" class="gp-chat-close" title="收起" aria-label="收起">×</button>' +
+        '<button type="button" class="gp-chat-close" title="收起 (Esc)" aria-label="收起">×</button>' +
       '</div>' +
       '<div class="gp-chat-body">点我聊聊近况，或直接输入 <code class="gp-cmd">/pat</code> <code class="gp-cmd">/loaf</code> <code class="gp-cmd">/sleep</code></div>' +
       '<form class="gp-chat-form">' +
@@ -203,13 +198,17 @@ export function mountComposerPet(spritesMap, initialState) {
     for (const evName of ['mousedown', 'click', 'dblclick', 'contextmenu']) {
       chatPopEl.addEventListener(evName, (e) => { e.stopPropagation(); });
     }
+    chatPopEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !e.isComposing && chatPopOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        setChatPopOpen(false);
+      }
+    });
 
     function syncChatPopAccent() {
-      const tok = CHAT_SKIN_ACCENTS[currentState?.settings?.skin || 'default'] || CHAT_SKIN_ACCENTS.default;
-      chatPopEl.style.setProperty('--pet-accent', tok.accent);
-      chatPopEl.style.setProperty('--pet-accent-soft', tok.soft);
-      chatPopEl.style.setProperty('--pet-accent-ring', tok.ring);
-      chatPopEl.style.setProperty('--pet-accent-fg', tok.fg);
+      const sk = currentState?.settings?.skin || 'default';
+      const tok = applySkinTokens(chatPopEl, sk, false);
       toastEl.style.setProperty('--pet-accent', tok.accent);
     }
     function syncSendReady() {
@@ -455,7 +454,12 @@ export function mountComposerPet(spritesMap, initialState) {
       aiMoodText = '';
       aiMoodUntil = 0;
       if (chatPopSendEl) chatPopSendEl.disabled = true;
-      if (chatPopBodyEl) chatPopBodyEl.textContent = '我: ' + val + '\n\nGemini 娘: …';
+      if (chatPopBodyEl) {
+        chatPopBodyEl.innerHTML =
+          '<div class="gp-chat-q">我: ' + esc(val) + '</div>' +
+          '<div class="gp-chat-a" data-gp-stream="1">…</div>';
+        chatPopBodyEl.scrollTop = chatPopBodyEl.scrollHeight;
+      }
       if (chatPopInputEl) chatPopInputEl.value = '';
       syncSendReady();
       render(true);
@@ -1031,7 +1035,10 @@ export function mountComposerPet(spritesMap, initialState) {
         const cleanToastLine = String(toastLine || '').replace(/\s*✦+/g, '').trim();
         toastEl.style.display = '';
         toastEl.setAttribute('data-mood', toastMood);
-        if (toastTxtEl.textContent !== cleanToastLine) toastTxtEl.textContent = cleanToastLine;
+        if (toastTxtEl.textContent !== cleanToastLine) {
+          toastTxtEl.textContent = cleanToastLine;
+          toastTxtEl.title = cleanToastLine;
+        }
         const chips = showAmbient && Array.isArray(activeAmbient?.chips) ? activeAmbient.chips : [];
         if (chips.length) {
           toastChipsEl.style.display = '';
@@ -1203,11 +1210,17 @@ export function mountComposerPet(spritesMap, initialState) {
     }
     scheduleAmbient();
 
+    let moTimer = null;
     const mo = new MutationObserver(() => {
       if (!isAlive()) { destroySelf(); return; }
-      sweepForeignDocks();
-      if (!dock.isConnected) render(true);
-      if (!rigPhysics.isDragging() && isSettingsDialogOpen()) settingsPanel.ensureSettingsMounted();
+      if (moTimer) return;
+      moTimer = setTimeout(() => {
+        moTimer = null;
+        if (!isAlive()) { destroySelf(); return; }
+        sweepForeignDocks();
+        if (!dock.isConnected) render(true);
+        if (!rigPhysics.isDragging() && isSettingsDialogOpen()) settingsPanel.ensureSettingsMounted();
+      }, 120);
     });
     mo.observe(document.body, { childList: true, subtree: true });
 
@@ -1255,6 +1268,7 @@ export function mountComposerPet(spritesMap, initialState) {
       try { window.removeEventListener('focus', reportTelemetry); } catch {}
       try { window.removeEventListener('blur', reportTelemetry); } catch {}
       try { rigPhysics.cleanup(); } catch {}
+      try { if (moTimer) clearTimeout(moTimer); } catch {}
       try { mo.disconnect(); } catch {}
       try { if (boundInputBox) boundInputBox.removeEventListener('input', onComposerInput, true); } catch {}
       try { dock.removeAttribute('data-gp-live'); dock.remove(); } catch {}
@@ -1320,19 +1334,34 @@ export function mountComposerPet(spritesMap, initialState) {
           sound.play(ev.mood === 'redhot' || ev.mood === 'puffed' ? 'ANGRY' : 'CHIME');
         } else if (ev.type === 'delta' && ev.text) {
           chatStreamBuf += ev.text;
-          if (chatPopBodyEl) chatPopBodyEl.textContent = chatStreamBuf;
+          if (chatPopBodyEl) {
+            const streamEl = chatPopBodyEl.querySelector('[data-gp-stream="1"]');
+            if (streamEl) streamEl.textContent = chatStreamBuf;
+            else chatPopBodyEl.textContent = chatStreamBuf;
+            chatPopBodyEl.scrollTop = chatPopBodyEl.scrollHeight;
+          }
         } else if (ev.type === 'done') {
           chatWaiting = false;
           if (chatPopSendEl) chatPopSendEl.disabled = false;
           const finalTxt = String(ev.text || chatStreamBuf || '').trim();
-          if (chatPopBodyEl && finalTxt) chatPopBodyEl.textContent = finalTxt;
+          if (chatPopBodyEl && finalTxt) {
+            const streamEl = chatPopBodyEl.querySelector('[data-gp-stream="1"]');
+            if (streamEl) streamEl.textContent = finalTxt;
+            else chatPopBodyEl.textContent = finalTxt;
+            chatPopBodyEl.scrollTop = chatPopBodyEl.scrollHeight;
+          }
           if (ev.mood && finalTxt) setAiMoodState(ev.mood, finalTxt, 5600);
           else render(true);
           sound.play('SPARKLE');
         } else if (ev.type === 'error') {
           chatWaiting = false;
           if (chatPopSendEl) chatPopSendEl.disabled = false;
-          if (chatPopBodyEl) chatPopBodyEl.textContent = '刚刚走神了一下，再说一遍好不好喵~';
+          if (chatPopBodyEl) {
+            const streamEl = chatPopBodyEl.querySelector('[data-gp-stream="1"]');
+            if (streamEl) streamEl.textContent = '刚刚走神了一下，再说一遍好不好喵~';
+            else chatPopBodyEl.textContent = '刚刚走神了一下，再说一遍好不好喵~';
+            chatPopBodyEl.scrollTop = chatPopBodyEl.scrollHeight;
+          }
           setAiMoodState('', '', 0);
         }
       },

@@ -94,6 +94,10 @@ const desktopHtml = `<!doctype html>
       user-select: none;
     }
     #stage {
+      --pet-accent: #8FA2FF;
+      --pet-accent-soft: rgba(143, 162, 255, 0.18);
+      --pet-accent-ring: rgba(143, 162, 255, 0.45);
+      --pet-accent-fg: #0f172a;
       width: 100%;
       height: 100%;
       display: flex;
@@ -106,10 +110,20 @@ const desktopHtml = `<!doctype html>
       transform-origin: bottom center;
       transition: transform 0.12s ease-out;
     }
+    #stage.power-save .bubble,
+    #stage.power-save .chat-panel,
+    #stage.power-save .conf-card,
+    #stage.idle-flat:not(:hover) .bubble,
+    #stage.idle-flat:not(:hover) .conf-card {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      background: rgba(24, 24, 27, 0.96);
+    }
     .toolbar {
       display: flex;
       gap: 2px;
       opacity: 0;
+      pointer-events: none;
       transition: opacity 0.18s;
       margin-bottom: 4px;
       background: rgba(24, 24, 27, 0.90);
@@ -117,15 +131,15 @@ const desktopHtml = `<!doctype html>
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.10);
     }
-    #stage:hover .toolbar { opacity: 1; }
+    #stage:hover .toolbar { opacity: 1; pointer-events: auto; }
     .tbtn {
       background: transparent;
       border: none;
-      color: #d4d4d8;
+      color: #f4f4f5;
       font-size: 11px;
       padding: 2px 5px;
       cursor: pointer;
-      border-radius: 6px;
+      border-radius: 7px;
     }
     .tbtn:hover { background: rgba(255, 255, 255, 0.10); color: #fff; }
     .bubble {
@@ -159,7 +173,7 @@ const desktopHtml = `<!doctype html>
       width: 5px;
       height: 5px;
       border-radius: 999px;
-      background: #a1a1aa;
+      background: var(--pet-accent);
       flex-shrink: 0;
     }
     .subcount { font-size: 10.5px; color: #71717a; }
@@ -174,6 +188,8 @@ const desktopHtml = `<!doctype html>
       -webkit-line-clamp: 3;
       -webkit-box-orient: vertical;
       overflow: hidden;
+      word-break: break-word;
+      overflow-wrap: anywhere;
     }
     .bpraise { font-size: 11px; color: #a1a1aa; margin-top: 4px; line-height: 1.4; }
     .chat-panel {
@@ -206,7 +222,7 @@ const desktopHtml = `<!doctype html>
       flex-shrink: 0;
     }
     .chat-aff {
-      color: rgba(226, 232, 248, 0.52);
+      color: #a1a1aa;
       font-size: 11px;
       font-weight: 400;
       flex-shrink: 0;
@@ -217,7 +233,7 @@ const desktopHtml = `<!doctype html>
       background: rgba(255, 255, 255, 0.05);
       color: #EEF0F8;
       border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 8px;
+      border-radius: 10px;
       font-size: 11px;
       padding: 2px 6px;
       outline: none;
@@ -265,9 +281,9 @@ const desktopHtml = `<!doctype html>
     }
     .chat-msg.me {
       align-self: flex-end;
-      background: rgba(143, 162, 255, 0.22);
-      border: 1px solid rgba(143, 162, 255, 0.35);
-      color: #F2F4FB;
+      background: var(--pet-accent-soft);
+      border: 1px solid var(--pet-accent-ring);
+      color: #F3F5FB;
     }
     .chat-msg.pet {
       align-self: flex-start;
@@ -288,8 +304,8 @@ const desktopHtml = `<!doctype html>
       transition: border-color 0.16s ease, box-shadow 0.16s ease;
     }
     .chat-foot:focus-within {
-      border-color: rgba(143, 162, 255, 0.45);
-      box-shadow: 0 0 0 2px rgba(143, 162, 255, 0.16);
+      border-color: var(--pet-accent-ring);
+      box-shadow: 0 0 0 2px var(--pet-accent-soft);
     }
     .chat-input {
       flex: 1;
@@ -309,10 +325,10 @@ const desktopHtml = `<!doctype html>
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background: #8FA2FF;
-      color: #0f172a;
+      background: var(--pet-accent);
+      color: var(--pet-accent-fg);
       border: none;
-      border-radius: 8px;
+      border-radius: 7px;
       padding: 0;
       font-size: 13px;
       font-weight: 700;
@@ -324,7 +340,7 @@ const desktopHtml = `<!doctype html>
       right: 2px;
       top: 2px;
       font-size: 10px;
-      color: #94a3b8;
+      color: #a1a1aa;
       cursor: nesw-resize;
       padding: 2px;
       line-height: 1;
@@ -403,7 +419,7 @@ const desktopHtml = `<!doctype html>
     }
     .conf-kind.plan {
       background: rgba(161, 161, 170, 0.14);
-      color: #e4e4e7;
+      color: #f4f4f5;
       border-color: rgba(255, 255, 255, 0.14);
     }
     .conf-kind.done {

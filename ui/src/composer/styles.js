@@ -91,8 +91,8 @@ export const COMPOSER_CSS = `
 @keyframes gpPatHand { 0%,100% { transform: translateY(0px) rotate(-6deg); } 40%,55% { transform: translateY(5px) rotate(4deg); } }
 @keyframes gpHeartRise { 0% { opacity: 0; transform: translateY(4px) scale(0.7); } 45% { opacity: 1; } 100% { opacity: 0; transform: translateY(-18px) scale(1.18); } }
 @keyframes gpToastPop {
-  0% { opacity: 0; transform: translateX(calc(50% - 40px)) translateY(4px); }
-  100% { opacity: 1; transform: translateX(calc(50% - 40px)) translateY(0); }
+  0% { opacity: 0; transform: translateY(4px); }
+  100% { opacity: 1; transform: translateY(0); }
 }
 #ag-gemini-pet-dock {
   position: absolute;
@@ -135,8 +135,15 @@ export const COMPOSER_CSS = `
   font-variant-numeric: tabular-nums;
   white-space: normal;
   word-break: break-word;
-  transform: translateX(calc(50% - 40px));
+  overflow-wrap: anywhere;
   animation: gpToastPop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#ag-gemini-pet-dock .gp-toast[data-mood="warn"] {
+  border-color: rgba(245, 158, 11, 0.42);
+  background: rgba(24, 24, 27, 0.94);
+}
+#ag-gemini-pet-dock .gp-toast[data-mood="warn"] .gp-toast-dot {
+  background: #fbbf24;
 }
 #ag-gemini-pet-dock .gp-toast-row {
   display: flex;
@@ -373,6 +380,8 @@ export const COMPOSER_CSS = `
   --gps-danger-bg: rgba(248, 113, 113, 0.14);
   --gps-danger-bg-hover: rgba(248, 113, 113, 0.24);
   --gps-danger-fg: #FCA5A5;
+  --gps-swatch-ring: rgba(255, 255, 255, 0.14);
+  container-type: inline-size;
   margin-top: 16px;
   padding: 0;
   border: none;
@@ -397,6 +406,7 @@ export const COMPOSER_CSS = `
   --gps-danger-bg: rgba(239, 68, 68, 0.10);
   --gps-danger-bg-hover: rgba(239, 68, 68, 0.18);
   --gps-danger-fg: #DC2626;
+  --gps-swatch-ring: rgba(0, 0, 0, 0.14);
 }
 #ag-gemini-pet-settings-sec * {
   box-sizing: border-box;
@@ -552,7 +562,7 @@ export const COMPOSER_CSS = `
   height: 10px;
   border-radius: 999px;
   flex-shrink: 0;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14);
+  box-shadow: 0 0 0 2px var(--gps-swatch-ring);
 }
 #ag-gemini-pet-settings-sec .gps-seg {
   display: inline-flex;
@@ -796,6 +806,32 @@ export const COMPOSER_CSS = `
   opacity: 1;
   color: var(--gps-danger-fg);
 }
+#ag-gemini-pet-settings-sec .gps-skin-card:focus-visible,
+#ag-gemini-pet-settings-sec .gps-btn:focus-visible,
+#ag-gemini-pet-settings-sec .gps-ghost-btn:focus-visible,
+#ag-gemini-pet-settings-sec .gps-toggle:focus-visible,
+#ag-gemini-pet-settings-sec .gps-fact-del:focus-visible,
+#ag-gemini-pet-settings-sec .gps-subfold > summary:focus-visible {
+  outline: 2px solid var(--pet-accent);
+  outline-offset: 2px;
+}
+@container (max-width: 520px) {
+  #ag-gemini-pet-settings-sec .gps-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  #ag-gemini-pet-settings-sec .gps-dual {
+    grid-template-columns: 1fr;
+  }
+  #ag-gemini-pet-settings-sec .gps-toggle-pair {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+  #ag-gemini-pet-settings-sec .gps-seg {
+    max-width: 100%;
+  }
+}
 #ag-gemini-pet-dock .gp-toast {
   pointer-events: auto;
   cursor: pointer;
@@ -886,6 +922,17 @@ export const COMPOSER_CSS = `
   user-select: text;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
+}
+#ag-gemini-pet-dock .gp-chat-q {
+  font-size: 12px;
+  color: rgba(226, 232, 248, 0.72);
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+#ag-gemini-pet-dock .gp-chat-a {
+  color: #EEF0F8;
 }
 #ag-gemini-pet-dock .gp-cmd {
   display: inline-block;
