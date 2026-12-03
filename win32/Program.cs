@@ -109,6 +109,10 @@ internal sealed class PetForm : Form
     private bool _isSleeping;
     private bool _agentActive;
     private bool _powerSaveSent;
+    private bool _hasLastCursorPt;
+    private Point _lastCursorPt;
+    private Point _lastCursorFormLoc;
+    private readonly Dictionary<string, string> _lastWebPayloadByType = new(StringComparer.Ordinal);
 
     private bool _manualDragging;
     private Point _dragStartCursor;
@@ -401,7 +405,7 @@ internal sealed class PetForm : Form
         if (shouldPowerSave != _powerSaveSent)
         {
             _powerSaveSent = shouldPowerSave;
-            SendToWeb(new { type = "powerSave", active = shouldPowerSave });
+            SendToWebDedup("powerSave", new { type = "powerSave", active = shouldPowerSave });
         }
 
         if (!shouldPowerSave && Visible && !_hiddenByFullscreen && !_hiddenByBlacklist)
@@ -841,6 +845,7 @@ internal sealed class PetForm : Form
         }
         else if (IsReasonableLocation(Location))
         {
+            ClampToWorkArea();
             _lastValidLocation = Location;
             SavePosition();
         }
@@ -1035,18 +1040,17 @@ internal sealed class PetForm : Form
             _isPeeking = false;
             Location = new Point(wa.Right - Width - 20, Top);
         }
-        SendToWeb(new { type = "peekState", peeking = _isPeeking });
+        SendToWebDedup("peekState", new { type = "peekState", peeking = _isPeeking });
     }
 
     private void ApplyDynamicWindowHeight(bool activate)
     {
-        Rectangle wa = Screen.FromControl(this).WorkingArea;
+        Rectangle wa = Screen.FromPoint(new Point(Left + Width / 2, Top + Height / 2)).WorkingArea;
         int bottom = Bottom;
         int extra = (_chatOpen ? Math.Max(190, _chatPanelHeight) : 0) + (_stackHeight > 0 ? _stackHeight : 0);
         int targetH = extra > 0 ? Math.Max(DefaultHeight, Math.Min(640, extra + 225)) : DefaultHeight;
-        int newTop = _chatOpen
-            ? Math.Max(wa.Top, bottom - targetH)
-            : Math.Max(wa.Top - (targetH / 3), Math.Min(wa.Bottom - 80, bottom - targetH));
+        int maxTop = Math.Max(wa.Top, wa.Bottom - Math.Min(targetH, 80));
+        int newTop = Math.Max(wa.Top, Math.Min(maxTop, bottom - targetH));
         if (Height != targetH) Height = targetH;
         if (Top != newTop) Top = newTop;
         if (activate)
@@ -1086,9 +1090,9 @@ internal sealed class PetForm : Form
         }
         Rectangle wa = Screen.FromPoint(new Point(Left + Width / 2, Top + Height / 2)).WorkingArea;
         int minX = wa.Left - (Width / 4);
-        int maxX = wa.Right - (Width * 3 / 4);
+        int maxX = Math.Max(minX, wa.Right - (Width * 3 / 4));
         int minY = wa.Top;
-        int maxY = wa.Bottom - 80;
+        int maxY = Math.Max(minY, wa.Bottom - 80);
         int nx = Math.Max(minX, Math.Min(maxX, Left));
         int ny = Math.Max(minY, Math.Min(maxY, Top));
         if (nx != Left || ny != Top) SetLocationSafe(new Point(nx, ny));
@@ -1109,19 +1113,41 @@ internal sealed class PetForm : Form
     private void PushCursorToWebView(Point p)
     {
         if (!_webReady || !Visible) return;
+        Point curLoc = Location;
+        if (_hasLastCursorPt && curLoc == _lastCursorFormLoc &&
+            Math.Abs(p.X - _lastCursorPt.X) < 2 && Math.Abs(p.Y - _lastCursorPt.Y) < 2)
+        {
+            return;
+        }
+        _hasLastCursorPt = true;
+        _lastCursorPt = p;
+        _lastCursorFormLoc = curLoc;
+
         float cx = Left + (Width / 2f);
         float cy = Top + (Height * 0.62f);
         float dx = p.X - cx;
         float dy = p.Y - cy;
         float dist = (float)Math.Sqrt(dx * dx + dy * dy);
-        float ex = 0f, ey = 0f;
+        double ex = 0, ey = 0;
         if (dist > 1f && dist < 720f)
         {
             float factor = Math.Min(1f, dist / 240f);
-            ex = (dx / dist) * 2.5f * factor;
-            ey = (dy / dist) * 1.9f * factor;
+            ex = Math.Round((dx / dist) * 2.5f * factor, 2);
+            ey = Math.Round((dy / dist) * 1.9f * factor, 2);
         }
-        SendToWeb(new { type = "cursor", dx = ex, dy = ey });
+        SendToWebDedup("cursor", new { type = "cursor", dx = ex, dy = ey });
+    }
+
+    private void SendToWebDedup(string key, object obj)
+    {
+        if (!_webReady) return;
+        string json = JsonSerializer.Serialize(obj);
+        if (_lastWebPayloadByType.TryGetValue(key, out string? prev) && string.Equals(prev, json, StringComparison.Ordinal))
+        {
+            return;
+        }
+        _lastWebPayloadByType[key] = json;
+        try { _webView.CoreWebView2.PostWebMessageAsJson(json); } catch { }
     }
 
     private void SendToWeb(object obj)
@@ -1236,6 +1262,9 @@ internal sealed class PetForm : Form
             _webView.CoreWebView2.NavigationCompleted += (_, _) =>
             {
                 _webReady = true;
+                _lastWebPayloadByType.Clear();
+                _hasLastCursorPt = false;
+                _powerSaveSent = false;
                 _tickTimer.Start();
             };
             _webView.CoreWebView2.Navigate(_url);
