@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
+import { classifyConfirmationRisk } from './risk-classifier.mjs';
 
 export const PROJECT_PALETTE = [
   '#38bdf8',
@@ -157,6 +159,16 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
       ? existing.nextRemindAt
       : (kind === 'approval' && remindSec > 0 ? visibleAfterAt + remindSec * 1000 : 0);
 
+    const risk = classifyConfirmationRisk({
+      kind,
+      toolName: input.toolName || '',
+      summary: input.summary || existing?.summary || '',
+      command: input.command || '',
+    });
+    const confirmToken = sameActive && existing?.confirmToken
+      ? existing.confirmToken
+      : crypto.randomBytes(6).toString('hex');
+
     const entry = {
       id: `conf:${sessionId}`,
       sessionId,
@@ -177,6 +189,10 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
       nextRemindAt,
       canQuickAction: Boolean(input.canQuickAction ?? existing?.canQuickAction ?? false),
       turnKey,
+      riskLevel: risk.riskLevel,
+      riskReasons: risk.riskReasons,
+      requiresDoubleConfirm: risk.riskLevel === 'high',
+      confirmToken,
     };
 
     entries.set(sessionId, entry);

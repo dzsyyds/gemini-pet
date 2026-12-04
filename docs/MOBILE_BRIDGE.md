@@ -86,10 +86,14 @@
   {
     "decision": "allow",
     "source": "phone",
-    "note": "可选备注"
+    "note": "可选备注",
+    "ackHighRisk": false,
+    "confirmToken": "高危二次确认令牌（可选）"
   }
   ```
   `decision` 取值：`"allow"` | `"reject"` | `"dismiss"`。
+- **高危审批二次确认**：当待确认项 `riskLevel === "high"`（如 `rm -rf`、`git push --force`、`irm | iex`、敏感凭据路径）且远程下发 `"allow"` 时，未携带 `ackHighRisk: true` 或匹配 `confirmToken` 将返回 `409`：
+  `{"ok":false,"error":"high_risk_confirmation_required","id":"...","riskLevel":"high","riskReasons":[...],"confirmToken":"..."}`（`"reject"` / `"dismiss"` 永远直接放行）。
 - **返回体**：
   - 成功经 CDP 执行并销账：`{"ok":true,"id":"...","source":"phone","acted":true,"decision":"allow"}`（同时桌面桌宠自动播庆祝动画与轻音效）；
   - 60 秒内重复点击（弱网幂等）：`{"ok":true,"alreadyResolved":true,"id":"...","decision":"allow","acted":true}`；

@@ -1298,11 +1298,11 @@ function resolveActionTargetId(entry) {
   return targets.length === 1 ? String(targets[0].targetId || '') : '';
 }
 
-function resolveTargetApprovals(targetId, primarySessionId) {
+function resolveTargetApprovals(targetId, primarySessionId, kind = 'approval') {
   if (primarySessionId) confirmationStore.resolveBySession(primarySessionId);
   if (!targetId) return;
   confirmationStore.resolveBySession('target:' + targetId);
-  if (entry.kind === 'approval') {
+  if (kind === 'approval') {
     for (const item of confirmationStore.getSnapshot().items) {
       if (item.kind === 'approval' && item.targetId === targetId) {
         confirmationStore.resolveBySession(item.sessionId);
@@ -1316,7 +1316,7 @@ async function handleConfirmationAction(id, decision) {
   if (!entry) return { ok: false, error: 'not_found' };
   const cleanDecision = decision === 'reject' ? 'reject' : 'allow';
   if (entry.canQuickAction && process.env.GEMINI_PET_MOCK_CDP_CLICK === '1') {
-    resolveTargetApprovals(entry.targetId, entry.sessionId);
+    resolveTargetApprovals(entry.targetId, entry.sessionId, entry.kind);
     broadcastState();
     return { ok: true, acted: true, decision: cleanDecision, mockCdp: true };
   }
@@ -1325,7 +1325,7 @@ async function handleConfirmationAction(id, decision) {
     const res = await composerBridge.tryClickApproval(targetId, cleanDecision, entry.kind);
     if (res?.clicked) {
       if (entry.kind === 'approval') {
-        resolveTargetApprovals(targetId, entry.sessionId);
+        resolveTargetApprovals(targetId, entry.sessionId, entry.kind);
       } else {
         confirmationStore.resolveBySession(entry.sessionId);
       }
@@ -1346,7 +1346,10 @@ function pruneRecentlyResolved(now = Date.now()) {
   }
 }
 
-async function handleRemoteConfirmationResolve(confId, { decision, source = 'phone', note = '' } = {}) {
+async function handleRemoteConfirmationResolve(
+  confId,
+  { decision, source = 'phone', note = '', ackHighRisk = false, confirmToken = '' } = {}
+) {
   const now = Date.now();
   const cleanDecision = String(decision || '').trim().toLowerCase();
   const cleanSource = ['phone', 'desktop', 'in_app'].includes(String(source || '').trim().toLowerCase())
@@ -1378,9 +1381,37 @@ async function handleRemoteConfirmationResolve(confId, { decision, source = 'pho
     return { status: 200, body: { ok: true, id: confId, ...rec } };
   }
 
+  const needsHighRiskDoubleConfirm =
+    entry.riskLevel === 'high' &&
+    cleanDecision === 'allow' &&
+    (cleanSource === 'phone' || Boolean(userPresence.away));
+  const highRiskVerified =
+    Boolean(ackHighRisk) ||
+    (Boolean(confirmToken) && String(confirmToken).trim() === String(entry.confirmToken || ''));
+
+  if (needsHighRiskDoubleConfirm && !highRiskVerified) {
+    return {
+      status: 409,
+      body: {
+        ok: false,
+        error: 'high_risk_confirmation_required',
+        id: confId,
+        riskLevel: 'high',
+        riskReasons: Array.isArray(entry.riskReasons) ? entry.riskReasons : [],
+        confirmToken: entry.confirmToken || '',
+      },
+    };
+  }
+
   const actionRes = await handleConfirmationAction(confId, cleanDecision);
   if (actionRes.acted) {
-    const rec = { decision: cleanDecision, source: cleanSource, acted: true, ts: now };
+    const rec = {
+      decision: cleanDecision,
+      source: cleanSource,
+      acted: true,
+      highRiskAcked: needsHighRiskDoubleConfirm ? true : undefined,
+      ts: now,
+    };
     recentlyResolvedConfs.set(confId, rec);
     if (cleanSource === 'phone' && typeof ambientBrain !== 'undefined' && ambientBrain) {
       ambientBrain.publishSystemBubble(
@@ -2170,6 +2201,8 @@ const server = http.createServer(async (req, res) => {
           decision: body.decision,
           source: body.source,
           note: body.note,
+          ackHighRisk: Boolean(body.ackHighRisk),
+          confirmToken: typeof body.confirmToken === 'string' ? body.confirmToken : '',
         });
         res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(respBody));
