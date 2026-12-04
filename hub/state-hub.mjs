@@ -1298,21 +1298,7 @@ function syncConfirmationContext() {
     } else if (!t.visibleApproval?.found) {
       confirmationStore.resolveBySession('target:' + tid);
     }
-    if ((t.sidebarPendingCount || 0) > 0 && !t.visibleApproval?.found && !matchedEntries.length) {
-      confirmationStore.upsert({
-        sessionId: 'sidebar:' + tid,
-        kind: 'plan_review',
-        projectName: normalizeProjectName('', t.title),
-        sessionTitle: '后台会话标签',
-        summary: `侧边栏有 ${t.sidebarPendingCount} 个对话等待处理`,
-        targetId: tid,
-        windowTitle: t.title || '',
-        isSidebarTab: true,
-        isBackground: true,
-      });
-    } else if (!t.sidebarPendingCount) {
-      confirmationStore.resolveBySession('sidebar:' + tid);
-    }
+    confirmationStore.resolveBySession('sidebar:' + tid);
   }
 
   confirmationStore.syncContext({
