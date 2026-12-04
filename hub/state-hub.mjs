@@ -16,6 +16,7 @@ import { createAntigravityAdapter } from './adapters/antigravity-adapter.mjs';
 import { createBridgeSseHub } from './bridge-sse.mjs';
 import { createLoopGuard } from './sentinel/loop-guard.mjs';
 import { createContextSense } from './sentinel/context-sense.mjs';
+import { createAfkHandover } from './duty/afk-handover.mjs';
 import {
   TONE_PRESETS,
   computeAffinity,
@@ -254,7 +255,9 @@ const sseClients = new Set();
 const bridgeSseHub = createBridgeSseHub({ maxBuffer: 64, ttlMs: 120000, maxClients: 16 });
 const loopGuard = createLoopGuard();
 const contextSense = createContextSense();
+const afkHandover = createAfkHandover();
 let lastSentinelDigest = '';
+let lastDutyDigest = '';
 let lastQuotaAlert = { active: false, message: '', updatedAt: 0 };
 let userPresence = { away: false, idleSec: 0, updatedAt: 0 };
 const recentlyResolvedConfs = new Map();
@@ -491,6 +494,7 @@ function recordCompactEvent(conv, info = {}) {
   if (compactHistory.length > 10) compactHistory.length = 10;
   lastCompactEvent = item;
   contextSense.recordCompaction({ now });
+  afkHandover.recordEvent('compaction', summary || '上下文压缩', now);
   broadcastState();
 }
 
@@ -530,6 +534,7 @@ function parseTranscriptIncremental(conv) {
         contextTokens: Number(c.turnInputTokens || 0) + Number(c.turnOutputTokens || 0),
         contextWindow: 0,
       });
+      afkHandover.recordEvent('task_done', c.lastWorkSummary || c.actionText || '完成一轮任务');
       confirmationStore.upsert({
         sessionId: c.id,
         kind: 'turn_done',
@@ -696,7 +701,11 @@ function handleHookEvent(payload) {
           error: String(payload.error),
           now,
         });
+        if (/npm test|vitest|jest|pytest|dotnet test|go test|cargo test|node --test/i.test(toolCmd)) {
+          afkHandover.recordEvent('test_fail', toolCmd || String(payload.error), now);
+        }
         if (lgSnap?.state === 'ALERT' && lgSnap.diagnosis) {
+          afkHandover.recordEvent('loop_alert', lgSnap.diagnosis, now);
           notifyAwayWebhook('死循环打转告警', lgSnap.diagnosis);
         }
       } else {
@@ -705,6 +714,9 @@ function handleHookEvent(payload) {
           loopGuard.recordEvent({ type: 'edit', filePath: toolFile, contentHash, now });
         } else if (toolCmd) {
           loopGuard.recordEvent({ command: toolCmd, exitCode: 0, now });
+          if (/npm test|vitest|jest|pytest|dotnet test|go test|cargo test|node --test/i.test(toolCmd)) {
+            afkHandover.recordEvent('test_pass', toolCmd, now);
+          }
         }
         const desc = describeTool(tc.name, tc.args || {});
         if (desc) {
@@ -886,6 +898,7 @@ function buildSnapshot() {
       context: ctxSnap,
       digest: sentinelDigest,
     },
+    duty: afkHandover.getSnapshot(),
     ambientBubble: typeof ambientBrain !== 'undefined' && ambientBrain ? ambientBrain.getActiveBubble(now) : null,
     ambientStats: typeof ambientBrain !== 'undefined' && ambientBrain ? ambientBrain.getStats(now) : null,
     stats: { ...stats },
@@ -1032,6 +1045,11 @@ function broadcastState() {
     if (nextSentinelDigest && nextSentinelDigest !== lastSentinelDigest) {
       lastSentinelDigest = nextSentinelDigest;
       emitBridgeEvent('sentinel_updated', { ts: b.ts, sentinel: snapshot.sentinel });
+    }
+    const nextDutyDigest = snapshot?.duty?.digest || '';
+    if (nextDutyDigest && nextDutyDigest !== lastDutyDigest) {
+      lastDutyDigest = nextDutyDigest;
+      emitBridgeEvent('duty_updated', { ts: b.ts, duty: snapshot.duty });
     }
   }
 }
@@ -1525,6 +1543,13 @@ async function handleRemoteConfirmationResolve(
       ts: now,
     };
     recentlyResolvedConfs.set(confId, rec);
+    if (cleanSource === 'phone' || userPresence.away) {
+      afkHandover.recordEvent(
+        cleanDecision === 'allow' ? 'mobile_approved' : 'mobile_denied',
+        entry.summary || confId,
+        now
+      );
+    }
     if (cleanSource === 'phone' && typeof ambientBrain !== 'undefined' && ambientBrain) {
       ambientBrain.publishSystemBubble(
         cleanDecision === 'allow'
@@ -1617,6 +1642,12 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
           recordInteraction(cmd.kind, cmd.detail);
         } else if (cmd.type === 'sentinelSnooze') {
           loopGuard.snooze(Number(cmd.durationMs) || 90000);
+          broadcastState();
+        } else if (cmd.type === 'dutyHandover') {
+          afkHandover.manualHandover({ pendingConfirmations: confirmationStore.getSnapshot().items });
+          broadcastState();
+        } else if (cmd.type === 'dutyAck') {
+          afkHandover.ackDebrief();
           broadcastState();
         } else if (cmd.type === 'confirmationDismiss' && cmd.id) {
           confirmationStore.dismiss(cmd.id);
@@ -2268,12 +2299,39 @@ const server = http.createServer(async (req, res) => {
     const nextIdleSec = Math.max(0, Math.round(Number(body.idleSec || 0)));
     const changed = nextAway !== userPresence.away;
     userPresence = { away: nextAway, idleSec: nextIdleSec, updatedAt: Date.now() };
-    if (changed) {
+    const handoverRes = afkHandover.setPresence({
+      away: nextAway,
+      pendingConfirmations: confirmationStore.getSnapshot().items,
+      now: userPresence.updatedAt,
+    });
+    if (handoverRes.escalated?.length > 0) {
+      notifyAwayWebhook('离座超时待审批', `有 ${handoverRes.escalated.length} 项待审批已超过 20 秒`);
+    }
+    if (changed || handoverRes.transition) {
       emitBridgeEvent('user_away', { ts: userPresence.updatedAt, userAway: nextAway, idleSec: nextIdleSec });
       broadcastState();
     }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: true, userAway: nextAway, idleSec: nextIdleSec }));
+    res.end(JSON.stringify({ ok: true, userAway: nextAway, idleSec: nextIdleSec, duty: afkHandover.getSnapshot() }));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/duty/handover') {
+    const handoverRes = afkHandover.manualHandover({ pendingConfirmations: confirmationStore.getSnapshot().items });
+    if (handoverRes.escalated?.length > 0) {
+      notifyAwayWebhook('离座超时待审批', `有 ${handoverRes.escalated.length} 项待审批已超过 20 秒`);
+    }
+    broadcastState();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, duty: afkHandover.getSnapshot() }));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/duty/ack') {
+    afkHandover.ackDebrief();
+    broadcastState();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, duty: afkHandover.getSnapshot() }));
     return;
   }
 
