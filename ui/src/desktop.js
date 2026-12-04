@@ -7,6 +7,8 @@ import {
 } from './avatar.js';
 import { createSoundSynth } from './sound.js';
 import { applySkinTokens } from './skin-tokens.js';
+import { stripSparkle } from './shared/status-model.js';
+import { renderApprovalStackHtml } from './shared/approval-card.js';
 import {
   getNextAmbientDelayMs,
   canTriggerAmbient,
@@ -810,7 +812,7 @@ function render(state, force = false) {
       )).join('') + '</div>'
     : '';
 
-  const cleanBubbleMsg = String(bubbleMsg || '').replace(/\s*✦+/g, '').trim();
+  const cleanBubbleMsg = stripSparkle(bubbleMsg);
   const bubbleHtml = (collapsedBubble && !isApproval && !isDraggingHost && !hasDesktopTemp && !activeAmbient)
     ? ''
     : '<div class="bubble' + (isApproval ? ' approval-warn' : '') + '" id="dragHandle">' +
@@ -819,53 +821,10 @@ function render(state, force = false) {
         '</div>' +
         '<div class="btext" id="bubbleClick" title="' + escHtml(cleanBubbleMsg) + '">' + escHtml(cleanBubbleMsg) + '</div>' +
         chipsHtml +
-        (main.praiseLine && !activeAmbient ? '<div class="bpraise">' + escHtml(String(main.praiseLine).replace(/\s*✦+/g, '').trim()) + '</div>' : '') +
+        (main.praiseLine && !activeAmbient ? '<div class="bpraise">' + escHtml(stripSparkle(main.praiseLine)) + '</div>' : '') +
       '</div>';
 
-  const visibleConfs = pendingList.slice(0, 4);
-  const overflowCount = Math.max(0, pendingList.length - visibleConfs.length);
-  const stackHtml = pendingList.length
-    ? '<div class="approval-stack" id="approvalStack">' +
-        visibleConfs.map((c) => {
-          const kindCls = c.kind === 'plan_review' ? 'plan' : c.kind === 'turn_done' ? 'done' : '';
-          const kindIcon = c.kind === 'plan_review'
-            ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2.5" width="10" height="11" rx="1.5"/><path d="M5.5 6h5M5.5 8.8h5M5.5 11.4h3"/></svg>'
-            : c.kind === 'turn_done'
-              ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg>'
-              : '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5L14 13H2L8 2.5z"/><path d="M8 6.5v3M8 11.3h.01"/></svg>';
-          const kindTxt = c.kind === 'plan_review' ? kindIcon + '等拍板' : c.kind === 'turn_done' ? kindIcon + '已完成' : kindIcon + '待审批';
-          const actHtml = c.kind === 'approval' && c.canQuickAction
-            ? '<div class="conf-actions">' +
-                '<button class="conf-act allow" data-conf-act="allow" data-conf-id="' + escHtml(c.id) + '">允许</button>' +
-                '<button class="conf-act reject" data-conf-act="reject" data-conf-id="' + escHtml(c.id) + '">拒绝</button>' +
-              '</div>'
-            : c.kind === 'plan_review'
-              ? '<div class="conf-actions">' +
-                  (c.canQuickAction
-                    ? '<button class="conf-act allow" data-conf-act="allow" data-conf-id="' + escHtml(c.id) + '">同意继续</button>' +
-                      '<button class="conf-act" data-conf-focus="1" data-conf-id="' + escHtml(c.id) + '">去查看</button>'
-                    : '<button class="conf-act allow" data-conf-focus="1" data-conf-id="' + escHtml(c.id) + '">去拍板</button>') +
-                  '<button class="conf-act" data-conf-dis="' + escHtml(c.id) + '">已处理</button>' +
-                '</div>'
-              : '';
-          return '<div class="conf-card" data-conf-id="' + escHtml(c.id) + '" data-conf-wt="' + escHtml(c.windowTitle || '') + '" data-conf-pn="' + escHtml(c.projectName || '') + '">' +
-            '<div class="conf-head">' +
-              '<span class="conf-proj"><span class="conf-dot" style="background:' + escHtml(c.projectColor || '#a1a1aa') + '"></span>' + escHtml((c.projectName || 'Antigravity') + ' · ' + (c.sessionTitle || '')) + '</span>' +
-              '<span class="conf-right">' +
-                '<span class="conf-kind ' + kindCls + '">' + kindTxt + '</span>' +
-                '<span class="conf-time">' + (c.elapsedSec || 0) + 's</span>' +
-                '<button class="conf-dismiss" title="忽略" data-conf-dis="' + escHtml(c.id) + '">×</button>' +
-              '</span>' +
-            '</div>' +
-            '<div class="conf-sum">' + escHtml(c.summary || '') + '</div>' +
-            actHtml +
-          '</div>';
-        }).join('') +
-        (overflowCount > 0
-          ? '<div class="conf-overflow"><span>+' + overflowCount + ' 条待确认</span><button class="conf-dismiss" id="btnDismissAllConf" title="忽略全部">忽略全部</button></div>'
-          : '') +
-      '</div>'
-    : '';
+  const stackHtml = renderApprovalStackHtml({ surface: 'desktop', items: pendingList, maxVisible: 4 });
 
   const subSig = subs.map((x) => `${x.id}:${x.status}:${x.role || ''}:${x.actionText || ''}`).join('|') + '|' + (activeAmbient?.subagentLine || '');
   const chatLogKey = JSON.stringify({

@@ -15,7 +15,15 @@ export function getComposerSourceFiles(pluginRoot) {
     .map((e) => path.posix.join('ui/src/composer', e.name))
     .sort();
 
-  const sharedFiles = ['ui/src/companion.js', 'ui/src/sound.js'];
+  const sharedDir = path.join(pluginRoot, 'ui', 'src', 'shared');
+  const sharedKernelFiles = fs.existsSync(sharedDir)
+    ? fs.readdirSync(sharedDir, { withFileTypes: true })
+        .filter((e) => e.isFile() && /\.(?:js|mjs)$/.test(e.name))
+        .map((e) => path.posix.join('ui/src/shared', e.name))
+        .sort()
+    : [];
+
+  const sharedFiles = ['ui/src/companion.js', 'ui/src/sound.js', 'ui/src/skin-tokens.js', ...sharedKernelFiles];
   return [...composerFiles, ...sharedFiles];
 }
 

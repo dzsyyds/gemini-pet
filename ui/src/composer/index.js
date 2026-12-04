@@ -12,6 +12,14 @@ import { createPixelProps } from './pixel-props.js';
 import { createRigPhysics } from './rig-physics.js';
 import { createSettingsPanel } from './settings-panel.js';
 import { applySkinTokens } from '../skin-tokens.js';
+import {
+  escHtml as esc,
+  stripSparkle,
+  STATUS_LABELS,
+  MAIN_SPRITE_MAP as MAIN_MAP,
+  CHIBI_SPRITE_MAP as CHIBI_MAP,
+} from '../shared/status-model.js';
+import { renderApprovalStackHtml } from '../shared/approval-card.js';
 import { createSoundSynth } from '../sound.js';
 import {
   getNextAmbientDelayMs,
@@ -20,49 +28,6 @@ import {
   pickAmbientLineAndPose,
 } from '../companion.js';
 import { COMPOSER_VERSION } from './version.js';
-
-const STATUS_LABELS = {
-  idle: '待机摸鱼', bored: '无聊晃悠', sleeping: '打盹休眠',
-  thinking: '思考规划', reading: '阅读资料', writing: '编写代码',
-  terminal: '运行终端', searching: '联网检索', browser: '操控网页',
-  delegating: '指挥子代理', celebrating: '庆祝胜利', praising: '摸头夸夸',
-  waiting: '等你回应', waiting_approval: '等待审批', error: '遇到异常',
-  loaf: '趴着晒太阳', floating: '反重力浮空', dragged: '被拎起来啦',
-  dizzy: '眩晕星云', redhot: '炸毛红温', coaxed: '顺毛哄好',
-  drink: '补充能量', stretch: '伸懒腰中', listening: '认真听打字',
-  tired: '额度告急',
-};
-
-const MAIN_MAP = {
-  idle: 'idle.webp', bored: 'hum.webp', sleeping: 'sleeping.webp',
-  thinking: 'thinking.webp', reading: 'reading.webp', writing: 'typing-bongo.webp',
-  terminal: 'running.webp', searching: 'searching.webp', browser: 'searching.webp',
-  delegating: 'delegating.webp', celebrating: 'celebrate-confetti.webp', praising: 'happy.webp',
-  waiting: 'asking.webp', waiting_approval: 'approval-wave.webp', error: 'oops.webp',
-  vision: 'vision-peek.webp', pomodoro: 'pomodoro-tea.webp',
-  loaf: 'loaf.webp', floating: 'float.webp', dizzy: 'dizzy.webp',
-  redhot: 'redhot.webp', coaxed: 'coaxed.webp', forgiven: 'forgiven.webp',
-  puffed: 'puffed.webp', sulk: 'sulk.webp', yawn: 'yawn.webp',
-  drink: 'drink.webp', stretch: 'stretch.webp', listening: 'listening.webp',
-  surprised: 'surprised.webp', tired: 'tired.webp', compact: 'compact.webp',
-  dangle1: 'dangle-1.webp', dangle2: 'dangle-2.webp',
-};
-
-const CHIBI_MAP = {
-  idle: 'chibi/f0.webp', celebrating: 'chibi/f1.webp', praised: 'chibi/f16.webp',
-  sleeping: 'chibi/f2.webp', terminal: 'chibi/f4.webp', reading: 'chibi/f7.webp',
-  thinking: 'chibi/f8.webp', writing: 'chibi/f10.webp', delegating: 'chibi/f11.webp',
-  searching: 'chibi/f13.webp', browser: 'chibi/f13.webp', waiting: 'chibi/f0.webp',
-  error: 'chibi/f15.webp', loaf: 'chibi/f19.webp',
-};
-
-function esc(s) {
-  return String(s || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 function fmtResetMs(ms) {
   if (!(ms > 0) || !Number.isFinite(ms)) return '即将刷新';
@@ -833,52 +798,8 @@ export function mountComposerPet(spritesMap, initialState) {
           stackEl.style.display = 'none';
           stackEl.innerHTML = '';
         } else {
-          const visCards = pendingConfs.slice(0, 4);
-          const extraCnt = Math.max(0, pendingConfs.length - visCards.length);
           stackEl.style.display = '';
-          stackEl.innerHTML =
-            visCards.map((c) => {
-              const kindCls = c.kind === 'plan_review' ? 'plan' : c.kind === 'turn_done' ? 'done' : '';
-              const kindIcon = c.kind === 'plan_review'
-                ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2.5" width="10" height="11" rx="1.5"/><path d="M5.5 6h5M5.5 8.8h5M5.5 11.4h3"/></svg>'
-                : c.kind === 'turn_done'
-                  ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg>'
-                  : '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5L14 13H2L8 2.5z"/><path d="M8 6.5v3M8 11.3h.01"/></svg>';
-              const kindTxt = c.kind === 'plan_review' ? kindIcon + '等拍板' : c.kind === 'turn_done' ? kindIcon + '已完成' : kindIcon + '待审批';
-              let actsHtml = '';
-              if (c.kind === 'approval' && c.canQuickAction) {
-                actsHtml = '<div class="gp-card-acts">' +
-                  '<button type="button" class="gp-card-act allow" data-gpc-act="allow" data-gpc-id="' + esc(c.id) + '">允许</button>' +
-                  '<button type="button" class="gp-card-act reject" data-gpc-act="reject" data-gpc-id="' + esc(c.id) + '">拒绝</button>' +
-                '</div>';
-              } else if (c.kind === 'plan_review') {
-                actsHtml = c.canQuickAction
-                  ? '<div class="gp-card-acts">' +
-                      '<button type="button" class="gp-card-act allow" data-gpc-act="allow" data-gpc-id="' + esc(c.id) + '">同意继续</button>' +
-                      '<button type="button" class="gp-card-act" data-gpc-focus="' + esc(c.id) + '">去查看</button>' +
-                      '<button type="button" class="gp-card-act" data-gpc-del="' + esc(c.id) + '">已处理</button>' +
-                    '</div>'
-                  : '<div class="gp-card-acts">' +
-                      '<button type="button" class="gp-card-act" data-gpc-focus="' + esc(c.id) + '">去拍板</button>' +
-                      '<button type="button" class="gp-card-act" data-gpc-del="' + esc(c.id) + '">已处理</button>' +
-                    '</div>';
-              }
-              return '<div class="gp-card" data-gpc-card="' + esc(c.id) + '">' +
-                '<div class="gp-card-head">' +
-                  '<span class="gp-card-proj"><span class="gp-card-dot" style="background:' + esc(c.projectColor || '#a1a1aa') + '"></span>' + esc((c.projectName || 'Antigravity') + ' · ' + (c.sessionTitle || '')) + '</span>' +
-                  '<span class="gp-card-meta">' +
-                    '<span class="gp-card-kind ' + kindCls + '">' + kindTxt + '</span>' +
-                    '<span>' + (c.elapsedSec || 0) + 's</span>' +
-                    '<button type="button" class="gp-card-del" data-gpc-del="' + esc(c.id) + '" title="忽略">×</button>' +
-                  '</span>' +
-                '</div>' +
-                '<div class="gp-card-sum">' + esc(c.summary || '') + '</div>' +
-                actsHtml +
-              '</div>';
-            }).join('') +
-            (extraCnt > 0
-              ? '<div class="gp-stack-more"><span>+' + extraCnt + ' 条待确认</span><button type="button" class="gp-card-del" data-gpc-clear="1" title="忽略全部">忽略全部</button></div>'
-              : '');
+          stackEl.innerHTML = renderApprovalStackHtml({ surface: 'composer', items: pendingConfs, maxVisible: 4 });
 
           stackEl.querySelectorAll('[data-gpc-del]').forEach((btn) => {
             btn.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -1032,7 +953,7 @@ export function mountComposerPet(spritesMap, initialState) {
       if (showToast) {
         syncChatPopAccent();
         const wasHidden = toastEl.style.display === 'none';
-        const cleanToastLine = String(toastLine || '').replace(/\s*✦+/g, '').trim();
+        const cleanToastLine = stripSparkle(toastLine);
         toastEl.style.display = '';
         toastEl.setAttribute('data-mood', toastMood);
         if (toastTxtEl.textContent !== cleanToastLine) {

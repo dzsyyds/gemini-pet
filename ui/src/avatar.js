@@ -1,3 +1,12 @@
+import {
+  STATUS_LABELS,
+  MAIN_SPRITE_MAP,
+  CHIBI_SPRITE_MAP,
+  escHtml,
+} from './shared/status-model.js';
+
+export { STATUS_LABELS, MAIN_SPRITE_MAP, CHIBI_SPRITE_MAP, escHtml };
+
 export const AVATAR_CSS = `
 @keyframes floatSlow {
   0%, 100% { transform: translateY(0px); }
@@ -103,105 +112,6 @@ export const AVATAR_CSS = `
   }
 }
 `;
-
-export const STATUS_LABELS = {
-  idle: '待机摸鱼',
-  bored: '无聊晃悠',
-  sleeping: '打盹休眠',
-  thinking: '思考规划',
-  reading: '阅读资料',
-  writing: '编写代码',
-  terminal: '运行终端',
-  searching: '联网检索',
-  browser: '操控网页',
-  delegating: '指挥子代理',
-  celebrating: '庆祝胜利',
-  praising: '摸头夸夸',
-  praised: '被摸头中',
-  waiting: '等你回应',
-  waiting_approval: '等待审批',
-  error: '遇到异常',
-  loaf: '趴着小憩',
-  floating: '反重力浮空',
-  drink: '喝水充能',
-  stretch: '伸懒腰中',
-  tired: '电量告急',
-  happy: '开心雀跃',
-  proud: '得意洋洋',
-  puffed: '鼓脸傲娇',
-  coaxed: '顺毛哄好',
-  yawn: '犯困打哈欠',
-  surprised: '吓了一跳',
-  dizzy: '晕头转向',
-  redhot: '炸毛红温',
-  forgiven: '勉强原谅',
-  sulk: '委屈撇嘴',
-  listening: '认真聆听',
-  vision: '看屏幕中',
-  pomodoro: '喝茶休息',
-};
-
-export const MAIN_SPRITE_MAP = {
-  idle: 'idle.webp',
-  bored: 'hum.webp',
-  sleeping: 'sleeping.webp',
-  thinking: 'thinking.webp',
-  reading: 'reading.webp',
-  writing: 'typing-bongo.webp',
-  terminal: 'running.webp',
-  searching: 'searching.webp',
-  browser: 'searching.webp',
-  delegating: 'delegating.webp',
-  celebrating: 'celebrate-confetti.webp',
-  praising: 'happy.webp',
-  waiting: 'asking.webp',
-  waiting_approval: 'approval-wave.webp',
-  error: 'oops.webp',
-  loaf: 'loaf.webp',
-  floating: 'float.webp',
-  tired: 'tired.webp',
-  drink: 'drink.webp',
-  stretch: 'stretch.webp',
-  yawn: 'yawn.webp',
-  puffed: 'puffed.webp',
-  coaxed: 'coaxed.webp',
-  proud: 'proud.webp',
-  happy: 'happy.webp',
-  listening: 'listening.webp',
-  surprised: 'surprised.webp',
-  dizzy: 'dizzy.webp',
-  redhot: 'redhot.webp',
-  forgiven: 'forgiven.webp',
-  sulk: 'sulk.webp',
-  vision: 'vision-peek.webp',
-  pomodoro: 'pomodoro-tea.webp',
-  pat: 'pat.webp',
-};
-
-export const CHIBI_SPRITE_MAP = {
-  idle: 'chibi/f0.webp',
-  celebrating: 'chibi/f1.webp',
-  praised: 'chibi/f16.webp',
-  sleeping: 'chibi/f2.webp',
-  terminal: 'chibi/f4.webp',
-  reading: 'chibi/f7.webp',
-  thinking: 'chibi/f8.webp',
-  writing: 'chibi/f10.webp',
-  delegating: 'chibi/f11.webp',
-  searching: 'chibi/f13.webp',
-  browser: 'chibi/f13.webp',
-  waiting: 'chibi/f0.webp',
-  error: 'chibi/f15.webp',
-  loaf: 'chibi/f19.webp',
-};
-
-export function escHtml(s) {
-  return String(s || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 export function renderMainGeminiImg(status = 'idle', headpat = false, resolveSrc, peeking = false, hasSubagents = false, overrideSprite = '') {
   let spriteFile = overrideSprite || MAIN_SPRITE_MAP[status] || 'idle.webp';
