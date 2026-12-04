@@ -1,0 +1,134 @@
+export const CONTEXT_STATES = Object.freeze({
+  FRESH: 'FRESH',
+  WARM: 'WARM',
+  HEAVY: 'HEAVY',
+  COMPACTING: 'COMPACTING',
+  AMNESIA_WINDOW: 'AMNESIA_WINDOW',
+  FATIGUED: 'FATIGUED',
+});
+
+export function createContextSense({
+  maxAnchors = 3,
+  amnesiaTurns = 3,
+  nowMs = () => Date.now(),
+} = {}) {
+  let turns = 0;
+  let toolOutputKB = 0;
+  const uniqueFiles = new Set();
+  /** @type {string[]} */
+  const recentFiles = [];
+  let exactTokens = 0;
+  let maxTokens = 0;
+  let compactionCount = 0;
+  let turnsSinceCompaction = -1;
+  let compactingUntil = 0;
+  let lastCompactionAt = 0;
+
+  function touchFile(filePath) {
+    const clean = String(filePath || '').trim();
+    if (!clean) return;
+    uniqueFiles.add(clean);
+    const idx = recentFiles.indexOf(clean);
+    if (idx !== -1) recentFiles.splice(idx, 1);
+    recentFiles.unshift(clean);
+    if (recentFiles.length > maxAnchors * 2) recentFiles.length = maxAnchors * 2;
+  }
+
+  function computePressure() {
+    if (exactTokens > 0 && maxTokens > 0) {
+      return Math.max(0, Math.min(0.95, Number((exactTokens / maxTokens).toFixed(3))));
+    }
+    const heuristic = turns * 0.025 + toolOutputKB * 0.004 + uniqueFiles.size * 0.015;
+    return Math.max(0, Math.min(0.95, Number(heuristic.toFixed(3))));
+  }
+
+  function recordTurn({ contextTokens = 0, contextWindow = 0 } = {}) {
+    turns += 1;
+    if (contextTokens > 0 && contextWindow > 0) {
+      exactTokens = contextTokens;
+      maxTokens = contextWindow;
+    }
+    if (turnsSinceCompaction >= 0) {
+      turnsSinceCompaction += 1;
+    }
+    return getSnapshot();
+  }
+
+  function recordTool({ filePath = '', outputBytes = 0 } = {}) {
+    if (filePath) touchFile(filePath);
+    if (outputBytes > 0) {
+      toolOutputKB += outputBytes / 1024;
+    }
+    return getSnapshot();
+  }
+
+  function recordCompaction({ now = nowMs(), contextTokens = 0, contextWindow = 0 } = {}) {
+    compactionCount += 1;
+    turnsSinceCompaction = 0;
+    lastCompactionAt = now;
+    compactingUntil = now + 2500;
+    if (contextTokens > 0 && contextWindow > 0) {
+      exactTokens = contextTokens;
+      maxTokens = contextWindow;
+    } else {
+      exactTokens = 0;
+      turns = Math.max(0, Math.floor(turns * 0.35));
+      toolOutputKB = Math.max(0, toolOutputKB * 0.3);
+    }
+    return getSnapshot(now);
+  }
+
+  function resetSession() {
+    turns = 0;
+    toolOutputKB = 0;
+    uniqueFiles.clear();
+    recentFiles.length = 0;
+    exactTokens = 0;
+    maxTokens = 0;
+    compactionCount = 0;
+    turnsSinceCompaction = -1;
+    compactingUntil = 0;
+    lastCompactionAt = 0;
+  }
+
+  function getSnapshot(now = nowMs()) {
+    const pressure = computePressure();
+    let state = CONTEXT_STATES.FRESH;
+    if (compactingUntil > now) {
+      state = CONTEXT_STATES.COMPACTING;
+    } else if (compactionCount >= 3) {
+      state = CONTEXT_STATES.FATIGUED;
+    } else if (turnsSinceCompaction >= 0 && turnsSinceCompaction < amnesiaTurns) {
+      state = CONTEXT_STATES.AMNESIA_WINDOW;
+    } else if (pressure >= 0.78) {
+      state = CONTEXT_STATES.HEAVY;
+    } else if (pressure >= 0.55) {
+      state = CONTEXT_STATES.WARM;
+    }
+
+    const anchors = recentFiles.slice(0, maxAnchors);
+    const amnesiaRemainingTurns =
+      turnsSinceCompaction >= 0 && turnsSinceCompaction < amnesiaTurns
+        ? amnesiaTurns - turnsSinceCompaction
+        : 0;
+    const digest = `${state}:${pressure}:${compactionCount}:${amnesiaRemainingTurns}:${anchors.join(',')}`;
+
+    return {
+      state,
+      pressure,
+      compactionCount,
+      amnesiaRemainingTurns,
+      anchors,
+      lastCompactionAt,
+      digest,
+    };
+  }
+
+  return {
+    recordTurn,
+    recordTool,
+    recordCompaction,
+    resetSession,
+    getSnapshot,
+  };
+}

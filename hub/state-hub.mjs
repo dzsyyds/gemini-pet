@@ -14,6 +14,8 @@ import {
 import { createAdapterRegistry } from './adapters/registry.mjs';
 import { createAntigravityAdapter } from './adapters/antigravity-adapter.mjs';
 import { createBridgeSseHub } from './bridge-sse.mjs';
+import { createLoopGuard } from './sentinel/loop-guard.mjs';
+import { createContextSense } from './sentinel/context-sense.mjs';
 import {
   TONE_PRESETS,
   computeAffinity,
@@ -249,6 +251,9 @@ const conversations = new Map();
 /** @type {Set<http.ServerResponse>} */
 const sseClients = new Set();
 const bridgeSseHub = createBridgeSseHub({ maxBuffer: 64, ttlMs: 120000, maxClients: 16 });
+const loopGuard = createLoopGuard();
+const contextSense = createContextSense();
+let lastSentinelDigest = '';
 let lastQuotaAlert = { active: false, message: '', updatedAt: 0 };
 let userPresence = { away: false, idleSec: 0, updatedAt: 0 };
 const recentlyResolvedConfs = new Map();
@@ -484,6 +489,7 @@ function recordCompactEvent(conv, info = {}) {
   compactHistory.unshift(item);
   if (compactHistory.length > 10) compactHistory.length = 10;
   lastCompactEvent = item;
+  contextSense.recordCompaction({ now });
   broadcastState();
 }
 
@@ -501,6 +507,7 @@ function parseTranscriptIncremental(conv) {
     onActiveMain: (id) => { activeMainId = id; },
     onSessionAdvanced: (c) => {
       confirmationStore.resolveBySession(c.id);
+      loopGuard.onUserPrompt();
     },
     onCompact: (c, info) => {
       recordCompactEvent(c, info);
@@ -518,6 +525,10 @@ function parseTranscriptIncremental(conv) {
       syncConfirmationContext();
     },
     onTurnDone: (c) => {
+      contextSense.recordTurn({
+        contextTokens: Number(c.turnInputTokens || 0) + Number(c.turnOutputTokens || 0),
+        contextWindow: 0,
+      });
       confirmationStore.upsert({
         sessionId: c.id,
         kind: 'turn_done',
@@ -663,11 +674,31 @@ function handleHookEvent(payload) {
       saveStats();
       const tc = payload.toolCall || {};
       recordToolMemory(tc.name || '', Boolean(payload.error), payload.error ? String(payload.error) : '');
+      const toolArgs = tc.args || {};
+      const toolFile = String(toolArgs.TargetFile || toolArgs.AbsolutePath || toolArgs.Path || toolArgs.path || '');
+      const toolCmd = String(toolArgs.CommandLine || toolArgs.command || '');
+      contextSense.recordTool({
+        filePath: toolFile,
+        outputBytes: Number(payload.outputBytes || 0),
+      });
       if (payload.error) {
         conv.status = 'error';
         conv.actionText = `工具 ${tc.name || ''} 执行遇到异常`;
         conv.praiseLine = '';
+        loopGuard.recordEvent({
+          toolName: tc.name || '',
+          target: toolFile || toolCmd,
+          command: toolCmd,
+          error: String(payload.error),
+          now,
+        });
       } else {
+        if (/write_to_file|replace_file_content|multi_replace_file_content|edit_file|write_file/i.test(String(tc.name || '')) && toolFile) {
+          const contentHash = crypto.createHash('md5').update(String(toolArgs.Replacement || toolArgs.CodeContent || toolArgs.Content || now)).digest('hex').slice(0, 8);
+          loopGuard.recordEvent({ type: 'edit', filePath: toolFile, contentHash, now });
+        } else if (toolCmd) {
+          loopGuard.recordEvent({ command: toolCmd, exitCode: 0, now });
+        }
         const desc = describeTool(tc.name, tc.args || {});
         if (desc) {
           conv.status = desc.status;
@@ -828,6 +859,9 @@ function buildSnapshot() {
   if (breakDue) lastBreakRemindAt = now;
 
   const confSnap = confirmationStore.getSnapshot(now);
+  const loopSnap = loopGuard.getSnapshot(now);
+  const ctxSnap = contextSense.getSnapshot(now);
+  const sentinelDigest = `${loopSnap.digest}|${ctxSnap.digest}`;
 
   return {
     ts: now,
@@ -840,6 +874,11 @@ function buildSnapshot() {
     pendingConfirmations: confSnap.items,
     totalPendingCount: confSnap.totalPendingCount,
     hiddenForegroundConfirmations: confSnap.hiddenForegroundCount,
+    sentinel: {
+      loop: loopSnap,
+      context: ctxSnap,
+      digest: sentinelDigest,
+    },
     ambientBubble: typeof ambientBrain !== 'undefined' && ambientBrain ? ambientBrain.getActiveBubble(now) : null,
     ambientStats: typeof ambientBrain !== 'undefined' && ambientBrain ? ambientBrain.getStats(now) : null,
     stats: { ...stats },
@@ -981,6 +1020,11 @@ function broadcastState() {
     if (agentSig !== lastBridgeAgentSig) {
       lastBridgeAgentSig = agentSig;
       emitBridgeEvent('agent_status', { ts: b.ts, agent: b.agent });
+    }
+    const nextSentinelDigest = snapshot?.sentinel?.digest || '';
+    if (nextSentinelDigest && nextSentinelDigest !== lastSentinelDigest) {
+      lastSentinelDigest = nextSentinelDigest;
+      emitBridgeEvent('sentinel_updated', { ts: b.ts, sentinel: snapshot.sentinel });
     }
   }
 }
@@ -1489,6 +1533,9 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
         else if (cmd.type === 'headpat') recordHeadpat();
         else if (cmd.type === 'interaction') {
           recordInteraction(cmd.kind, cmd.detail);
+        } else if (cmd.type === 'sentinelSnooze') {
+          loopGuard.snooze(Number(cmd.durationMs) || 90000);
+          broadcastState();
         } else if (cmd.type === 'confirmationDismiss' && cmd.id) {
           confirmationStore.dismiss(cmd.id);
           broadcastState();
