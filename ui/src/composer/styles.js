@@ -1088,6 +1088,14 @@ export const COMPOSER_CSS = `
   color: #86efac;
   border-color: rgba(34, 197, 94, 0.24);
 }
+#ag-gemini-pet-dock .gp-card-kind.risk {
+  background: rgba(248, 113, 113, 0.16);
+  color: #FCA5A5;
+  border-color: rgba(248, 113, 113, 0.34);
+}
+#ag-gemini-pet-dock .gp-card.gp-risk-high {
+  border-color: rgba(248, 113, 113, 0.36);
+}
 #ag-gemini-pet-dock .gp-card-del {
   border: none;
   background: transparent;
@@ -1130,6 +1138,15 @@ export const COMPOSER_CSS = `
 }
 #ag-gemini-pet-dock .gp-card-act.allow:hover:not(:disabled) {
   background: rgba(34, 197, 94, 0.28);
+}
+#ag-gemini-pet-dock .gp-card-act.allow.is-cooling {
+  opacity: 0.55;
+  cursor: wait;
+}
+#ag-gemini-pet-dock .gp-card-act.allow.is-armed {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.45);
 }
 #ag-gemini-pet-dock .gp-card-act.reject {
   background: rgba(239, 68, 68, 0.16);

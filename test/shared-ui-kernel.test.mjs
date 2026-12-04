@@ -12,6 +12,11 @@ import {
 import {
   renderApprovalStackHtml,
   buildConfirmationListSig,
+  createApprovalClickGuardState,
+  syncApprovalFirstSeen,
+  evaluateApprovalActionClick,
+  APPROVAL_APPEAR_GUARD_MS,
+  HIGH_RISK_ARM_WINDOW_MS,
 } from '../ui/src/shared/approval-card.js';
 import { getComposerSourceFiles, computeComposerVersion } from '../scripts/composer-version.mjs';
 
@@ -63,4 +68,52 @@ test('composer-version includes shared UI kernel files deterministically', () =>
   const v1 = computeComposerVersion(PLUGIN_ROOT);
   const v2 = computeComposerVersion(PLUGIN_ROOT);
   assert.equal(v1, v2);
+});
+
+test('approval anti-misclick guard blocks 450ms allow, allows immediate reject, and enforces 2.6s arm on high-risk', () => {
+  const state = createApprovalClickGuardState();
+  const items = [
+    { id: 'c-low', kind: 'approval', riskLevel: 'low', canQuickAction: true },
+    { id: 'c-high', kind: 'approval', riskLevel: 'high', canQuickAction: true },
+  ];
+  const t0 = 10000;
+  syncApprovalFirstSeen(items, t0, state);
+
+  // Cooling HTML check
+  const coolingHtml = renderApprovalStackHtml({ surface: 'desktop', items, guardState: state, nowMs: t0 + 100 });
+  assert.match(coolingHtml, /is-cooling/);
+  assert.match(coolingHtml, /conf-risk-high/);
+  assert.match(coolingHtml, />高危</);
+
+  // 200ms < 450ms -> allow blocked, reject allowed
+  const c1 = evaluateApprovalActionClick({ confId: 'c-low', decision: 'allow', riskLevel: 'low', nowMs: t0 + 200, state });
+  assert.equal(c1.allowed, false);
+  assert.equal(c1.reason, 'cooling');
+
+  const r1 = evaluateApprovalActionClick({ confId: 'c-low', decision: 'reject', riskLevel: 'low', nowMs: t0 + 50, state });
+  assert.equal(r1.allowed, true);
+
+  // 460ms >= 450ms -> low risk allow passes
+  const c2 = evaluateApprovalActionClick({ confId: 'c-low', decision: 'allow', riskLevel: 'low', nowMs: t0 + APPROVAL_APPEAR_GUARD_MS + 10, state });
+  assert.equal(c2.allowed, true);
+
+  // High risk: first click arms, second click within 2600ms passes with ackHighRisk
+  const h1 = evaluateApprovalActionClick({ confId: 'c-high', decision: 'allow', riskLevel: 'high', nowMs: t0 + 500, state });
+  assert.equal(h1.allowed, false);
+  assert.equal(h1.reason, 'needs_arm');
+
+  const armedHtml = renderApprovalStackHtml({ surface: 'composer', items: [items[1]], guardState: state, nowMs: t0 + 600 });
+  assert.match(armedHtml, /is-armed/);
+  assert.match(armedHtml, /再点确认/);
+
+  const h2 = evaluateApprovalActionClick({ confId: 'c-high', decision: 'allow', riskLevel: 'high', nowMs: t0 + 1200, state });
+  assert.equal(h2.allowed, true);
+  assert.equal(h2.ackHighRisk, true);
+
+  // Re-arming after expiry (> 2600ms) requires arming again
+  const h3 = evaluateApprovalActionClick({ confId: 'c-high', decision: 'allow', riskLevel: 'high', nowMs: t0 + 2000, state });
+  assert.equal(h3.allowed, false);
+  const h4 = evaluateApprovalActionClick({ confId: 'c-high', decision: 'allow', riskLevel: 'high', nowMs: t0 + 2000 + HIGH_RISK_ARM_WINDOW_MS + 100, state });
+  assert.equal(h4.allowed, false);
+  assert.equal(h4.reason, 'needs_arm');
 });

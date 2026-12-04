@@ -427,6 +427,14 @@ const desktopHtml = `<!doctype html>
       color: #86efac;
       border-color: rgba(34, 197, 94, 0.24);
     }
+    .conf-kind.risk {
+      background: rgba(248, 113, 113, 0.16);
+      color: #FCA5A5;
+      border-color: rgba(248, 113, 113, 0.34);
+    }
+    .conf-card.conf-risk-high {
+      border-color: rgba(248, 113, 113, 0.36);
+    }
     .conf-time { font-size: 9.5px; color: #71717a; }
     .conf-dismiss {
       background: transparent;
@@ -467,6 +475,12 @@ const desktopHtml = `<!doctype html>
       border: 1px solid rgba(34, 197, 94, 0.34);
     }
     .conf-act.allow:hover:not(:disabled) { background: rgba(34, 197, 94, 0.28); }
+    .conf-act.allow.is-cooling { opacity: 0.55; cursor: wait; }
+    .conf-act.allow.is-armed {
+      background: rgba(245, 158, 11, 0.22);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.45);
+    }
     .conf-act.reject {
       background: rgba(239, 68, 68, 0.16);
       color: #fca5a5;

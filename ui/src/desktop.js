@@ -8,7 +8,14 @@ import {
 import { createSoundSynth } from './sound.js';
 import { applySkinTokens } from './skin-tokens.js';
 import { stripSparkle } from './shared/status-model.js';
-import { renderApprovalStackHtml } from './shared/approval-card.js';
+import {
+  renderApprovalStackHtml,
+  createApprovalClickGuardState,
+  syncApprovalFirstSeen,
+  evaluateApprovalActionClick,
+  APPROVAL_APPEAR_GUARD_MS,
+  HIGH_RISK_ARM_WINDOW_MS,
+} from './shared/approval-card.js';
 import {
   getNextAmbientDelayMs,
   canTriggerAmbient,
@@ -59,6 +66,7 @@ let lastVisionTs = 0;
 let lastCompactId = '';
 let lastBreakToastTs = 0;
 let powerSaveActive = false;
+const approvalGuardState = createApprovalClickGuardState();
 
 function clearTransientTimer() {
   if (transientTimer) {
@@ -824,7 +832,14 @@ function render(state, force = false) {
         (main.praiseLine && !activeAmbient ? '<div class="bpraise">' + escHtml(stripSparkle(main.praiseLine)) + '</div>' : '') +
       '</div>';
 
-  const stackHtml = renderApprovalStackHtml({ surface: 'desktop', items: pendingList, maxVisible: 4 });
+  syncApprovalFirstSeen(pendingList, nowTs, approvalGuardState);
+  const stackHtml = renderApprovalStackHtml({
+    surface: 'desktop',
+    items: pendingList,
+    maxVisible: 4,
+    guardState: approvalGuardState,
+    nowMs: nowTs,
+  });
 
   const subSig = subs.map((x) => `${x.id}:${x.status}:${x.role || ''}:${x.actionText || ''}`).join('|') + '|' + (activeAmbient?.subagentLine || '');
   const chatLogKey = JSON.stringify({
@@ -1127,6 +1142,11 @@ function render(state, force = false) {
 
   const stackEl = document.getElementById('approvalStack');
   if (stackEl) {
+    if (stackEl.querySelector('.conf-act.allow.is-cooling')) {
+      setTimeout(() => {
+        document.querySelectorAll('#approvalStack .conf-act.allow.is-cooling').forEach((b) => b.classList.remove('is-cooling'));
+      }, APPROVAL_APPEAR_GUARD_MS + 20);
+    }
     stackEl.querySelectorAll('[data-conf-dis]').forEach((btn) => {
       btn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
       btn.addEventListener('click', (e) => {
@@ -1145,6 +1165,29 @@ function render(state, force = false) {
         const wt = card?.getAttribute('data-conf-wt') || '';
         const pn = card?.getAttribute('data-conf-pn') || '';
         if (cid && dec) {
+          const riskLevel = card?.getAttribute('data-risk') || 'low';
+          const check = evaluateApprovalActionClick({
+            confId: cid,
+            decision: dec,
+            riskLevel,
+            nowMs: Date.now(),
+            state: approvalGuardState,
+          });
+          if (!check.allowed) {
+            if (check.reason === 'needs_arm') {
+              const prevTxt = btn.textContent;
+              btn.classList.add('is-armed');
+              btn.textContent = '再点确认';
+              setTimeout(() => {
+                if (btn.disabled) return;
+                if (Date.now() > (approvalGuardState.armedUntil.get(cid) || 0)) {
+                  btn.classList.remove('is-armed');
+                  btn.textContent = prevTxt;
+                }
+              }, HIGH_RISK_ARM_WINDOW_MS + 30);
+            }
+            return;
+          }
           btn.disabled = true;
           apiFetch('/confirmations/' + encodeURIComponent(cid) + '/action', {
             method: 'POST',

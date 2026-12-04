@@ -20,7 +20,14 @@ import {
   MAIN_SPRITE_MAP as MAIN_MAP,
   CHIBI_SPRITE_MAP as CHIBI_MAP,
 } from '../shared/status-model.js';
-import { renderApprovalStackHtml } from '../shared/approval-card.js';
+import {
+  renderApprovalStackHtml,
+  createApprovalClickGuardState,
+  syncApprovalFirstSeen,
+  evaluateApprovalActionClick,
+  APPROVAL_APPEAR_GUARD_MS,
+  HIGH_RISK_ARM_WINDOW_MS,
+} from '../shared/approval-card.js';
 import { createSoundSynth } from '../sound.js';
 import {
   getNextAmbientDelayMs,
@@ -214,6 +221,7 @@ export function mountComposerPet(spritesMap, initialState) {
     let lastChibisSig = '';
     let lastStackSig = '';
     const seenConfs = new Map();
+    const approvalGuardState = createApprovalClickGuardState();
     let currentState = initialState;
     const sound = createSoundSynth({ isEnabled: () => currentState?.settings?.soundEnabled !== false });
     let chatPopOpen = false;
@@ -805,12 +813,23 @@ export function mountComposerPet(spritesMap, initialState) {
       const stackSig = JSON.stringify(pendingConfs);
       if (stackSig !== lastStackSig) {
         lastStackSig = stackSig;
+        syncApprovalFirstSeen(pendingConfs, now, approvalGuardState);
         if (!pendingConfs.length) {
           stackEl.style.display = 'none';
           stackEl.innerHTML = '';
         } else {
           stackEl.style.display = '';
-          stackEl.innerHTML = renderApprovalStackHtml({ surface: 'composer', items: pendingConfs, maxVisible: 4 });
+          stackEl.innerHTML = renderApprovalStackHtml({
+            surface: 'composer',
+            items: pendingConfs,
+            maxVisible: 4,
+            guardState: approvalGuardState,
+            nowMs: now,
+          });
+          setTimeout(() => {
+            if (!isAlive()) return;
+            stackEl.querySelectorAll('.gp-card-act.allow.is-cooling').forEach((b) => b.classList.remove('is-cooling'));
+          }, APPROVAL_APPEAR_GUARD_MS + 20);
 
           stackEl.querySelectorAll('[data-gpc-del]').forEach((btn) => {
             btn.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -835,6 +854,30 @@ export function mountComposerPet(spritesMap, initialState) {
               const id = btn.getAttribute('data-gpc-id');
               const decision = btn.getAttribute('data-gpc-act');
               if (id && decision) {
+                const card = btn.closest('.gp-card');
+                const riskLevel = card?.getAttribute('data-risk') || 'low';
+                const check = evaluateApprovalActionClick({
+                  confId: id,
+                  decision,
+                  riskLevel,
+                  nowMs: Date.now(),
+                  state: approvalGuardState,
+                });
+                if (!check.allowed) {
+                  if (check.reason === 'needs_arm') {
+                    const prevTxt = btn.textContent;
+                    btn.classList.add('is-armed');
+                    btn.textContent = '再点确认';
+                    setTimeout(() => {
+                      if (!isAlive() || btn.disabled) return;
+                      if (Date.now() > (approvalGuardState.armedUntil.get(id) || 0)) {
+                        btn.classList.remove('is-armed');
+                        btn.textContent = prevTxt;
+                      }
+                    }, HIGH_RISK_ARM_WINDOW_MS + 30);
+                  }
+                  return;
+                }
                 btn.disabled = true;
                 sendCmd({ type: 'confirmationAction', id, decision });
               }
