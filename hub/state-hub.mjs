@@ -113,6 +113,7 @@ const DEFAULT_SETTINGS = {
   ambientDailyCap: 80,   // 每日主动 LLM 调用上限 (0=不限)
   sceneAwareness: true,  // Windows 前台场景与 AFK 回归感知
   subagentDialogue: true, // Orchestrator 主宠-分身双簧短对白
+  awayWebhookUrl: '',    // 可选离座 Webhook URL (Bark/ntfy 兼容)
   chatProvider: {
     protocol: 'gemini',  // 'gemini' | 'openai'
     baseUrl: '',
@@ -649,7 +650,7 @@ function handleHookEvent(payload) {
         conv.actionText = `⏳ 主人！「${tName}」正在等 Allow/Reject 确认喵！`;
         conv.praiseLine = '';
         const sumText = payload.toolSummary ? `${tName}: ${payload.toolSummary}` : tName;
-        confirmationStore.upsert({
+        const upsertedConf = confirmationStore.upsert({
           sessionId: conv.id,
           kind: 'approval',
           workspacePath: conv.workspacePath,
@@ -659,6 +660,9 @@ function handleHookEvent(payload) {
           toolName: tName,
           immediate: true,
         });
+        if (upsertedConf?.riskLevel === 'high') {
+          notifyAwayWebhook('高危操作待确认', sumText);
+        }
         syncConfirmationContext();
       }
     }
@@ -685,13 +689,16 @@ function handleHookEvent(payload) {
         conv.status = 'error';
         conv.actionText = `工具 ${tc.name || ''} 执行遇到异常`;
         conv.praiseLine = '';
-        loopGuard.recordEvent({
+        const lgSnap = loopGuard.recordEvent({
           toolName: tc.name || '',
           target: toolFile || toolCmd,
           command: toolCmd,
           error: String(payload.error),
           now,
         });
+        if (lgSnap?.state === 'ALERT' && lgSnap.diagnosis) {
+          notifyAwayWebhook('死循环打转告警', lgSnap.diagnosis);
+        }
       } else {
         if (/write_to_file|replace_file_content|multi_replace_file_content|edit_file|write_file/i.test(String(tc.name || '')) && toolFile) {
           const contentHash = crypto.createHash('md5').update(String(toolArgs.Replacement || toolArgs.CodeContent || toolArgs.Content || now)).digest('hex').slice(0, 8);
@@ -1118,6 +1125,10 @@ async function applySettingsPatch(body = {}) {
   if (typeof body.approvalRemindSec === 'number' && Number.isFinite(body.approvalRemindSec)) {
     settings.approvalRemindSec = Math.max(0, Math.min(600, Math.round(body.approvalRemindSec)));
   }
+  if (typeof body.awayWebhookUrl === 'string') {
+    const rawUrl = body.awayWebhookUrl.trim().slice(0, 512);
+    settings.awayWebhookUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+  }
   if (body.chatProvider && typeof body.chatProvider === 'object') {
     const cp = body.chatProvider;
     if (!settings.chatProvider || typeof settings.chatProvider !== 'object') {
@@ -1340,14 +1351,41 @@ function resolveTargetApprovals(targetId, primarySessionId, kind = 'approval') {
   }
 }
 
-async function handleConfirmationAction(id, decision) {
+function notifyAwayWebhook(title, bodyText) {
+  const hookUrl = String(settings.awayWebhookUrl || '').trim();
+  if (!hookUrl || !/^https?:\/\//i.test(hookUrl) || !userPresence.away) return;
+  try {
+    fetch(hookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Title: String(title || 'gemini-pet') },
+      body: JSON.stringify({ title: String(title || 'gemini-pet'), body: String(bodyText || ''), ts: Date.now() }),
+      signal: AbortSignal.timeout(4000),
+    }).catch(() => {});
+  } catch {}
+}
+
+async function handleConfirmationAction(id, decision, source = 'desktop') {
+  const prevRes = confirmationStore.getResolution(id);
+  if (prevRes) {
+    return {
+      ok: false,
+      status: 409,
+      error: 'already_resolved',
+      alreadyResolved: true,
+      resolvedBy: prevRes.resolvedBy,
+      resolvedAt: prevRes.resolvedAt,
+      previousStatus: prevRes.status,
+    };
+  }
   const entry = confirmationStore.getById(id);
-  if (!entry) return { ok: false, error: 'not_found' };
+  if (!entry) return { ok: false, status: 404, error: 'not_found' };
   const cleanDecision = decision === 'reject' ? 'reject' : 'allow';
   if (entry.canQuickAction && process.env.GEMINI_PET_MOCK_CDP_CLICK === '1') {
     resolveTargetApprovals(entry.targetId, entry.sessionId, entry.kind);
+    confirmationStore.recordResolution(entry.id, { status: 'resolved', resolvedBy: source, decision: cleanDecision });
+    emitBridgeEvent('remote_resolved', { ts: Date.now(), id: entry.id, sessionId: entry.sessionId, decision: cleanDecision, source, acted: true });
     broadcastState();
-    return { ok: true, acted: true, decision: cleanDecision, mockCdp: true };
+    return { ok: true, status: 200, acted: true, decision: cleanDecision, mockCdp: true };
   }
   const targetId = resolveActionTargetId(entry);
   if ((entry.kind === 'approval' || entry.kind === 'plan_review') && targetId && composerBridge?.tryClickApproval) {
@@ -1358,15 +1396,17 @@ async function handleConfirmationAction(id, decision) {
       } else {
         confirmationStore.resolveBySession(entry.sessionId);
       }
+      confirmationStore.recordResolution(entry.id, { status: 'resolved', resolvedBy: source, decision: cleanDecision });
+      emitBridgeEvent('remote_resolved', { ts: Date.now(), id: entry.id, sessionId: entry.sessionId, decision: cleanDecision, source, acted: true });
       broadcastState();
       try { composerBridge.syncTargets?.().catch(() => {}); } catch {}
-      return { ok: true, acted: true, decision: cleanDecision, label: res.label || '' };
+      return { ok: true, status: 200, acted: true, decision: cleanDecision, label: res.label || '' };
     }
     const focusRes = await handleConfirmationFocus(id);
-    return { ok: true, acted: false, reason: res?.reason || 'not_quick_actionable', fallbackFocused: true, ...focusRes };
+    return { ok: true, status: 200, acted: false, reason: res?.reason || 'not_quick_actionable', fallbackFocused: true, ...focusRes };
   }
   const focusRes = await handleConfirmationFocus(id);
-  return { ok: true, acted: false, reason: 'not_quick_actionable', fallbackFocused: true, ...focusRes };
+  return { ok: true, status: 200, acted: false, reason: 'not_quick_actionable', fallbackFocused: true, ...focusRes };
 }
 
 function pruneRecentlyResolved(now = Date.now()) {
@@ -1377,7 +1417,7 @@ function pruneRecentlyResolved(now = Date.now()) {
 
 async function handleRemoteConfirmationResolve(
   confId,
-  { decision, source = 'phone', note = '', ackHighRisk = false, confirmToken = '' } = {}
+  { decision, source = 'phone', note = '', ackHighRisk = false, confirmToken = '', confirmNonce = '' } = {}
 ) {
   const now = Date.now();
   const cleanDecision = String(decision || '').trim().toLowerCase();
@@ -1393,16 +1433,46 @@ async function handleRemoteConfirmationResolve(
   pruneRecentlyResolved(now);
   if (recentlyResolvedConfs.has(confId)) {
     const prev = recentlyResolvedConfs.get(confId);
-    return { status: 200, body: { ok: true, alreadyResolved: true, id: confId, ...prev } };
+    if (cleanDecision === 'dismiss' && prev.decision === 'dismiss' && prev.source === cleanSource) {
+      return { status: 200, body: { ok: true, alreadyResolved: true, id: confId, ...prev } };
+    }
+    return {
+      status: 409,
+      body: {
+        ok: false,
+        error: 'already_resolved',
+        alreadyResolved: true,
+        id: confId,
+        resolvedBy: prev.source,
+        resolvedAt: prev.ts,
+      },
+    };
   }
 
-  const entry = confirmationStore.getById(confId);
+  const prevRes = confirmationStore.getResolution(confId, now);
+  if (prevRes) {
+    return {
+      status: 409,
+      body: {
+        ok: false,
+        error: prevRes.status === 'expired' ? 'confirmation_expired' : 'already_resolved',
+        alreadyResolved: true,
+        id: confId,
+        resolvedBy: prevRes.resolvedBy,
+        resolvedAt: prevRes.resolvedAt,
+        previousStatus: prevRes.status,
+      },
+    };
+  }
+
+  const entry = confirmationStore.getById(confId, now);
   if (!entry) {
     return { status: 404, body: { ok: false, error: 'not_found' } };
   }
 
   if (cleanDecision === 'dismiss') {
     confirmationStore.dismiss(confId);
+    confirmationStore.recordResolution(confId, { status: 'dismissed', resolvedBy: cleanSource, decision: 'dismiss', now });
     const rec = { decision: 'dismiss', source: cleanSource, acted: true, ts: now };
     recentlyResolvedConfs.set(confId, rec);
     emitBridgeEvent('remote_resolved', { ts: now, id: confId, sessionId: entry.sessionId, ...rec });
@@ -1414,11 +1484,14 @@ async function handleRemoteConfirmationResolve(
     entry.riskLevel === 'high' &&
     cleanDecision === 'allow' &&
     (cleanSource === 'phone' || Boolean(userPresence.away));
+  const cleanNonce = String(confirmNonce || '').trim();
+  const nonceValid = Boolean(cleanNonce) && Boolean(entry.confirmNonce) && cleanNonce === entry.confirmNonce;
   const highRiskVerified =
+    nonceValid ||
     Boolean(ackHighRisk) ||
     (Boolean(confirmToken) && String(confirmToken).trim() === String(entry.confirmToken || ''));
 
-  if (needsHighRiskDoubleConfirm && !highRiskVerified) {
+  if (needsHighRiskDoubleConfirm && (!highRiskVerified || (cleanNonce && !nonceValid))) {
     return {
       status: 409,
       body: {
@@ -1427,12 +1500,22 @@ async function handleRemoteConfirmationResolve(
         id: confId,
         riskLevel: 'high',
         riskReasons: Array.isArray(entry.riskReasons) ? entry.riskReasons : [],
+        reasons: Array.isArray(entry.reasons) ? entry.reasons : [],
         confirmToken: entry.confirmToken || '',
+        confirmNonce: entry.confirmNonce || '',
       },
     };
   }
 
-  const actionRes = await handleConfirmationAction(confId, cleanDecision);
+  // Consume single-use confirmNonce immediately before action
+  if (entry.confirmNonce) {
+    entry.confirmNonce = '';
+  }
+
+  const actionRes = await handleConfirmationAction(confId, cleanDecision, cleanSource);
+  if (actionRes.status === 409) {
+    return { status: 409, body: { id: confId, ...actionRes } };
+  }
   if (actionRes.acted) {
     const rec = {
       decision: cleanDecision,
@@ -1449,7 +1532,6 @@ async function handleRemoteConfirmationResolve(
           : { text: '📱 收到手机端拒绝指令，已稳稳帮你拦下喵！', mood: 'coaxed', ttlMs: 7000 }
       );
     }
-    emitBridgeEvent('remote_resolved', { ts: now, id: confId, sessionId: entry.sessionId, ...rec });
     broadcastState();
   }
   return { status: 200, body: { ok: true, id: confId, source: cleanSource, ...actionRes } };
@@ -2224,8 +2306,8 @@ const server = http.createServer(async (req, res) => {
       }
       if (action === 'action') {
         const body = await readBody(req);
-        const result = await handleConfirmationAction(confId, body.decision);
-        res.writeHead(result.ok ? 200 : 404, { 'Content-Type': 'application/json; charset=utf-8' });
+        const result = await handleConfirmationAction(confId, body.decision, body.source || 'desktop');
+        res.writeHead(result.status || (result.ok ? 200 : 404), { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(result));
         return;
       }
@@ -2237,6 +2319,7 @@ const server = http.createServer(async (req, res) => {
           note: body.note,
           ackHighRisk: Boolean(body.ackHighRisk),
           confirmToken: typeof body.confirmToken === 'string' ? body.confirmToken : '',
+          confirmNonce: typeof body.confirmNonce === 'string' ? body.confirmNonce : '',
         });
         res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(respBody));

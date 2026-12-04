@@ -105,6 +105,8 @@ const KIND_PRIORITY = {
 export function createConfirmationStore({ getSettings = () => ({}), nowMs = () => Date.now() } = {}) {
   /** @type {Map<string, any>} */
   const entries = new Map();
+  /** @type {Map<string, { status: string, resolvedBy: string, decision: string, resolvedAt: number }>} */
+  const resolutionHistory = new Map();
   /** @type {Map<string, number>} */
   const dismissedKeys = new Map();
   /** @type {Set<string>} */
@@ -114,6 +116,26 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
     for (const [k, ts] of dismissedKeys.entries()) {
       if (now - ts > 600000) dismissedKeys.delete(k);
     }
+    for (const [k, rec] of resolutionHistory.entries()) {
+      if (now - rec.resolvedAt > 600000) resolutionHistory.delete(k);
+    }
+  }
+
+  function expireStale(now = nowMs()) {
+    const expiredIds = [];
+    for (const [sid, entry] of entries.entries()) {
+      if (entry.expiresAt > 0 && now >= entry.expiresAt) {
+        resolutionHistory.set(entry.id, {
+          status: 'expired',
+          resolvedBy: 'timeout',
+          decision: 'denied',
+          resolvedAt: now,
+        });
+        entries.delete(sid);
+        expiredIds.push(entry.id);
+      }
+    }
+    return expiredIds;
   }
 
   function isKindAllowedBySettings(kind, cfg) {
@@ -164,10 +186,20 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
       toolName: input.toolName || '',
       summary: input.summary || existing?.summary || '',
       command: input.command || '',
+      filePath: input.filePath || '',
+      protectedPaths: cfg.protectedPaths,
     });
     const confirmToken = sameActive && existing?.confirmToken
       ? existing.confirmToken
       : crypto.randomBytes(6).toString('hex');
+    const confirmNonce = risk.riskLevel === 'high'
+      ? (sameActive && existing?.confirmNonce ? existing.confirmNonce : crypto.randomBytes(8).toString('hex'))
+      : '';
+    const defaultTtlMs = kind === 'approval' ? Number(cfg.approvalExpireMs ?? 300000) : 0;
+    const ttlMs = typeof input.ttlMs === 'number' ? input.ttlMs : defaultTtlMs;
+    const expiresAt = sameActive && existing?.expiresAt
+      ? existing.expiresAt
+      : (ttlMs > 0 ? now + ttlMs : 0);
 
     const entry = {
       id: `conf:${sessionId}`,
@@ -185,16 +217,21 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
       isBackground: input.isBackground !== undefined ? Boolean(input.isBackground) : (existing ? existing.isBackground : true),
       createdAt,
       visibleAfterAt,
+      expiresAt,
       remindCount: sameActive ? existing.remindCount : 0,
       nextRemindAt,
       canQuickAction: Boolean(input.canQuickAction ?? existing?.canQuickAction ?? false),
       turnKey,
       riskLevel: risk.riskLevel,
       riskReasons: risk.riskReasons,
+      reasons: risk.reasons,
+      tags: risk.tags,
       requiresDoubleConfirm: risk.riskLevel === 'high',
       confirmToken,
+      confirmNonce,
     };
 
+    resolutionHistory.delete(entry.id);
     entries.set(sessionId, entry);
     return entry;
   }
@@ -229,10 +266,32 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
     return count;
   }
 
-  function getById(idOrSessionId) {
+  function getById(idOrSessionId, now = nowMs()) {
+    expireStale(now);
     const key = String(idOrSessionId || '');
     const sid = key.startsWith('conf:') ? key.slice(5) : key;
     return entries.get(sid) || null;
+  }
+
+  function getResolution(idOrSessionId, now = nowMs()) {
+    expireStale(now);
+    const key = String(idOrSessionId || '');
+    const id = key.startsWith('conf:') ? key : `conf:${key}`;
+    return resolutionHistory.get(id) || null;
+  }
+
+  function recordResolution(idOrSessionId, { status = 'resolved', resolvedBy = 'desktop', decision = 'allow', now = nowMs() } = {}) {
+    const key = String(idOrSessionId || '');
+    const id = key.startsWith('conf:') ? key : `conf:${key}`;
+    const sid = id.slice(5);
+    const existing = entries.get(sid);
+    if (existing) {
+      existing.confirmNonce = '';
+      entries.delete(sid);
+    }
+    const rec = { status, resolvedBy, decision, resolvedAt: now };
+    resolutionHistory.set(id, rec);
+    return rec;
   }
 
   function syncContext({ foregroundTitle = '', isAntigravityForeground = false, targets = [], activeMainId = '' } = {}) {
@@ -306,10 +365,11 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
   }
 
   function tick(now = nowMs()) {
+    const expiredIds = expireStale(now);
     const cfg = getSettings() || {};
     const remindSec = Math.max(0, Number(cfg.approvalRemindSec ?? 120) || 0);
     const remindedIds = [];
-    if (remindSec <= 0) return { remindedIds };
+    if (remindSec <= 0) return { remindedIds, expiredIds };
 
     for (const entry of entries.values()) {
       if (
@@ -324,10 +384,11 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
         remindedIds.push(entry.id);
       }
     }
-    return { remindedIds };
+    return { remindedIds, expiredIds };
   }
 
   function getSnapshot(now = nowMs()) {
+    expireStale(now);
     const cfg = getSettings() || {};
     if (cfg.crossSessionAlert === false) {
       return { items: [], totalPendingCount: 0, hiddenForegroundCount: 0 };
@@ -367,6 +428,9 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
     dismiss,
     dismissAll,
     getById,
+    getResolution,
+    recordResolution,
+    expireStale,
     syncContext,
     tick,
     getSnapshot,
