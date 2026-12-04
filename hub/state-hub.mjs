@@ -17,6 +17,7 @@ import { createBridgeSseHub } from './bridge-sse.mjs';
 import { createLoopGuard } from './sentinel/loop-guard.mjs';
 import { createContextSense } from './sentinel/context-sense.mjs';
 import { createAfkHandover } from './duty/afk-handover.mjs';
+import { runMockScenario } from './adapters/mock.mjs';
 import {
   TONE_PRESETS,
   computeAffinity,
@@ -1649,6 +1650,9 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
         } else if (cmd.type === 'dutyAck') {
           afkHandover.ackDebrief();
           broadcastState();
+        } else if (cmd.type === 'demoScenario' && cmd.scenario) {
+          runMockScenario(String(cmd.scenario), { loopGuard, contextSense, afkHandover });
+          broadcastState();
         } else if (cmd.type === 'confirmationDismiss' && cmd.id) {
           confirmationStore.dismiss(cmd.id);
           broadcastState();
@@ -2089,6 +2093,19 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && urlPath === '/demo') {
+    const body = await readBody(req).catch(() => ({}));
+    if (body && body.scenario) {
+      const result = runMockScenario(String(body.scenario), { loopGuard, contextSense, afkHandover });
+      if (!result.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(result));
+        return;
+      }
+      broadcastState();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true, scenario: result.scenario, snapshot: buildSnapshot() }));
+      return;
+    }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(triggerDemo()));
     return;

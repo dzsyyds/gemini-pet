@@ -28,6 +28,11 @@ import {
   APPROVAL_APPEAR_GUARD_MS,
   HIGH_RISK_ARM_WINDOW_MS,
 } from '../shared/approval-card.js';
+import {
+  renderSentinelBadgesHtml,
+  renderDebriefCardHtml,
+  buildSentinelBadgeState,
+} from '../shared/sentinel-badges.js';
 import { createSoundSynth } from '../sound.js';
 import {
   getNextAmbientDelayMs,
@@ -143,6 +148,10 @@ export function mountComposerPet(spritesMap, initialState) {
       },
     });
 
+    const sentinelEl = document.createElement('div');
+    sentinelEl.className = 'gp-sentinel-slot';
+    sentinelEl.style.display = 'none';
+
     const stackEl = document.createElement('div');
     stackEl.className = 'gp-stack';
     stackEl.style.display = 'none';
@@ -212,6 +221,7 @@ export function mountComposerPet(spritesMap, initialState) {
     stageEl.appendChild(chibisWrapEl);
     stageEl.appendChild(propsEl);
     stageEl.appendChild(mainEl);
+    dock.appendChild(sentinelEl);
     dock.appendChild(stackEl);
     dock.appendChild(chatPopEl);
     dock.appendChild(toastEl);
@@ -220,6 +230,8 @@ export function mountComposerPet(spritesMap, initialState) {
     let lastMainFile = '';
     let lastChibisSig = '';
     let lastStackSig = '';
+    let lastSentinelUiSig = '';
+    let debriefExpanded = false;
     const seenConfs = new Map();
     const approvalGuardState = createApprovalClickGuardState();
     let currentState = initialState;
@@ -808,6 +820,61 @@ export function mountComposerPet(spritesMap, initialState) {
       }
       if (shouldPlayConfSound && cfg.alertSound !== false) {
         sound.play('CHIME');
+      }
+
+      const sentinelBadgeState = buildSentinelBadgeState(s);
+      const sentinelUiSig = sentinelBadgeState.digest + '|' + (debriefExpanded ? '1' : '0');
+      if (sentinelUiSig !== lastSentinelUiSig) {
+        lastSentinelUiSig = sentinelUiSig;
+        const sentinelHtml =
+          renderSentinelBadgesHtml({ surface: 'composer', state: s }) +
+          renderDebriefCardHtml({ surface: 'composer', state: s, expanded: debriefExpanded });
+        if (!sentinelHtml) {
+          sentinelEl.style.display = 'none';
+          sentinelEl.innerHTML = '';
+        } else {
+          sentinelEl.style.display = '';
+          sentinelEl.innerHTML = sentinelHtml;
+          sentinelEl.querySelectorAll('[data-gp-anchor-copy]').forEach((btn) => {
+            btn.addEventListener('mousedown', (e) => e.stopPropagation());
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const txt = btn.getAttribute('data-gp-anchor-copy') || '';
+              if (txt && navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).catch(() => {});
+            });
+          });
+          sentinelEl.querySelectorAll('[data-gp-sentinel-copy]').forEach((btn) => {
+            btn.addEventListener('mousedown', (e) => e.stopPropagation());
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const txt = btn.getAttribute('data-gp-sentinel-copy') || '';
+              if (txt && navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).catch(() => {});
+            });
+          });
+          sentinelEl.querySelectorAll('[data-gp-sentinel-snooze]').forEach((btn) => {
+            btn.addEventListener('mousedown', (e) => e.stopPropagation());
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              sendCmd({ type: 'sentinelSnooze', durationMs: 90000 });
+            });
+          });
+          sentinelEl.querySelectorAll('[data-gp-duty-toggle]').forEach((btn) => {
+            btn.addEventListener('mousedown', (e) => e.stopPropagation());
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              debriefExpanded = !debriefExpanded;
+              render(true);
+            });
+          });
+          sentinelEl.querySelectorAll('[data-gp-duty-ack]').forEach((btn) => {
+            btn.addEventListener('mousedown', (e) => e.stopPropagation());
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              debriefExpanded = false;
+              sendCmd({ type: 'dutyAck' });
+            });
+          });
+        }
       }
 
       const stackSig = JSON.stringify(pendingConfs);

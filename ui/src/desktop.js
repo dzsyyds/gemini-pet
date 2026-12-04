@@ -17,6 +17,11 @@ import {
   HIGH_RISK_ARM_WINDOW_MS,
 } from './shared/approval-card.js';
 import {
+  renderSentinelBadgesHtml,
+  renderDebriefCardHtml,
+  buildSentinelBadgeState,
+} from './shared/sentinel-badges.js';
+import {
   getNextAmbientDelayMs,
   canTriggerAmbient,
   AMBIENT_POOLS,
@@ -28,6 +33,8 @@ let lastState = null;
 let lastKey = '';
 let lastVisualKey = '';
 let lastSubKey = '';
+let lastSentinelUiSig = '';
+let debriefExpanded = false;
 let headpatUntil = 0;
 let collapsedBubble = false;
 let isPeeking = false;
@@ -841,6 +848,50 @@ function render(state, force = false) {
     nowMs: nowTs,
   });
 
+  const sentinelBadgeState = buildSentinelBadgeState(state);
+  const sentinelUiSig = sentinelBadgeState.digest + '|' + (debriefExpanded ? '1' : '0');
+  const sentinelUiHtml =
+    renderSentinelBadgesHtml({ surface: 'desktop', state }) +
+    renderDebriefCardHtml({ surface: 'desktop', state, expanded: debriefExpanded });
+
+  function bindSentinelActions(root) {
+    if (!root) return;
+    root.querySelectorAll('[data-gp-anchor-copy]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const txt = btn.getAttribute('data-gp-anchor-copy') || '';
+        if (txt && navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).catch(() => {});
+      });
+    });
+    root.querySelectorAll('[data-gp-sentinel-copy]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const txt = btn.getAttribute('data-gp-sentinel-copy') || '';
+        if (txt && navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).catch(() => {});
+      });
+    });
+    root.querySelectorAll('[data-gp-sentinel-snooze]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        postHost({ type: 'sentinelSnooze', durationMs: 90000 });
+      });
+    });
+    root.querySelectorAll('[data-gp-duty-toggle]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        debriefExpanded = !debriefExpanded;
+        if (lastState) render(lastState, true);
+      });
+    });
+    root.querySelectorAll('[data-gp-duty-ack]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        debriefExpanded = false;
+        postHost({ type: 'dutyAck' });
+      });
+    });
+  }
+
   const subSig = subs.map((x) => `${x.id}:${x.status}:${x.role || ''}:${x.actionText || ''}`).join('|') + '|' + (activeAmbient?.subagentLine || '');
   const chatLogKey = JSON.stringify({
     as: activeSessionId,
@@ -961,6 +1012,14 @@ function render(state, force = false) {
         if (oldChibis) oldChibis.remove();
         if (chibisHtml) petsRowNow.insertAdjacentHTML('beforeend', chibisHtml);
       }
+      if (sentinelUiSig !== lastSentinelUiSig) {
+        lastSentinelUiSig = sentinelUiSig;
+        const sentinelSlotNow = document.getElementById('sentinelSlot');
+        if (sentinelSlotNow) {
+          sentinelSlotNow.innerHTML = sentinelUiHtml;
+          bindSentinelActions(sentinelSlotNow);
+        }
+      }
       requestAnimationFrame(pushHitRects);
       return;
     }
@@ -968,6 +1027,7 @@ function render(state, force = false) {
   lastVisualKey = visualKey;
   lastSubKey = subSig;
   lastChatLogKey = chatLogKey;
+  lastSentinelUiSig = sentinelUiSig;
 
   stageEl.innerHTML =
     '<div class="toolbar">' +
@@ -978,6 +1038,7 @@ function render(state, force = false) {
       '</button>' +
       '<button class="tbtn" id="btnHide" title="隐藏桌面桌宠" aria-label="隐藏桌面桌宠">✕</button>' +
     '</div>' +
+    '<div id="sentinelSlot">' + sentinelUiHtml + '</div>' +
     stackHtml +
     (chatOpen ? chatPanelHtml : bubbleHtml) +
     '<div class="pets-row">' +
@@ -987,6 +1048,7 @@ function render(state, force = false) {
 
   const dragEl = document.getElementById('dragHandle');
   const petBody = document.getElementById('petBody');
+  bindSentinelActions(document.getElementById('sentinelSlot'));
   const initPetImg = petBody?.querySelector('img.pet-sprite');
   if (initPetImg) {
     initPetImg.dataset.src = initPetImg.getAttribute('src') || '';

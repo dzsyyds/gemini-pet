@@ -12,6 +12,7 @@ import {
 } from './avatar.js';
 import { buildMotionLabHtml } from './motion-lab-gen.js';
 import { buildAssetAuditHtml } from './asset-audit-gen.js';
+import { SENTINEL_BADGE_CSS } from './shared/sentinel-badges.js';
 import { syncComposerVersionFile } from '../../scripts/composer-version.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -83,6 +84,7 @@ const desktopHtml = `<!doctype html>
   <title>Gemini 娘桌宠</title>
   <style>
     ${AVATAR_CSS}
+    ${SENTINEL_BADGE_CSS}
     html, body {
       margin: 0;
       padding: 0;

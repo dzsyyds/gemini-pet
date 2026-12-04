@@ -1,3 +1,5 @@
+import { SENTINEL_BADGE_CSS } from '../shared/sentinel-badges.js';
+
 export const STYLE_ID = 'ag-gemini-pet-composer-css';
 
 export const COMPOSER_CSS = `
@@ -1221,4 +1223,5 @@ export const COMPOSER_CSS = `
     transition-duration: 0.01ms !important;
   }
 }
+${SENTINEL_BADGE_CSS}
 `;
