@@ -13,6 +13,7 @@ import {
 } from './transcript-parser.mjs';
 import { createAdapterRegistry } from './adapters/registry.mjs';
 import { createAntigravityAdapter } from './adapters/antigravity-adapter.mjs';
+import { createBridgeSseHub } from './bridge-sse.mjs';
 import {
   TONE_PRESETS,
   computeAffinity,
@@ -247,8 +248,7 @@ export function scanAvailableSkins(skinsRoot = SKINS_ROOT) {
 const conversations = new Map();
 /** @type {Set<http.ServerResponse>} */
 const sseClients = new Set();
-/** @type {Set<http.ServerResponse>} */
-const bridgeSseClients = new Set();
+const bridgeSseHub = createBridgeSseHub({ maxBuffer: 64, ttlMs: 120000, maxClients: 16 });
 let lastQuotaAlert = { active: false, message: '', updatedAt: 0 };
 let userPresence = { away: false, idleSec: 0, updatedAt: 0 };
 const recentlyResolvedConfs = new Map();
@@ -938,26 +938,11 @@ function buildBridgeSnapshot(baseSnap = null) {
 }
 
 function emitBridgeEvent(eventName, payload) {
-  if (bridgeSseClients.size === 0) return;
-  const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-  for (const res of bridgeSseClients) {
-    try {
-      res.write(frame);
-    } catch {
-      bridgeSseClients.delete(res);
-    }
-  }
+  bridgeSseHub.emit(eventName, payload);
 }
 
 setInterval(() => {
-  if (bridgeSseClients.size === 0) return;
-  for (const res of bridgeSseClients) {
-    try {
-      res.write(': ping\n\n');
-    } catch {
-      bridgeSseClients.delete(res);
-    }
-  }
+  bridgeSseHub.ping();
 }, 20000).unref();
 
 function broadcastState() {
@@ -975,7 +960,7 @@ function broadcastState() {
       }
     }
   }
-  if (bridgeSseClients.size > 0) {
+  {
     const b = buildBridgeSnapshot(snapshot);
     const confSig = JSON.stringify(b.pendingConfirmations.map((c) => `${c.id}:${c.remindCount}:${c.canQuickAction}:${c.summary}`));
     if (confSig !== lastBridgeConfSig) {
@@ -1839,10 +1824,12 @@ const server = http.createServer(async (req, res) => {
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
     });
-    const initSnap = buildBridgeSnapshot();
-    res.write(`event: snapshot\ndata: ${JSON.stringify(initSnap)}\n\n`);
-    bridgeSseClients.add(res);
-    req.on('close', () => bridgeSseClients.delete(res));
+    const lastEventId = req.headers['last-event-id'] ?? parsedUrl.searchParams.get('lastEventId') ?? undefined;
+    bridgeSseHub.attach(res, {
+      lastEventId,
+      snapshotBuilder: () => buildBridgeSnapshot(),
+    });
+    req.on('close', () => bridgeSseHub.detach(res));
     return;
   }
 

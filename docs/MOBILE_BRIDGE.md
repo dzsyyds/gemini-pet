@@ -71,7 +71,8 @@
 > **离座路由建议**：当 `userAway === true`（本机键鼠空闲 `>= 3 分钟`）时再给手机端发强通知/震动；`userAway === false` 时人在电脑前，仅桌宠提醒、手机端静默更新即可。
 
 ### 2.2 订阅实时事件流：`GET /bridge/events`（SSE）
-- 建连后立即收到一条 `event: snapshot` 全量轻量快照；每 `20s` 发送 `: ping\n\n` 保活心跳。
+- 每条事件帧均携带单调递增 `id: <eventId>`；建连后默认收到一条 `event: snapshot` 全量轻量快照；每 `20s` 发送 `: ping\n\n` 保活心跳。
+- **断线重放（`Last-Event-ID` / `?lastEventId=`）**：重连时携带 `Last-Event-ID` 请求头或 `?lastEventId=<id>` 参数，若位于 64 条 / 120s 环形缓冲窗口内则按序无损补发增量帧；若已超窗或 Hub 重启则自动回退下发全量 `event: snapshot`。
 - 增量事件类型：
   - `event: confirmation_updated`：`{ ts, userAway, pendingConfirmations, totalPendingCount }`
   - `event: agent_status`：`{ ts, agent }`
