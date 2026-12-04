@@ -11,6 +11,7 @@ import {
 import { createPixelProps } from './pixel-props.js';
 import { createRigPhysics } from './rig-physics.js';
 import { createSettingsPanel } from './settings-panel.js';
+import { createMountSentinel } from './mount-sentinel.js';
 import { applySkinTokens } from '../skin-tokens.js';
 import {
   escHtml as esc,
@@ -502,10 +503,7 @@ export function mountComposerPet(spritesMap, initialState) {
       }
     }
 
-    function ensureMounted() {
-      if (!isAlive()) { destroySelf(); return false; }
-      sweepForeignDocks();
-      const anchor = findComposerAnchor();
+    function mountDockToAnchor(anchor) {
       if (!anchor) return false;
       if (dock.parentElement !== anchor) {
         try {
@@ -524,6 +522,19 @@ export function mountComposerPet(spritesMap, initialState) {
         boundInputBox.addEventListener('input', onComposerInput, true);
       }
       return true;
+    }
+
+    const sentinel = createMountSentinel({
+      findAnchor: findComposerAnchor,
+      isConnected: () => dock.isConnected,
+      mountToAnchor: mountDockToAnchor,
+      debounceMs: 120,
+    });
+
+    function ensureMounted(reason = 'render') {
+      if (!isAlive()) { destroySelf(); return false; }
+      sweepForeignDocks();
+      return sentinel.probe(reason);
     }
 
     function applyPositionStyles(poseKey) {
@@ -1134,12 +1145,13 @@ export function mountComposerPet(spritesMap, initialState) {
     let moTimer = null;
     const mo = new MutationObserver(() => {
       if (!isAlive()) { destroySelf(); return; }
+      if (!dock.isConnected) sentinel.scheduleProbe('dom_mutation');
       if (moTimer) return;
       moTimer = setTimeout(() => {
         moTimer = null;
         if (!isAlive()) { destroySelf(); return; }
         sweepForeignDocks();
-        if (!dock.isConnected) render(true);
+        if (!dock.isConnected && sentinel.probe('dom_mutation')) render(true);
         if (!rigPhysics.isDragging() && isSettingsDialogOpen()) settingsPanel.ensureSettingsMounted();
       }, 120);
     });
@@ -1188,6 +1200,7 @@ export function mountComposerPet(spritesMap, initialState) {
       try { clearInterval(telTicker); } catch {}
       try { window.removeEventListener('focus', reportTelemetry); } catch {}
       try { window.removeEventListener('blur', reportTelemetry); } catch {}
+      try { sentinel.destroy(); } catch {}
       try { rigPhysics.cleanup(); } catch {}
       try { if (moTimer) clearTimeout(moTimer); } catch {}
       try { mo.disconnect(); } catch {}
@@ -1304,6 +1317,7 @@ export function mountComposerPet(spritesMap, initialState) {
           shakeScore: rigPhysics.getShakeScore(),
           dragging: rigPhysics.isDragging(),
           quotaInfo,
+          sentinel: sentinel.getSnapshot(),
         };
       },
       destroy: destroySelf,
