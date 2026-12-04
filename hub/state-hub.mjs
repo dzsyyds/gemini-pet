@@ -10,8 +10,9 @@ import {
   cleanUserInput,
   describeTool,
   buildTurnTokenReport,
-  parseTranscriptIncremental as runTranscriptParse,
 } from './transcript-parser.mjs';
+import { createAdapterRegistry } from './adapters/registry.mjs';
+import { createAntigravityAdapter } from './adapters/antigravity-adapter.mjs';
 import {
   TONE_PRESETS,
   computeAffinity,
@@ -486,8 +487,11 @@ function recordCompactEvent(conv, info = {}) {
   broadcastState();
 }
 
+const antigravityAdapter = createAntigravityAdapter();
+const adapterRegistry = createAdapterRegistry([antigravityAdapter]);
+
 function parseTranscriptIncremental(conv) {
-  return runTranscriptParse(conv, {
+  return antigravityAdapter.parseTranscript(conv, {
     conversations,
     stats,
     settings,
@@ -552,8 +556,9 @@ function parseTranscriptIncremental(conv) {
 }
 
 function handleHookEvent(payload) {
-  const eventName = payload.hookEventName || payload.eventName || '';
-  const convId = payload.conversationId;
+  const normalizedHook = adapterRegistry.normalizeHook('antigravity', payload);
+  const eventName = normalizedHook?.eventName || payload.hookEventName || payload.eventName || '';
+  const convId = normalizedHook?.sessionId || payload.conversationId;
   lastHookDebug = {
     ts: Date.now(),
     eventName,
