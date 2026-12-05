@@ -191,6 +191,7 @@ export function mountComposerPet(spritesMap, initialState) {
     function syncChatPopAccent() {
       const sk = currentState?.settings?.skin || 'default';
       const tok = applySkinTokens(chatPopEl, sk, false);
+      dock.style.setProperty('--pet-accent', tok.accent);
       toastEl.style.setProperty('--pet-accent', tok.accent);
     }
     function syncSendReady() {
@@ -797,6 +798,8 @@ export function mountComposerPet(spritesMap, initialState) {
 
       applyPositionStyles(poseKey);
 
+      const sentinelBadgeState = buildSentinelBadgeState(currentState);
+      const sentinelUiSig = sentinelBadgeState.digest + '|' + (debriefExpanded ? '1' : '0');
       const confKeyList = pendingConfs.map((c) => `${c.id}:${c.remindCount || 0}:${c.canQuickAction}:${c.elapsedSec || 0}`);
       const sig = JSON.stringify({
         h: headpat, pk: poseKey, dl: displayLine, fx: fxChar, b: bubbleCollapsed,
@@ -805,7 +808,7 @@ export function mountComposerPet(spritesMap, initialState) {
         mp: manualPose, dr: dragging && dragMoved, lf: customLiftPx > 28,
         wl: walkingDir, lb: isLanding, fl: flipLeft, ap: animPhase,
         pc: confKeyList, cpo: chatPopOpen, ab: activeAmbient ? activeAmbient.id : '',
-        cw: chatWaiting, am: aiMood, au: aiMoodUntil > now,
+        cw: chatWaiting, am: aiMood, au: aiMoodUntil > now, sn: sentinelUiSig,
       });
       if (!force && sig === lastRenderSig) return;
       lastRenderSig = sig;
@@ -822,13 +825,11 @@ export function mountComposerPet(spritesMap, initialState) {
         sound.play('CHIME');
       }
 
-      const sentinelBadgeState = buildSentinelBadgeState(s);
-      const sentinelUiSig = sentinelBadgeState.digest + '|' + (debriefExpanded ? '1' : '0');
       if (sentinelUiSig !== lastSentinelUiSig) {
         lastSentinelUiSig = sentinelUiSig;
         const sentinelHtml =
-          renderSentinelBadgesHtml({ surface: 'composer', state: s }) +
-          renderDebriefCardHtml({ surface: 'composer', state: s, expanded: debriefExpanded });
+          renderSentinelBadgesHtml({ surface: 'composer', state: currentState }) +
+          renderDebriefCardHtml({ surface: 'composer', state: currentState, expanded: debriefExpanded });
         if (!sentinelHtml) {
           sentinelEl.style.display = 'none';
           sentinelEl.innerHTML = '';

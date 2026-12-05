@@ -14,6 +14,7 @@ import {
   buildSentinelBadgeState,
   renderSentinelBadgesHtml,
   renderDebriefCardHtml,
+  formatAnchorPath,
   SENTINEL_BADGE_CSS,
 } from '../ui/src/shared/sentinel-badges.js';
 
@@ -98,10 +99,41 @@ test('sentinel-badges renders sweat, amnesia anchors, loop alert, and debrief ca
     surface: 'composer',
     state: {
       settings: { compactNotify: true },
-      sentinel: { context: { state: 'AMNESIA_WINDOW', anchors: ['state-hub.mjs', 'desktop.js'] }, loop: { state: 'QUIET' } },
+      sentinel: {
+        context: {
+          state: 'AMNESIA_WINDOW',
+          anchors: [
+            'C:\\Users\\dzs\\.gemini\\antigravity\\brain\\19ef8e35\\screenshots\\step_343_shot_1.png',
+            'ui/src/desktop.js',
+          ],
+        },
+        loop: { state: 'QUIET' },
+      },
     },
   });
-  assert.ok(amnesiaOn.includes('data-gp-anchor-copy="state-hub.mjs"'));
+  assert.ok(amnesiaOn.includes('data-gp-anchor-copy="C:\\Users\\dzs\\.gemini\\antigravity\\brain\\19ef8e35\\screenshots\\step_343_shot_1.png"'));
+  assert.ok(amnesiaOn.includes('title="C:\\Users\\dzs\\.gemini\\antigravity\\brain\\19ef8e35\\screenshots\\step_343_shot_1.png"'));
+  assert.ok(amnesiaOn.includes('>step_343_shot_1.png</button>'));
+  assert.ok(amnesiaOn.includes('>desktop.js</button>'));
+  assert.equal(formatAnchorPath('ui/src/desktop.js'), 'desktop.js');
+  assert.equal(formatAnchorPath('ui/src/desktop.js', { includeParent: true }), 'src/desktop.js');
+  const amnesiaDup = renderSentinelBadgesHtml({
+    surface: 'composer',
+    state: {
+      settings: { compactNotify: true },
+      sentinel: {
+        context: {
+          state: 'AMNESIA_WINDOW',
+          anchors: ['ui/src/composer/index.js', 'ui/src/desktop/index.js'],
+        },
+        loop: { state: 'QUIET' },
+      },
+    },
+  });
+  assert.ok(amnesiaDup.includes('>composer/index.js</button>'));
+  assert.ok(amnesiaDup.includes('>desktop/index.js</button>'));
+  assert.ok(SENTINEL_BADGE_CSS.includes('flex-wrap:wrap'));
+  assert.ok(SENTINEL_BADGE_CSS.includes('text-overflow:ellipsis'));
 
   const amnesiaOff = renderSentinelBadgesHtml({
     surface: 'composer',
@@ -163,4 +195,9 @@ test('state-hub POST /demo replays all 3 scenarios cleanly', async (t) => {
   assert.equal(stateRes.body.sentinel.loop.state, 'ALERT');
   assert.equal(stateRes.body.sentinel.context.state, 'AMNESIA_WINDOW');
   assert.equal(stateRes.body.duty.state, 'DEBRIEF_READY');
+
+  const snoozeRes = await requestJson(port, 'POST', '/sentinel/snooze', { durationMs: 90000 }, token);
+  assert.equal(snoozeRes.status, 200);
+  assert.equal(snoozeRes.body.ok, true);
+  assert.equal(snoozeRes.body.loop.state, 'SNOOZED');
 });

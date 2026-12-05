@@ -2338,6 +2338,15 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === 'POST' && urlPath === '/sentinel/snooze') {
+    const body = await readBody(req).catch(() => ({}));
+    loopGuard.snooze(Number(body?.durationMs) || 90000);
+    broadcastState();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, loop: loopGuard.getSnapshot() }));
+    return;
+  }
+
   if (req.method === 'POST' && urlPath === '/confirmations/dismiss-all') {
     confirmationStore.dismissAll();
     broadcastState();

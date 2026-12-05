@@ -2,7 +2,7 @@
   "name": "gemini-pet",
   "displayName": "Gemini 娘桌宠",
   "description": "Gemini 娘输入框装饰与 Windows 桌面悬浮桌宠：实时伴随主代理与 Q 版子代理工作并摸头夸奖，开关设置整合在 Antigravity「设置」页中（无独立插件侧边栏面板）。",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "切换桌宠为仅内置、仅桌面或双开模式",

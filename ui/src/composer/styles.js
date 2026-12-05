@@ -104,11 +104,49 @@ export const COMPOSER_CSS = `
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
   pointer-events: none;
   user-select: none;
   font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
   will-change: transform;
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+#ag-gemini-pet-dock .gp-sentinel-slot {
+  max-width: min(320px, 100%);
+}
+#ag-gemini-pet-dock .gp-sentinel-sweat,
+#ag-gemini-pet-dock .gp-sentinel-pill,
+#ag-gemini-pet-dock .gp-debrief-card {
+  background: rgba(20, 22, 34, 0.86);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  color: #F3F5FB;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 12px;
+  padding: 7px 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px -6px rgba(0, 0, 0, 0.48);
+  font-size: 12.5px;
+  font-weight: 450;
+  line-height: 1.45;
+  letter-spacing: 0.2px;
+  max-width: min(320px, 100%);
+}
+#ag-gemini-pet-dock .gp-sentinel-pill.alert {
+  border-color: rgba(248, 113, 113, 0.36);
+}
+#ag-gemini-pet-dock .gp-sentinel-btn {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(243, 245, 251, 0.88);
+  border-radius: 7px;
+  font-size: 11px;
+  padding: 2px 7px;
+}
+#ag-gemini-pet-dock .gp-sentinel-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
 }
 #ag-gemini-pet-dock.gp-no-trans, #ag-gemini-pet-dock.gp-no-trans * { transition: none !important; }
 #ag-gemini-pet-dock[data-hidden="1"],

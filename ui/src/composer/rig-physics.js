@@ -207,6 +207,10 @@ export function createRigPhysics({
 
   const onMove = (e) => {
     if (!dragging) return;
+    if ((e.buttons & 1) === 0) {
+      onUp(e);
+      return;
+    }
     const rawDx = e.clientX - dragStartX;
     const rawDy = e.clientY - dragStartY;
     if (!dragMoved && Math.hypot(rawDx, rawDy) > 5) {
@@ -254,6 +258,10 @@ export function createRigPhysics({
     lastDragPoseKey = '';
     dragTiltDeg = 0;
     targetTiltDeg = 0;
+    mainEl.style.transform = '';
+    mainEl.classList.remove('gp-dragged');
+    fxEl.style.display = 'none';
+    fxEl.textContent = '';
 
     if (!moved) {
       dock.classList.remove('gp-no-trans');
@@ -298,17 +306,19 @@ export function createRigPhysics({
     dragDx = 0;
     dragDy = 0;
 
-    if (shakeScore >= 8) {
-      try { onSound?.('ANGRY'); } catch {}
-      try { onInteraction?.('shake_redhot'); } catch {}
-      setTempReaction('redhot', '哈——！（炸毛）快双击摸头才消气喵！！', 6000, '💢');
-    } else if (shakeScore >= 5) {
-      try { onSound?.('ANGRY'); } catch {}
-      try { onInteraction?.('shake_dizzy'); } catch {}
-      setTempReaction('dizzy', '晕乎乎的…双击摸头帮我醒醒神喵 >_<', 4800, '💫');
-    } else {
-      render(true);
-    }
+    try {
+      if (shakeScore >= 8) {
+        try { onSound?.('ANGRY'); } catch {}
+        try { onInteraction?.('shake_redhot'); } catch {}
+        setTempReaction('redhot', '哈——！（炸毛）快双击摸头才消气喵！！', 6000, '💢');
+      } else if (shakeScore >= 5) {
+        try { onSound?.('ANGRY'); } catch {}
+        try { onInteraction?.('shake_dizzy'); } catch {}
+        setTempReaction('dizzy', '晕乎乎的…双击摸头帮我醒醒神喵 >_<', 4800, '💫');
+      } else {
+        render(true);
+      }
+    } catch {}
 
     if (releasedLift !== 0) {
       const dropMs = Math.round(Math.min(440, Math.max(170, 140 + Math.abs(releasedLift) * 1.3)));
@@ -355,9 +365,15 @@ export function createRigPhysics({
     triggerHeadpat();
   });
 
+  const onVisibilityChange = () => {
+    if (document.hidden && dragging) onUp();
+  };
+
   window.addEventListener('mousemove', onMove);
   window.addEventListener('mouseup', onUp);
+  window.addEventListener('pointercancel', onUp);
   window.addEventListener('blur', onUp);
+  document.addEventListener('visibilitychange', onVisibilityChange);
 
   return {
     getActiveSkin,
@@ -374,7 +390,9 @@ export function createRigPhysics({
       try { if (dropTimer) clearTimeout(dropTimer); } catch {}
       try { window.removeEventListener('mousemove', onMove); } catch {}
       try { window.removeEventListener('mouseup', onUp); } catch {}
+      try { window.removeEventListener('pointercancel', onUp); } catch {}
       try { window.removeEventListener('blur', onUp); } catch {}
+      try { document.removeEventListener('visibilitychange', onVisibilityChange); } catch {}
     },
   };
 }

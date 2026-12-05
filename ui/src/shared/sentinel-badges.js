@@ -1,21 +1,39 @@
 import { escHtml } from './status-model.js';
 
 export const SENTINEL_BADGE_CSS = `
-.gp-sentinel-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px;pointer-events:none;}
-.gp-sentinel-sweat{display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(56,189,248,.18);color:#bae6fd;border:1px solid rgba(56,189,248,.35);pointer-events:none;}
-.gp-sentinel-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:10px;font-size:11px;line-height:1.35;background:rgba(24,24,32,.92);color:#f8fafc;border:1px solid rgba(255,255,255,.16);pointer-events:auto;box-shadow:0 4px 12px rgba(0,0,0,.25);}
-.gp-sentinel-pill.alert{border-color:rgba(248,113,113,.55);background:rgba(69,10,10,.92);color:#fecaca;}
-.gp-sentinel-pill.amnesia{border-color:rgba(251,191,36,.5);background:rgba(69,26,3,.92);color:#fde68a;}
-.gp-sentinel-btn{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:inherit;border-radius:6px;padding:2px 6px;font-size:10px;font-weight:600;cursor:pointer;}
-.gp-sentinel-btn:hover{background:rgba(255,255,255,.2);}
-.gp-debrief-card{background:rgba(22,22,30,.94);color:#f8fafc;border:1px solid rgba(143,162,255,.42);border-radius:12px;padding:8px 10px;font-size:12px;line-height:1.4;box-shadow:0 6px 18px rgba(0,0,0,.28);pointer-events:auto;max-width:290px;}
-.gp-debrief-card[data-sev="alert"]{border-color:rgba(248,113,113,.65);}
-.gp-debrief-card[data-sev="warn"]{border-color:rgba(251,191,36,.6);}
-.gp-debrief-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;font-size:11px;font-weight:700;opacity:.9;}
-.gp-debrief-actions{display:flex;align-items:center;gap:5px;margin-top:6px;}
-.gp-debrief-tl{margin:6px 0 0;padding:6px 0 0 14px;border-top:1px solid rgba(255,255,255,.12);font-size:11px;opacity:.88;max-height:120px;overflow-y:auto;}
+.gp-sentinel-slot{display:flex;flex-direction:column;align-items:flex-end;gap:4px;max-width:min(320px,100%);box-sizing:border-box;pointer-events:none;}
+.gp-sentinel-row{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;align-items:center;max-width:100%;margin-bottom:6px;box-sizing:border-box;pointer-events:none;}
+.gp-sentinel-dot{width:6px;height:6px;border-radius:999px;background:var(--pet-accent,#8FA2FF);flex:0 0 auto;}
+.gp-sentinel-dot.is-warn{background:#fbbf24;}
+.gp-sentinel-dot.is-alert{background:#f87171;}
+.gp-sentinel-dot.is-accent{background:var(--pet-accent,#8FA2FF);}
+.gp-sentinel-sweat{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:12px;font-size:12.5px;font-weight:450;line-height:1.45;letter-spacing:0.2px;background:rgba(20,22,34,.92);color:#F3F5FB;border:1px solid rgba(255,255,255,.11);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 20px -6px rgba(0,0,0,.48);pointer-events:none;}
+.gp-sentinel-pill{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:min(320px,100%);padding:7px 12px;border-radius:12px;font-size:12.5px;font-weight:450;line-height:1.45;letter-spacing:0.2px;background:rgba(20,22,34,.92);color:#F3F5FB;border:1px solid rgba(255,255,255,.11);box-sizing:border-box;overflow:hidden;pointer-events:auto;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 20px -6px rgba(0,0,0,.48);}
+.gp-sentinel-pill.amnesia{flex-direction:column;align-items:flex-start;gap:6px;}
+.gp-sentinel-pill.alert{border-color:rgba(248,113,113,.38);}
+.gp-sentinel-head{display:flex;align-items:center;gap:7px;white-space:nowrap;}
+.gp-sentinel-title{white-space:nowrap;}
+.gp-sentinel-anchors{display:flex;flex-wrap:wrap;gap:5px;max-width:100%;}
+.gp-sentinel-btn{border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.07);color:#e4e4e7;border-radius:7px;padding:2px 7px;font-size:11px;font-weight:500;line-height:1.35;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-sizing:border-box;cursor:pointer;}
+.gp-sentinel-btn:hover{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.22);color:#ffffff;}
+.gp-debrief-card{background:rgba(20,22,34,.94);color:#F3F5FB;border:1px solid rgba(255,255,255,.11);border-radius:12px;padding:9px 12px;font-size:12.5px;line-height:1.45;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 20px -6px rgba(0,0,0,.48);pointer-events:auto;max-width:min(320px,100%);box-sizing:border-box;}
+.gp-debrief-card[data-sev="alert"]{border-color:rgba(248,113,113,.45);}
+.gp-debrief-card[data-sev="warn"]{border-color:rgba(251,191,36,.4);}
+.gp-debrief-head{display:flex;align-items:center;gap:7px;margin-bottom:4px;font-size:12px;font-weight:600;color:#F3F5FB;}
+.gp-debrief-actions{display:flex;align-items:center;gap:6px;margin-top:7px;}
+.gp-debrief-tl{margin:6px 0 0;padding:6px 0 0 14px;border-top:1px solid rgba(255,255,255,.10);font-size:11px;color:#a1a1aa;max-height:120px;overflow-y:auto;}
 .gp-debrief-tl li{margin-bottom:2px;}
 `;
+
+export function formatAnchorPath(rawPath, { includeParent = false } = {}) {
+  const full = String(rawPath || '').trim();
+  if (!full) return '';
+  const sep = full.includes('\\') ? '\\' : '/';
+  const parts = full.split(/[\\/]+/).filter(Boolean);
+  if (parts.length === 0) return full;
+  if (!includeParent || parts.length === 1) return parts[parts.length - 1];
+  return `${parts[parts.length - 2]}${sep}${parts[parts.length - 1]}`;
+}
 
 export function buildSentinelBadgeState(state) {
   const s = state || {};
@@ -58,23 +76,35 @@ export function renderSentinelBadgesHtml({ surface = 'desktop', state } = {}) {
   if (!b.showSweat && !b.showAmnesia && !b.showLoopAlert) return '';
   const parts = ['<div class="gp-sentinel-row" data-surface="' + escHtml(surface) + '">'];
   if (b.showSweat) {
-    parts.push('<span class="gp-sentinel-sweat" aria-hidden="true">💧 上下文偏重</span>');
+    parts.push('<span class="gp-sentinel-sweat" aria-hidden="true"><span class="gp-sentinel-dot"></span><span>上下文偏重</span></span>');
   }
   if (b.showAmnesia) {
+    const baseCounts = new Map();
+    for (const a of b.anchors) {
+      const base = formatAnchorPath(a);
+      baseCounts.set(base, (baseCounts.get(base) || 0) + 1);
+    }
     const anchorBtns = b.anchors
-      .map((a) => '<button type="button" class="gp-sentinel-btn" data-gp-anchor-copy="' + escHtml(a) + '" title="复制锚点">' + escHtml(a) + '</button>')
+      .map((a) => {
+        const base = formatAnchorPath(a);
+        const label = formatAnchorPath(a, { includeParent: (baseCounts.get(base) || 0) > 1 });
+        return '<button type="button" class="gp-sentinel-btn" data-gp-anchor-copy="' + escHtml(a) + '" title="' + escHtml(a) + '">' + escHtml(label) + '</button>';
+      })
       .join('');
     parts.push(
       '<div class="gp-sentinel-pill amnesia" data-gp-sentinel="amnesia">' +
-        '<span>🔖 刚压缩过</span>' +
-        anchorBtns +
+        '<div class="gp-sentinel-head">' +
+          '<span class="gp-sentinel-dot is-warn" aria-hidden="true"></span>' +
+          '<span class="gp-sentinel-title">刚压缩过</span>' +
+        '</div>' +
+        (anchorBtns ? '<div class="gp-sentinel-anchors">' + anchorBtns + '</div>' : '') +
       '</div>'
     );
   }
   if (b.showLoopAlert) {
     parts.push(
       '<div class="gp-sentinel-pill alert" data-gp-sentinel="loop">' +
-        '<span>🔁 ' + escHtml(b.loopDiagnosis.slice(0, 32)) + '</span>' +
+        '<span class="gp-sentinel-dot is-alert" aria-hidden="true"></span><span>' + escHtml(b.loopDiagnosis.slice(0, 32)) + '</span>' +
         '<button type="button" class="gp-sentinel-btn" data-gp-sentinel-copy="' + escHtml(b.loopDiagnosis) + '">复制</button>' +
         '<button type="button" class="gp-sentinel-btn" data-gp-sentinel-snooze="1">稍后</button>' +
       '</div>'
@@ -97,7 +127,7 @@ export function renderDebriefCardHtml({ surface = 'desktop', state, expanded = f
     : '';
   return (
     '<div class="gp-debrief-card" data-surface="' + escHtml(surface) + '" data-sev="' + escHtml(b.debriefSeverity) + '">' +
-      '<div class="gp-debrief-head"><span>📋 离座交接班</span></div>' +
+      '<div class="gp-debrief-head"><span class="gp-sentinel-dot is-accent" aria-hidden="true"></span><span>离座交接班</span></div>' +
       '<div>' + escHtml(b.debriefSay) + '</div>' +
       '<div class="gp-debrief-actions">' +
         toggleBtn +

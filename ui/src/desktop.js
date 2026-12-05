@@ -184,6 +184,17 @@ function pushHitRects() {
       });
     }
   }
+  for (const el of document.querySelectorAll('#sentinelSlot .gp-sentinel-pill, #sentinelSlot .gp-debrief-card')) {
+    const r = el.getBoundingClientRect();
+    if (Number.isFinite(r.left) && Number.isFinite(r.top) && r.width > 0 && r.height > 0) {
+      rects.push({
+        x: Math.round((r.left - 4) * dpr),
+        y: Math.round((r.top - 4) * dpr),
+        w: Math.round((r.width + 8) * dpr),
+        h: Math.round((r.height + 8) * dpr),
+      });
+    }
+  }
   postHost({ type: 'hitRects', rects });
 }
 
@@ -537,9 +548,32 @@ if (window.chrome && window.chrome.webview) {
   });
 }
 
+function forceReleaseDesktopDrag(notifyHost = true) {
+  if (!isDraggingHost && !rigSquint) return;
+  isDraggingHost = false;
+  rigSquint = false;
+  if (notifyHost) postHost({ type: 'dragEnd' });
+  if (lastState) render(lastState, true);
+}
+
 window.addEventListener('blur', () => {
+  forceReleaseDesktopDrag(true);
   if (chatOpen && !chatWaiting) {
     setChatOpen(false, false);
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) forceReleaseDesktopDrag(true);
+});
+
+window.addEventListener('pointercancel', () => {
+  forceReleaseDesktopDrag(true);
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (isDraggingHost && (e.buttons & 1) === 0) {
+    forceReleaseDesktopDrag(true);
   }
 });
 
@@ -703,6 +737,8 @@ function render(state, force = false) {
     : isYawning
     ? 'yawn.webp'
     : (desktopPose === 'loaf' ? 'loaf.webp' : desktopPose === 'float' ? 'float.webp' : '');
+  const sentinelBadgeState = buildSentinelBadgeState(state);
+  const sentinelUiSig = sentinelBadgeState.digest + '|' + (debriefExpanded ? '1' : '0');
   const key = JSON.stringify({
     h: headpat, pk: isPeeking, c: collapsedBubble, ov: overrideSprite, dp: desktopPose, bs: baseStatus,
     dg: isDraggingHost, sq: rigSquint, tp: isTyping, yn: isYawning, sf: staticFocus, sk: cfg.skin || 'default',
@@ -711,7 +747,7 @@ function render(state, force = false) {
     as: activeSessionId, pw: panelW, ph: panelH,
     m: state.main, s: state.subagents, p: cfg.praiseMode, af: state.affinity?.label,
     on: state.chatOnline, tn: cfg.tonePreset, pc: pendingList.map((x) => x.id + ':' + x.remindCount + ':' + x.canQuickAction),
-    ab: activeAmbient ? activeAmbient.id : '',
+    ab: activeAmbient ? activeAmbient.id : '', sn: sentinelUiSig,
   });
   if (!force && key === lastKey) return;
   lastKey = key;
@@ -848,8 +884,6 @@ function render(state, force = false) {
     nowMs: nowTs,
   });
 
-  const sentinelBadgeState = buildSentinelBadgeState(state);
-  const sentinelUiSig = sentinelBadgeState.digest + '|' + (debriefExpanded ? '1' : '0');
   const sentinelUiHtml =
     renderSentinelBadgesHtml({ surface: 'desktop', state }) +
     renderDebriefCardHtml({ surface: 'desktop', state, expanded: debriefExpanded });
@@ -873,7 +907,11 @@ function render(state, force = false) {
     root.querySelectorAll('[data-gp-sentinel-snooze]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        postHost({ type: 'sentinelSnooze', durationMs: 90000 });
+        apiFetch('/sentinel/snooze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ durationMs: 90000 }),
+        }).catch(() => {});
       });
     });
     root.querySelectorAll('[data-gp-duty-toggle]').forEach((btn) => {
@@ -887,7 +925,7 @@ function render(state, force = false) {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         debriefExpanded = false;
-        postHost({ type: 'dutyAck' });
+        apiFetch('/duty/ack', { method: 'POST' }).catch(() => {});
       });
     });
   }
@@ -1380,7 +1418,7 @@ function render(state, force = false) {
 }
 
 window.addEventListener('mouseup', () => {
-  if (isDraggingHost) postHost({ type: 'dragEnd' });
+  forceReleaseDesktopDrag(true);
 });
 
 apiFetch('/state').then((r) => r.json()).then((s) => render(s, true)).catch(() => {});

@@ -183,6 +183,8 @@ export function probePageConfirmationTelemetry() {
   try {
     const badges = document.querySelectorAll('[data-testid*="approval" i], [aria-label*="Waiting" i], [aria-label*="Approval" i]');
     for (const b of badges) {
+      const aria = String(b.getAttribute('aria-label') || '');
+      if (/^close\b/i.test(aria)) continue;
       if (!b.closest('#ag-gemini-pet-dock') && b.offsetWidth > 0 && b.offsetHeight > 0) {
         sidebarPendingCount += 1;
       }

@@ -375,6 +375,11 @@ internal sealed class PetForm : Form
 
         if (_manualDragging)
         {
+            if ((Control.MouseButtons & MouseButtons.Left) == 0)
+            {
+                EndManualDrag();
+                return;
+            }
             int dx = pt.X - _dragStartCursor.X;
             int dy = pt.Y - _dragStartCursor.Y;
             _dragVx = _dragVx * 0.55f + (pt.X - _lastDragCursor.X) * 0.45f;
@@ -686,9 +691,13 @@ internal sealed class PetForm : Form
     private void SafeRestoreAndShow(bool activate)
     {
         _flingTimer.Stop();
-        _manualDragging = false;
-        _tickTimer.Interval = 45;
-        Capture = false;
+        if (_manualDragging)
+        {
+            _manualDragging = false;
+            _tickTimer.Interval = 45;
+            Capture = false;
+            SendToWeb(new { type = "dragState", dragging = false });
+        }
         if (!IsReasonableLocation(Location))
         {
             RestoreLastValidOrReset();
@@ -727,7 +736,13 @@ internal sealed class PetForm : Form
             if (!_hiddenByBlacklist || Visible)
             {
                 _flingTimer.Stop();
-                _manualDragging = false;
+                if (_manualDragging)
+                {
+                    _manualDragging = false;
+                    _tickTimer.Interval = 45;
+                    Capture = false;
+                    SendToWeb(new { type = "dragState", dragging = false });
+                }
                 _hiddenByBlacklist = true;
                 if (Visible) Hide();
             }
@@ -759,7 +774,13 @@ internal sealed class PetForm : Form
             if (Visible)
             {
                 _flingTimer.Stop();
-                _manualDragging = false;
+                if (_manualDragging)
+                {
+                    _manualDragging = false;
+                    _tickTimer.Interval = 45;
+                    Capture = false;
+                    SendToWeb(new { type = "dragState", dragging = false });
+                }
                 _hiddenByFullscreen = true;
                 Hide();
             }
@@ -824,9 +845,19 @@ internal sealed class PetForm : Form
         if (_manualDragging) EndManualDrag();
     }
 
+    protected override void OnDeactivate(EventArgs e)
+    {
+        base.OnDeactivate(e);
+        if (_manualDragging) EndManualDrag();
+    }
+
     private void EndManualDrag()
     {
-        if (!_manualDragging) return;
+        if (!_manualDragging)
+        {
+            SendToWeb(new { type = "dragState", dragging = false });
+            return;
+        }
         _manualDragging = false;
         _tickTimer.Interval = 45;
         Capture = false;
