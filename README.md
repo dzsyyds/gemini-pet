@@ -1,5 +1,7 @@
 # Gemini 娘桌宠 (`gemini-pet`)
 
+![Gemini 娘桌宠 v0.8.0](assets/demo/v08-hero-banner.png)
+
 An [Antigravity](https://antigravity.google) plugin & Windows desktop companion: **零输入伴随式真 AI 桌面伴侣**（输入框边沿虚拟形象 + Windows 透明置顶悬浮桌宠），实时映射主代理与多子代理协作动态，并在你写代码、遇报错、打完游戏回归或后台对话等待审批时主动自然搭话。
 
 ---
@@ -18,11 +20,20 @@ irm https://raw.githubusercontent.com/dzsyyds/gemini-pet/main/scripts/install.ps
 
 ## 效果预览
 
+### 双帧交替 Bongo 敲代码动画（4 套皮肤全覆盖）
+![双帧交替左/右爪 Bongo 敲代码动画](assets/demo/bongo-typing.gif)
+
+### 原生集成 Material 3 上下文仪表盘（零额外侧边栏）
+![原生集成 Material 3 上下文仪表盘](assets/demo/context-meter-preview.png)
+
+### 4 套热插拔皮肤 × 3 态高清展示（v0.8.0）
+![热插拔皮肤生态总览](assets/demo/skins-gallery.png)
+
+### 更多动态交互演示
+
 | 5 层骨骼物理 & 热插拔换装 | 零输入伴随式真 AI & 子代理同步 | 跨对话多窗口堆叠审批卡 |
 | :---: | :---: | :---: |
 | ![5 层骨骼物理与热插拔皮肤](assets/demo/rig-skins.gif) | ![零输入伴随式真 AI 与一键接茬胶囊](assets/demo/ambient-ai.gif) | ![跨对话多窗口堆叠审批卡片](assets/demo/approval-stack.gif) |
-
-![热插拔皮肤生态总览](assets/demo/skins-gallery.png)
 
 ---
 
