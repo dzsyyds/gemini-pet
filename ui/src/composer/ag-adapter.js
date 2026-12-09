@@ -207,3 +207,43 @@ export function probePageConfirmationTelemetry() {
     sidebarPendingCount,
   };
 }
+
+export function focusConfirmationInPage(kind = 'plan_review') {
+  try {
+    const plan = kind === 'plan_review' ? findVisiblePlanButtons() : null;
+    const vis = findVisibleApprovalButtons();
+    const targetBtn =
+      (kind === 'plan_review' ? (plan?.proceedBtn || vis?.allowBtn) : vis?.allowBtn) ||
+      null;
+
+    if (targetBtn) {
+      try { targetBtn.scrollIntoView?.({ behavior: 'smooth', block: 'center' }); } catch {}
+      try {
+        const prevOutline = targetBtn.style.outline;
+        const prevShadow = targetBtn.style.boxShadow;
+        targetBtn.style.outline = '2px solid #8FA2FF';
+        targetBtn.style.boxShadow = '0 0 0 4px rgba(143, 162, 255, 0.28)';
+        setTimeout(() => {
+          try {
+            targetBtn.style.outline = prevOutline;
+            targetBtn.style.boxShadow = prevShadow;
+          } catch {}
+        }, 1600);
+      } catch {}
+      try { targetBtn.focus?.({ preventScroll: true }); } catch {}
+      return { focused: true, mode: 'button', label: getBtnLabel(targetBtn).slice(0, 24) };
+    }
+
+    const anchor = findComposerAnchor();
+    const inputBox = getInputBoxForAnchor(anchor);
+    if (inputBox) {
+      try { inputBox.scrollIntoView?.({ behavior: 'smooth', block: 'end' }); } catch {}
+      const inputEl = inputBox.querySelector('textarea, [contenteditable="true"], input');
+      if (inputEl) {
+        try { inputEl.focus?.({ preventScroll: true }); } catch {}
+      }
+      return { focused: true, mode: 'input', label: '' };
+    }
+  } catch {}
+  return { focused: false, mode: 'none', label: '' };
+}

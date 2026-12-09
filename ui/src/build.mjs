@@ -121,29 +121,6 @@ const desktopHtml = `<!doctype html>
       -webkit-backdrop-filter: none !important;
       background: rgba(24, 24, 27, 0.96);
     }
-    .toolbar {
-      display: flex;
-      gap: 2px;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.18s;
-      margin-bottom: 4px;
-      background: rgba(24, 24, 27, 0.90);
-      padding: 2px 6px;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.10);
-    }
-    #stage:hover .toolbar { opacity: 1; pointer-events: auto; }
-    .tbtn {
-      background: transparent;
-      border: none;
-      color: #f4f4f5;
-      font-size: 11px;
-      padding: 2px 5px;
-      cursor: pointer;
-      border-radius: 7px;
-    }
-    .tbtn:hover { background: rgba(255, 255, 255, 0.10); color: #fff; }
     .bubble {
       max-width: 240px;
       background: rgba(24, 24, 27, 0.92);
@@ -155,8 +132,9 @@ const desktopHtml = `<!doctype html>
       padding: 7px 12px;
       margin-bottom: 10px;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px -6px rgba(0, 0, 0, 0.55);
-      cursor: move;
+      cursor: pointer;
     }
+    #stage.is-dragging .bubble { cursor: grabbing; }
     .bubble.approval-warn {
       border-color: rgba(245, 158, 11, 0.36);
       background: rgba(24, 24, 27, 0.95);
@@ -178,7 +156,40 @@ const desktopHtml = `<!doctype html>
       background: var(--pet-accent);
       flex-shrink: 0;
     }
+    .bhead-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
     .subcount { font-size: 10.5px; color: #71717a; }
+    .bclose {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      padding: 0;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: #a1a1aa;
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+    }
+    .bubble:hover .bclose {
+      opacity: 0.78;
+      pointer-events: auto;
+    }
+    .bubble .bclose:hover {
+      opacity: 1;
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.12);
+    }
     .btext {
       font-size: 12.5px;
       font-weight: 450;
@@ -192,6 +203,10 @@ const desktopHtml = `<!doctype html>
       overflow: hidden;
       word-break: break-word;
       overflow-wrap: anywhere;
+    }
+    .bubble:hover .btext {
+      -webkit-line-clamp: unset;
+      overflow: visible;
     }
     .bpraise { font-size: 11px; color: #a1a1aa; margin-top: 4px; line-height: 1.4; }
     .chat-panel {
@@ -527,7 +542,92 @@ const desktopHtml = `<!doctype html>
       transform: translateY(-1px);
     }
     .pets-row { display: flex; align-items: flex-end; justify-content: center; gap: 4px; }
-    .main-wrap { width: 175px; height: 202px; cursor: move; }
+    .main-wrap { position: relative; width: 175px; height: 202px; cursor: grab; }
+    .pet-anim-stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      transform-origin: center bottom;
+    }
+    #stage.is-dragging,
+    #stage.is-dragging .main-wrap,
+    .main-wrap.is-dragging { cursor: grabbing !important; }
+    .pet-contact-shadow {
+      position: absolute;
+      left: 50%;
+      bottom: 8px;
+      width: 88px;
+      height: 15px;
+      margin-left: -44px;
+      border-radius: 999px;
+      background: radial-gradient(ellipse at center, rgba(10, 12, 22, 0.36) 0%, rgba(10, 12, 22, 0.15) 48%, transparent 74%);
+      filter: blur(1.8px);
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.9;
+      transform: translate3d(0, 0, 0) scale(1);
+      transform-origin: center center;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    .main-wrap.is-dragging .pet-contact-shadow {
+      opacity: 0.12;
+      transform: translate3d(0, 14px, 0) scale(0.42);
+    }
+    .main-wrap.is-landing .pet-contact-shadow {
+      animation: petShadowLand 0.38s cubic-bezier(0.22, 1, 0.36, 1) 1;
+    }
+    @keyframes petShadowLand {
+      0% { opacity: 0.16; transform: translate3d(0, 10px, 0) scale(0.48); }
+      28% { opacity: 0.96; transform: translate3d(0, 0, 0) scale(1.12, 0.96); }
+      62% { opacity: 0.78; transform: translate3d(0, 0, 0) scale(0.92, 1.02); }
+      100% { opacity: 0.9; transform: translate3d(0, 0, 0) scale(1); }
+    }
+    .gp-mavatar-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      opacity: 0;
+      z-index: 1;
+      transition: opacity 120ms ease;
+    }
+    .gp-mavatar-canvas.is-active { opacity: 1; }
+    .gp-mavatar-canvas[data-variant="grab_nape"] {
+      transform-origin: 50% 8%;
+      transform: scale(1.0625);
+      transition: none !important;
+    }
+    .pet-bongo-sheet {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      opacity: 0;
+      z-index: 2;
+      transform-origin: 50% 100%;
+      transition: opacity 120ms ease;
+    }
+    .pet-bongo-sheet.is-active {
+      opacity: 1;
+      animation: gpSheetIdleBreath 3.0s ease-in-out infinite;
+    }
+    .pet-bongo-sheet.is-static { animation: none !important; }
+    @keyframes gpSheetIdleBreath {
+      0%, 100% { transform: scaleY(1); }
+      50% { transform: scaleY(1.012); }
+    }
+    .pet-anim-stage > :not(.gp-mavatar-canvas):not(.pet-bongo-sheet) {
+      position: relative;
+      z-index: 1;
+      transition: opacity 120ms ease;
+    }
+    .main-wrap.has-mavatar .pet-anim-stage > :not(.gp-mavatar-canvas):not(.pet-bongo-sheet) { opacity: 0 !important; }
+    .main-wrap.has-mavatar.is-dragging .pet-anim-stage > :not(.gp-mavatar-canvas):not(.pet-bongo-sheet) { transition: none !important; opacity: 0 !important; }
+    .main-wrap.has-bongo-sheet .pet-anim-stage > :not(.pet-bongo-sheet) { opacity: 0 !important; }
+    .main-wrap.is-dragging .pet-bongo-sheet { transition: none !important; opacity: 0 !important; }
     .chibis { display: flex; align-items: flex-end; gap: 4px; max-width: 240px; flex-wrap: wrap; }
     .chibi { display: flex; flex-direction: column; align-items: center; width: 82px; }
     .chibi-bubble {

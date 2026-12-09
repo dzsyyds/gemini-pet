@@ -1,3 +1,9 @@
+import {
+  NAPE_MOTION_CONFIG,
+  createNapePendulumSolver,
+  computeShadowForLift,
+} from '../shared/motion-physics.js';
+
 const POKE_LINES = [
   '喵！？干嘛突然戳我呀～',
   '（耳朵抖了抖）在待命呢喵✦',
@@ -10,6 +16,7 @@ export function createRigPhysics({
   dock,
   mainEl,
   mainImgEl,
+  liveRigEl,
   shadowEl,
   rigEl,
   rigTailEl,
@@ -43,6 +50,8 @@ export function createRigPhysics({
   onSound,
   onInteraction,
   onAmbientPoke,
+  onPokeEffect,
+  onDragMotion,
   isAiActive,
 }) {
   let dragging = false;
@@ -53,12 +62,16 @@ export function createRigPhysics({
   let dragStartLift = 0;
   let dragDx = 0;
   let dragDy = 0;
+  let currentLiftPx = 0;
   let dragStartedAt = 0;
   let lastDragX = 0;
+  let lastDragMoveTs = 0;
   let lastDragVx = 0;
+  let instantVxPxPerSec = 0;
+  let lastFrameTs = 0;
   let dragTiltDeg = 0;
-  let targetTiltDeg = 0;
   let shakeScore = 0;
+  const pendulum = createNapePendulumSolver();
   let lastDragPoseKey = '';
   let dragMaxR = 440;
   let dragRafId = 0;
@@ -73,9 +86,9 @@ export function createRigPhysics({
   }
 
   function hasFullRigForSkin(sk) {
-    if (sk === 'default') return Boolean(sprites['rig-body.webp'] && sprites['rig-leg-l.webp']);
-    const p = 'skins/' + sk + '/';
-    return Boolean(sprites[p + 'rig-body.webp'] && sprites[p + 'rig-leg-l.webp']);
+    // Stopgap: legacy 5-layer rig-* sprites belong to Style B; use Style A dangle-1/2 until Style A rig is generated.
+    void sk;
+    return false;
   }
 
   function resolveSprite(file) {
@@ -100,66 +113,85 @@ export function createRigPhysics({
 
   syncRigSkin(true);
 
-  function computeDragPose(now) {
+  function hasSpriteForSkin(file) {
+    const sk = getActiveSkin();
+    if (sk !== 'default') {
+      return Boolean(sprites['skins/' + sk + '/' + file]);
+    }
+    return Boolean(sprites[file]);
+  }
+
+  function resolveNapeDragFile() {
+    if (hasSpriteForSkin('grab-nape-squint.webp')) return 'grab-nape-squint.webp';
+    return 'dangle-1.webp';
+  }
+
+  function computeDragPose() {
     if (shakeScore >= 9) {
-      return { key: 'redhot', file: 'redhot.webp', toast: '哈——！（炸毛）别再甩我啦要挠你喵！！', fx: '💢', useRig: false };
+      return { key: 'redhot', file: 'redhot.webp', toast: '哈——！（炸毛）别再甩我啦要挠你喵！！', fx: '💢', isGrab: false };
     }
     if (shakeScore >= 5) {
-      return { key: 'dizzy', file: 'dizzy.webp', toast: '喵呜呜…天旋地转成螺旋星云了 >_<', fx: '💫', useRig: false };
+      return { key: 'dizzy', file: 'dizzy.webp', toast: '喵呜呜…天旋地转成螺旋星云了 >_<', fx: '💫', isGrab: false };
     }
-    if (now - dragStartedAt < 220) {
-      return { key: 'surprised', file: 'surprised.webp', toast: '喵！？突然被主人拎起来了！', fx: '❗', useRig: false };
-    }
-    const squint = ((now - dragStartedAt - 220) % 1050) > 560;
     return {
-      key: squint ? 'rig-squint' : 'rig-open',
-      file: squint ? 'rig-body-squint.webp' : 'rig-body.webp',
-      toast: squint ? '呜哇哇快放手嘛＞﹏＜（小脚乱蹬中）' : '被主人提溜起来啦喵！快放我回去～💦',
-      fx: squint ? '💢' : '💦',
-      useRig: true,
+      key: 'grab_nape',
+      file: resolveNapeDragFile(),
+      toast: '呜哇哇别拎人家后颈皮嘛 >_<',
+      fx: '💦',
+      isGrab: true,
     };
   }
 
-  function applyDragTransformFrame() {
+  function applyDragTransformFrame(ts) {
     dragRafId = 0;
     if (!isAlive() || !dragging || !dragMoved) return;
     syncRigSkin(false);
-    // Smooth velocity-damped spring follow for drag tilt
-    dragTiltDeg += (targetTiltDeg - dragTiltDeg) * 0.28;
-    targetTiltDeg *= 0.85;
-    if (Math.abs(dragTiltDeg) < 0.05 && Math.abs(targetTiltDeg) < 0.05) {
-      dragTiltDeg = 0;
-      targetTiltDeg = 0;
-    }
 
-    const now = Date.now();
-    const next = computeDragPose(now);
+    const frameTs = typeof ts === 'number' ? ts : performance.now();
+    const dtSec = lastFrameTs ? Math.min(0.05, Math.max(0.001, (frameTs - lastFrameTs) / 1000)) : 1 / 60;
+    lastFrameTs = frameTs;
+
+    const p = pendulum.step(dtSec, {
+      vxPxPerSec: instantVxPxPerSec,
+      holding: true,
+      timeSec: frameTs / 1000,
+    });
+    dragTiltDeg = p.angleDeg;
+    try { onDragMotion?.({ vx: instantVxPxPerSec, angleDeg: p.angleDeg }); } catch {}
+    instantVxPxPerSec *= 0.72;
+    if (Math.abs(instantVxPxPerSec) < 4) instantVxPxPerSec = 0;
+
+    const next = computeDragPose();
     const activeSkin = getActiveSkin();
-    const rigReady = hasFullRigForSkin(activeSkin);
-    const dragFile = (next.useRig && !rigReady) ? 'float.webp' : next.file;
+    const dragFile = next.file;
+
     dock.style.transform = 'translate3d(' + dragDx.toFixed(1) + 'px,' + dragDy.toFixed(1) + 'px,0)';
-    mainEl.style.transform = 'rotate(' + dragTiltDeg.toFixed(1) + 'deg) scale(1.04)';
-    if (next.useRig && rigReady) {
-      if (mainImgEl.style.display !== 'none') mainImgEl.style.display = 'none';
-      if (rigEl.style.display !== '') rigEl.style.display = '';
-      mainImgEl.style.transform = '';
-    } else {
-      if (rigEl.style.display !== 'none') rigEl.style.display = 'none';
-      if (mainImgEl.style.display !== '') mainImgEl.style.display = '';
-      mainImgEl.style.transform = getFlipLeft() ? 'scaleX(-1)' : '';
-    }
+    mainEl.style.transformOrigin = NAPE_MOTION_CONFIG.napeOrigin;
+    mainEl.style.transform =
+      'rotate(' + p.angleDeg.toFixed(2) + 'deg) scale(' + p.scaleX.toFixed(3) + ',' + p.scaleY.toFixed(3) + ')';
+
+    // Keep ground shadow anchored below the lifted pet, shrinking & softening with lift height
+    const liftForShadow = Math.max(8, currentLiftPx);
+    const sh = computeShadowForLift(liftForShadow, 160);
+    shadowEl.style.display = '';
+    shadowEl.style.transform =
+      'translate3d(0,' + Math.min(92, liftForShadow).toFixed(1) + 'px,0) rotate(' + (-p.angleDeg).toFixed(2) + 'deg) scale(' + sh.scale + ')';
+    shadowEl.style.opacity = String(sh.opacity);
+    if (rigEl.style.display !== 'none') rigEl.style.display = 'none';
+    if (mainImgEl.style.display !== '') mainImgEl.style.display = '';
+    mainImgEl.style.transform = getFlipLeft() ? 'scaleX(-1)' : '';
+
     const poseCacheKey = activeSkin + ':' + next.key;
     if (poseCacheKey !== lastDragPoseKey) {
       lastDragPoseKey = poseCacheKey;
       const nextSrc = resolveSprite(dragFile);
-      if (next.useRig && rigReady && nextSrc) {
-        rigBodyEl.src = nextSrc;
-      } else if (nextSrc) {
+      if (nextSrc) {
         setLastMainFile(activeSkin + ':' + dragFile);
         mainImgEl.src = nextSrc;
       }
+      render(true);
       toastEl.style.display = '';
-      toastEl.setAttribute('data-mood', (next.key === 'redhot' || next.key === 'dizzy') ? 'warn' : (next.useRig ? 'praise' : 'soft'));
+      toastEl.setAttribute('data-mood', (next.key === 'redhot' || next.key === 'dizzy') ? 'warn' : 'soft');
       toastTxtEl.textContent = next.toast;
       if (next.fx) {
         fxEl.style.display = '';
@@ -192,10 +224,15 @@ export function createRigPhysics({
     dragStartY = e.clientY;
     dragDx = 0;
     dragDy = 0;
+    currentLiftPx = 0;
     lastDragX = e.clientX;
+    lastDragMoveTs = performance.now();
     lastDragVx = 0;
+    instantVxPxPerSec = 0;
+    lastFrameTs = 0;
     dragTiltDeg = 0;
-    targetTiltDeg = 0;
+    pendulum.reset();
+    try { onDragMotion?.({ vx: 0, angleDeg: 0 }); } catch {}
     shakeScore = 0;
     dragStartRight = getCustomRight();
     dragStartLift = getCustomLift();
@@ -219,7 +256,10 @@ export function createRigPhysics({
       dock.classList.add('gp-no-trans');
       lastDragPoseKey = '';
       mainEl.className = 'gp-main gp-dragged';
-      shadowEl.style.display = 'none';
+      mainEl.style.transformOrigin = NAPE_MOTION_CONFIG.napeOrigin;
+      if (liveRigEl) liveRigEl.style.display = 'none';
+      if (mainImgEl.style.display !== '') mainImgEl.style.display = '';
+      lastFrameTs = performance.now();
       try { onSound?.('BOING'); } catch {}
       try { onInteraction?.('drag'); } catch {}
     }
@@ -229,7 +269,11 @@ export function createRigPhysics({
     const clampedLift = Math.max(-16, Math.min(260, dragStartLift - rawDy));
     dragDx = dragStartRight - clampedRight;
     dragDy = -(clampedLift - dragStartLift);
+    currentLiftPx = clampedLift;
 
+    const nowPerf = performance.now();
+    const dtMoveSec = Math.max(0.008, (nowPerf - lastDragMoveTs) / 1000);
+    lastDragMoveTs = nowPerf;
     const vx = e.clientX - lastDragX;
     lastDragX = e.clientX;
     if (Math.abs(vx) > 7 && Math.abs(lastDragVx) > 7 && (vx > 0) !== (lastDragVx > 0)) {
@@ -241,7 +285,8 @@ export function createRigPhysics({
       lastDragVx = vx;
       setFlipLeft(vx < -3);
     }
-    targetTiltDeg = Math.max(-18, Math.min(18, -vx * 0.72));
+    const rawVxPerSec = Math.max(-1800, Math.min(1800, vx / dtMoveSec));
+    instantVxPxPerSec = instantVxPxPerSec * 0.45 + rawVxPerSec * 0.55;
     scheduleDragRaf();
   };
 
@@ -257,9 +302,17 @@ export function createRigPhysics({
     dragMoved = false;
     lastDragPoseKey = '';
     dragTiltDeg = 0;
-    targetTiltDeg = 0;
+    instantVxPxPerSec = 0;
+    currentLiftPx = 0;
+    lastFrameTs = 0;
+    pendulum.reset();
+    try { onDragMotion?.({ vx: 0, angleDeg: 0 }); } catch {}
     mainEl.style.transform = '';
+    mainEl.style.transformOrigin = '';
     mainEl.classList.remove('gp-dragged');
+    shadowEl.style.transform = '';
+    shadowEl.style.opacity = '';
+    shadowEl.style.display = '';
     fxEl.style.display = 'none';
     fxEl.textContent = '';
 
@@ -271,7 +324,8 @@ export function createRigPhysics({
         if (typeof isAiActive === 'function' && isAiActive()) return;
         const st = getState();
         if (st?.chatOnline && st?.settings?.ambientAiEnabled !== false && typeof onAmbientPoke === 'function') {
-          setTempReaction('thinking', '嗯？主人找我呀…', 6500, '💭');
+          setTempReaction('happy', '喵呜~突然戳人家干嘛呀 >///<', 6500, '💭');
+          try { onPokeEffect?.('poke'); } catch {}
           try { onSound?.('CHIME'); } catch {}
           try { onInteraction?.('poke'); } catch {}
           try { onAmbientPoke('poke'); } catch {}
@@ -283,17 +337,20 @@ export function createRigPhysics({
         if (mode === 0) {
           setTempReaction('drink', '吨吨吨～冰奶茶充能喵💧', 3200, '💧');
         } else if (mode === 1) {
-          setTempReaction('stretch', '伸——懒——腰——✦', 3000, '✦');
+          setTempReaction('stretch', '伸——个——大——懒——腰——✦', 3000, '✦');
         } else if (mode === 2 && (quotaInfo || st?.main?.turnTokenReport)) {
           const msg = st?.main?.turnTokenReport
             ? (st.main.turnTokenReport + (quotaInfo ? ' | ' + quotaInfo.summaryText : ''))
             : ('🔋 ' + quotaInfo.summaryText);
           setTempReaction(quotaInfo?.isLow ? 'tired' : 'happy', msg, 4000, '📊');
+          try { onPokeEffect?.('poke'); } catch {}
         } else if (mode === 3) {
           setTempReaction('puffed', '哼！别老戳人家脸颊嘛要鼓包了喵(｡•ˇ‸ˇ•｡)', 2800, '💢');
+          try { onPokeEffect?.('poke'); } catch {}
         } else {
           const line = POKE_LINES[Math.floor(Math.random() * POKE_LINES.length)];
-          setTempReaction('surprised', line, 2400, '✦');
+          setTempReaction('surprised', line, 2800, '✦');
+          try { onPokeEffect?.('poke'); } catch {}
         }
         try { onSound?.('CHIME'); } catch {}
         try { onInteraction?.('poke'); } catch {}

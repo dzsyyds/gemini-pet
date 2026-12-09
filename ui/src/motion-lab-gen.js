@@ -1,11 +1,13 @@
 import { AVATAR_CSS, MAIN_SPRITE_MAP, CHIBI_SPRITE_MAP } from './avatar.js';
 import { COMPOSER_CSS } from './composer/styles.js';
+import { NAPE_MOTION_CONFIG } from './shared/motion-physics.js';
 
 export function buildMotionLabHtml() {
   const safeAvatarCss = AVATAR_CSS.replace(/<\/style>/gi, '<\\/style>');
   const safeComposerCss = COMPOSER_CSS.replace(/<\/style>/gi, '<\\/style>');
   const spriteMapJson = JSON.stringify(MAIN_SPRITE_MAP).replace(/<\/script>/gi, '<\\/script>');
   const chibiMapJson = JSON.stringify(CHIBI_SPRITE_MAP).replace(/<\/script>/gi, '<\\/script>');
+  const napeCfgJson = JSON.stringify(NAPE_MOTION_CONFIG).replace(/<\/script>/gi, '<\\/script>');
 
   return `<!doctype html>
 <html lang="zh-CN">
@@ -417,6 +419,14 @@ export function buildMotionLabHtml() {
               <div class="gp-main" id="labMain">
                 <div class="gp-shadow" id="labShadow"></div>
                 <img id="labMainImg" src="../assets/sprites/gemini/idle.webp" alt="Gemini 娘" />
+                <div class="lr-stage" id="labLiveRig" style="display:none" data-expr="idle" data-ear="idle" data-tail="idle">
+                  <img class="lr-tail" src="../assets/sprites/gemini/live-tail.webp" alt="" />
+                  <img class="lr-ear-l" src="../assets/sprites/gemini/live-ear-l.webp" alt="" />
+                  <img class="lr-ear-r" src="../assets/sprites/gemini/live-ear-r.webp" alt="" />
+                  <img class="lr-body" id="labLiveBody" src="../assets/sprites/gemini/live-body.webp" alt="Gemini 娘" />
+                  <img class="lr-expr" id="labLiveExpr" style="display:none" src="" alt="" />
+                  <img class="lr-bangs" id="labLiveBangs" style="display:none" src="../assets/sprites/gemini/live-bangs.webp" alt="" />
+                </div>
                 <div class="gp-rig" id="labRig" style="display:none">
                   <img class="gp-rig-tail" src="../assets/sprites/gemini/rig-tail.webp" alt="" />
                   <img class="gp-rig-legl" src="../assets/sprites/gemini/rig-leg-l.webp" alt="" />
@@ -461,20 +471,22 @@ export function buildMotionLabHtml() {
     const SPRITE_BASE = '../assets/sprites/gemini/';
     const MAIN_MAP = ${spriteMapJson};
     const CHIBI_MAP = ${chibiMapJson};
+    const NAPE_CFG = ${napeCfgJson};
 
     const COMPOSER_ACTIONS = [
-      { id: 'idle', name: '待机浮动', meta: 'gpFloat · 3.2s', sprite: 'idle.webp', cls: '' },
-      { id: 'land', name: '落地轻压回弹', meta: 'gpBounceLand · 0.42s', sprite: 'idle.webp', cls: 'gp-land', oneShot: true },
-      { id: 'rig-drag', name: '拖拽悬空骨骼', meta: 'gpRigPendulum + tail lag', sprite: 'rig', cls: 'gp-dragged', isRig: true },
+      { id: 'nape-lift', name: '后颈拎起', meta: '50% 14% · 重力微拉 + 轻晃', sprite: 'grab-nape-squint.webp', cls: 'gp-dragged', napeDemo: 'lift', fx: '💦' },
+      { id: 'nape-swing', name: '拖拽甩动', meta: '二阶钟摆阻尼 + 悬空甩动', sprite: 'grab-nape-squint.webp', cls: 'gp-dragged', napeDemo: 'swing', fx: '💦' },
+      { id: 'land', name: '落地回弹', meta: 'Squash & Stretch · 0.42s', sprite: 'idle.webp', cls: 'gp-land', oneShot: true },
+      { id: 'floating', name: '浮空悬停', meta: '双频非对称漂浮 + 影子联动', sprite: 'float.webp', cls: 'gp-floating' },
+      { id: 'state-cycle', name: '状态切换', meta: '微弹过渡 · 消除硬切感', sprite: 'idle.webp', cls: '', stateCycle: true },
+      { id: 'idle', name: '待机呼吸', meta: 'gpFloat · 3.6s 有机曲线', sprite: 'idle.webp', cls: '' },
       { id: 'happy', name: '开心跳跃', meta: 'gpJump + ShadowJump', sprite: 'celebrate-confetti.webp', cls: 'gp-happy' },
       { id: 'praising', name: '摸头夸夸', meta: 'gpPraiseLean · 统一右倾', sprite: 'happy.webp', cls: 'gp-praising', fx: '♥' },
       { id: 'pat', name: '被摸头手势', meta: 'gpPatHand · 75% 80%', sprite: 'pat.webp', cls: 'gp-happy', pat: true, fx: '♥' },
-      { id: 'loaf', name: '趴着小憩', meta: 'gpLoafBreath · 体积守恒', sprite: 'loaf.webp', cls: 'gp-loaf' },
-      { id: 'floating', name: '反重力浮空', meta: 'gpZeroG · 2.6s', sprite: 'float.webp', cls: 'gp-floating' },
+      { id: 'loaf', name: '趴着小憩', meta: 'gpLoafBreath · Q版画风', sprite: 'loaf.webp', cls: 'gp-loaf' },
       { id: 'walking', name: '巡逻散步', meta: 'gpWalkBob + translate3d', sprite: 'running.webp', cls: 'gp-walking', walk: true },
       { id: 'dizzy', name: '晕眩摇晃', meta: 'gpDizzyWobble · 0.36s', sprite: 'dizzy.webp', cls: 'gp-dizzy', fx: '💫' },
       { id: 'thinking', name: '思考规划', meta: 'thinking.webp', sprite: 'thinking.webp', cls: '' },
-      { id: 'writing', name: '编写代码', meta: 'typing-bongo.webp', sprite: 'typing-bongo.webp', cls: '' },
       { id: 'chibi', name: 'Q版子代理被夸', meta: 'gpChibi + gp-praised', sprite: 'idle.webp', cls: '', showChibi: true },
       { id: 'pixel-props', name: '像素小摆件跳', meta: 'gpPixHopOnce', sprite: 'idle.webp', cls: '', showProps: true },
     ];
@@ -493,7 +505,35 @@ export function buildMotionLabHtml() {
     const dockEl = document.getElementById('ag-gemini-pet-dock');
     const mainEl = document.getElementById('labMain');
     const mainImg = document.getElementById('labMainImg');
+    const labLiveRig = document.getElementById('labLiveRig');
+    const labLiveBody = document.getElementById('labLiveBody');
+    const labLiveExpr = document.getElementById('labLiveExpr');
+    const labLiveBangs = document.getElementById('labLiveBangs');
     const rigEl = document.getElementById('labRig');
+
+    function showLabLiveRig(expr, earMode, tailMode, tiltDeg) {
+      rigEl.style.display = 'none';
+      mainImg.style.display = 'none';
+      labLiveRig.style.display = '';
+      const isIdle = !expr || expr === 'idle';
+      labLiveBody.src = SPRITE_BASE + (isIdle ? 'live-body.webp' : 'live-body-blank.webp');
+      if (isIdle) {
+        labLiveExpr.style.display = 'none';
+        labLiveBangs.style.display = 'none';
+      } else {
+        labLiveExpr.src = SPRITE_BASE + 'live-expr-' + expr + '.webp';
+        labLiveExpr.style.display = '';
+        labLiveBangs.style.display = '';
+      }
+      labLiveRig.setAttribute('data-expr', expr || 'idle');
+      labLiveRig.setAttribute('data-ear', earMode || 'idle');
+      labLiveRig.setAttribute('data-tail', tailMode || 'idle');
+      labLiveRig.style.transform = tiltDeg ? ('rotate(' + tiltDeg + 'deg)') : '';
+    }
+
+    function hideLabLiveRig() {
+      labLiveRig.style.display = 'none';
+    }
     const patHandEl = document.getElementById('labPatHand');
     const fxEl = document.getElementById('labFx');
     const chibisEl = document.getElementById('labChibis');
@@ -510,7 +550,19 @@ export function buildMotionLabHtml() {
     let showOverlay = true;
     let currentActionId = 'idle';
     let walkAnimTimer = null;
+    let stateCycleTimer = null;
+    let napeDemoRaf = 0;
     let rapidTimer = null;
+    const shadowEl = mainEl.querySelector('.gp-shadow');
+
+    function computeLabShadow(liftPx) {
+      const t = Math.max(0, Math.min(1, liftPx / 160));
+      const eased = 1 - Math.pow(1 - t, 1.6);
+      return {
+        scale: +(1 - eased * 0.58).toFixed(3),
+        opacity: +(0.9 - eased * 0.74).toFixed(3),
+      };
+    }
 
     function syncPlaybackRate() {
       try {
@@ -523,8 +575,17 @@ export function buildMotionLabHtml() {
 
     function clearWalkDemo() {
       if (walkAnimTimer) { clearInterval(walkAnimTimer); walkAnimTimer = null; }
+      if (stateCycleTimer) { clearInterval(stateCycleTimer); stateCycleTimer = null; }
+      if (napeDemoRaf) { cancelAnimationFrame(napeDemoRaf); napeDemoRaf = 0; }
       dockEl.style.transition = '';
       dockEl.style.transform = '';
+      mainEl.style.transform = '';
+      mainEl.style.transformOrigin = '';
+      if (shadowEl) {
+        shadowEl.style.transform = '';
+        shadowEl.style.opacity = '';
+        shadowEl.style.display = '';
+      }
       mainEl.classList.remove('gp-flip-left');
     }
 
@@ -585,14 +646,89 @@ export function buildMotionLabHtml() {
       void mainEl.offsetWidth;
       if (act.cls) mainEl.classList.add(act.cls);
 
-      if (act.isRig) {
+      if (act.napeDemo) {
+        hideLabLiveRig();
+        rigEl.style.display = 'none';
+        mainImg.style.display = '';
+        mainImg.src = SPRITE_BASE + 'grab-nape-squint.webp';
+        mainEl.style.transformOrigin = NAPE_CFG.napeOrigin;
+        const liftPx = 56;
+        let angle = 0;
+        let vel = 0;
+        let lastTs = performance.now();
+        const startTs = lastTs;
+        const stepNape = (ts) => {
+          const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000)) * currentSpeed;
+          lastTs = ts;
+          const elapsed = ((ts - startTs) / 1000) * currentSpeed;
+          const xPos = act.napeDemo === 'swing' ? Math.sin(elapsed * 2.4) * 72 : 0;
+          const vx = act.napeDemo === 'swing' ? Math.cos(elapsed * 2.4) * 72 * 2.4 : 0;
+          const sway = Math.sin(elapsed * Math.PI * 2 * NAPE_CFG.holdSwayFreqHz) * NAPE_CFG.holdSwayAmpDeg;
+          const target = Math.max(-NAPE_CFG.maxTiltDeg, Math.min(NAPE_CFG.maxTiltDeg, vx * NAPE_CFG.velocityToAngleDeg + sway));
+          const acc = NAPE_CFG.stiffness * (target - angle) - NAPE_CFG.damping * vel;
+          vel += acc * dt;
+          angle = Math.max(-NAPE_CFG.maxTiltDeg, Math.min(NAPE_CFG.maxTiltDeg, angle + vel * dt));
+          dockEl.style.transform = 'translate3d(' + xPos.toFixed(1) + 'px,' + (-liftPx) + 'px,0)';
+          mainEl.style.transform =
+            'rotate(' + angle.toFixed(2) + 'deg) scale(' + NAPE_CFG.gravityPinchX + ',' + NAPE_CFG.gravityStretchY + ')';
+          if (shadowEl) {
+            const sh = computeLabShadow(liftPx);
+            shadowEl.style.transform = 'translate3d(0,' + liftPx + 'px,0) rotate(' + (-angle).toFixed(2) + 'deg) scale(' + sh.scale + ')';
+            shadowEl.style.opacity = String(sh.opacity);
+          }
+          napeDemoRaf = requestAnimationFrame(stepNape);
+        };
+        napeDemoRaf = requestAnimationFrame(stepNape);
+      } else if (act.stateCycle) {
+        const cycle = [
+          { expr: 'idle', ear: 'idle', tail: 'idle', tilt: 0, label: 'idle (待机 · 分层Rig)' },
+          { expr: 'thinking', ear: 'think', tail: 'think', tilt: -2.4, label: 'thinking (思考 · 分层Rig)' },
+          { expr: 'happy', ear: 'perk', tail: 'wag', tilt: 0, label: 'happy (开心 · 分层Rig)' },
+          { expr: 'surprised', ear: 'perk', tail: 'alert', tilt: 0, label: 'surprised (惊呆 · 分层Rig)' },
+          { expr: 'sleeping', ear: 'rest', tail: 'rest', tilt: 2, label: 'sleeping (小憩 · 分层Rig)' },
+        ];
+        let ci = 0;
+        const applyCycle = () => {
+          const item = cycle[ci % cycle.length];
+          ci++;
+          showLabLiveRig(item.expr, item.ear, item.tail, item.tilt);
+          statAction.textContent = 'state-cycle -> ' + item.label;
+        };
+        applyCycle();
+        stateCycleTimer = setInterval(applyCycle, Math.round(1200 / currentSpeed));
+      } else if (act.isRig) {
+        hideLabLiveRig();
         mainImg.style.display = 'none';
         rigEl.style.display = '';
         dockEl.style.transform = 'translate3d(0px, -42px, 0)';
-      } else {
+      } else if (act.id === 'loaf') {
+        hideLabLiveRig();
         rigEl.style.display = 'none';
         mainImg.style.display = '';
         mainImg.src = SPRITE_BASE + act.sprite;
+      } else {
+        const liveMap = {
+          idle: ['idle', 'idle', 'idle', 0],
+          land: ['idle', 'idle', 'idle', 0],
+          happy: ['happy', 'perk', 'wag', 0],
+          praising: ['happy', 'perk', 'wag', 0],
+          pat: ['squint', 'perk', 'wag', 1.5],
+          floating: ['happy', 'perk', 'idle', 0],
+          dizzy: ['squint', 'airplane', 'alert', 0],
+          thinking: ['thinking', 'think', 'think', -2.4],
+          walking: ['happy', 'perk', 'wag', 0],
+          chibi: ['happy', 'perk', 'wag', 0],
+          'pixel-props': ['happy', 'perk', 'wag', 0],
+        };
+        const preset = liveMap[act.id];
+        if (preset) {
+          showLabLiveRig(preset[0], preset[1], preset[2], preset[3]);
+        } else {
+          hideLabLiveRig();
+          rigEl.style.display = 'none';
+          mainImg.style.display = '';
+          mainImg.src = SPRITE_BASE + act.sprite;
+        }
       }
 
       patHandEl.style.display = act.pat ? '' : 'none';
@@ -646,24 +782,46 @@ export function buildMotionLabHtml() {
       requestAnimationFrame(syncPlaybackRate);
     }
 
-    // Drag & drop tilt + landing bounce simulation directly inside lab
+    // Drag & drop nape-scruff pendulum + lift-linked shadow + landing bounce inside lab
     let labDragging = false;
     let labStartX = 0;
     let labStartY = 0;
     let labLastX = 0;
-    let labTargetTilt = 0;
+    let labLastMoveTs = 0;
+    let labVxPerSec = 0;
     let labTilt = 0;
+    let labTiltVel = 0;
+    let labLastFrameTs = 0;
     let labDx = 0;
     let labDy = 0;
     let labDragRaf = 0;
+    let labDragStartedAt = 0;
+    let labLastSq = false;
 
-    function tickLabDrag() {
+    function tickLabDrag(ts) {
       labDragRaf = 0;
       if (!labDragging) return;
-      labTilt += (labTargetTilt - labTilt) * 0.28;
-      labTargetTilt *= 0.85;
+      const nowTs = typeof ts === 'number' ? ts : performance.now();
+      const dt = labLastFrameTs ? Math.min(0.05, Math.max(0.001, (nowTs - labLastFrameTs) / 1000)) : 1 / 60;
+      labLastFrameTs = nowTs;
+      const sway = Math.sin((nowTs / 1000) * Math.PI * 2 * NAPE_CFG.holdSwayFreqHz) * NAPE_CFG.holdSwayAmpDeg;
+      const target = Math.max(-NAPE_CFG.maxTiltDeg, Math.min(NAPE_CFG.maxTiltDeg, labVxPerSec * NAPE_CFG.velocityToAngleDeg + sway));
+      const acc = NAPE_CFG.stiffness * (target - labTilt) - NAPE_CFG.damping * labTiltVel;
+      labTiltVel += acc * dt;
+      labTilt = Math.max(-NAPE_CFG.maxTiltDeg, Math.min(NAPE_CFG.maxTiltDeg, labTilt + labTiltVel * dt));
+      labVxPerSec *= 0.72;
+      if (Math.abs(labVxPerSec) < 4) labVxPerSec = 0;
+
       dockEl.style.transform = 'translate3d(' + labDx.toFixed(1) + 'px,' + labDy.toFixed(1) + 'px,0)';
-      mainEl.style.transform = 'rotate(' + labTilt.toFixed(1) + 'deg) scale(1.04)';
+      mainEl.style.transformOrigin = NAPE_CFG.napeOrigin;
+      mainEl.style.transform =
+        'rotate(' + labTilt.toFixed(2) + 'deg) scale(' + NAPE_CFG.gravityPinchX + ',' + NAPE_CFG.gravityStretchY + ')';
+      if (shadowEl) {
+        const lift = Math.max(8, -labDy);
+        const sh = computeLabShadow(lift);
+        shadowEl.style.transform = 'translate3d(0,' + Math.min(92, lift).toFixed(1) + 'px,0) rotate(' + (-labTilt).toFixed(2) + 'deg) scale(' + sh.scale + ')';
+        shadowEl.style.opacity = String(sh.opacity);
+      }
       labDragRaf = requestAnimationFrame(tickLabDrag);
     }
 
@@ -674,14 +832,23 @@ export function buildMotionLabHtml() {
       labStartX = e.clientX;
       labStartY = e.clientY;
       labLastX = e.clientX;
+      labLastMoveTs = performance.now();
+      labLastFrameTs = labLastMoveTs;
+      labDragStartedAt = Date.now();
+      labLastSq = false;
       labDx = 0;
       labDy = 0;
       labTilt = 0;
-      labTargetTilt = 0;
+      labTiltVel = 0;
+      labVxPerSec = 0;
       mainEl.className = 'gp-main gp-dragged';
-      mainImg.style.display = 'none';
-      rigEl.style.display = '';
+      mainEl.style.transformOrigin = NAPE_CFG.napeOrigin;
+      hideLabLiveRig();
+      rigEl.style.display = 'none';
+      mainImg.style.display = '';
+      mainImg.src = SPRITE_BASE + 'grab-nape-squint.webp';
       dockEl.classList.add('gp-no-trans');
+      statOrigin.textContent = NAPE_CFG.napeOrigin;
       labDragRaf = requestAnimationFrame(tickLabDrag);
     });
 
@@ -689,9 +856,13 @@ export function buildMotionLabHtml() {
       if (!labDragging) return;
       labDx = Math.max(-180, Math.min(80, e.clientX - labStartX));
       labDy = Math.max(-160, Math.min(10, e.clientY - labStartY));
+      const nowPerf = performance.now();
+      const dtMove = Math.max(0.008, (nowPerf - labLastMoveTs) / 1000);
+      labLastMoveTs = nowPerf;
       const vx = e.clientX - labLastX;
       labLastX = e.clientX;
-      labTargetTilt = Math.max(-18, Math.min(18, -vx * 0.72));
+      const rawVx = Math.max(-1800, Math.min(1800, vx / dtMove));
+      labVxPerSec = labVxPerSec * 0.45 + rawVx * 0.55;
     });
 
     window.addEventListener('mouseup', () => {
@@ -700,9 +871,14 @@ export function buildMotionLabHtml() {
       if (labDragRaf) { cancelAnimationFrame(labDragRaf); labDragRaf = 0; }
       dockEl.classList.remove('gp-no-trans');
       mainEl.style.transform = '';
+      mainEl.style.transformOrigin = '';
+      if (shadowEl) {
+        shadowEl.style.transform = '';
+        shadowEl.style.opacity = '';
+      }
       rigEl.style.display = 'none';
-      mainImg.style.display = '';
-      mainImg.src = SPRITE_BASE + 'idle.webp';
+      showLabLiveRig('idle', 'idle', 'idle', 0);
+      statOrigin.textContent = 'center bottom';
       const dropMs = Math.round(Math.min(440, Math.max(170, 140 + Math.abs(labDy) * 1.3)) / currentSpeed);
       dockEl.style.transition = 'transform ' + dropMs + 'ms cubic-bezier(0.32, 0, 0.84, 0.48)';
       dockEl.style.transform = 'translate3d(0px, 0px, 0)';

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { looksLikePlanOrQuestion } from './confirmation-store.mjs';
+import { extractTurnReaction, makeTurnId } from '../ui/src/shared/reaction-extractor.js';
 
 export function unquoteArg(v) {
   if (v === undefined || v === null) return '';
@@ -214,6 +215,10 @@ export function parseTranscriptIncremental(conv, deps) {
             conv.turnOutputTokens = 0;
             conv.turnLlmCalls = 0;
             conv.lastTurnTokenReport = '';
+            conv.reactionText = '';
+            conv.turnId = '';
+            conv.reactionTurnStartedAt = conv.turnStartedAt;
+            conv.lastCommand = '';
             if (!conv.parentId) {
               conv.status = 'thinking';
               conv.actionText = `收到新任务：${cleaned}`;
@@ -256,6 +261,8 @@ export function parseTranscriptIncremental(conv, deps) {
               calls.find((c) => c.name !== 'update_focus' && c.name !== 'update_steps') || calls[calls.length - 1];
             conv.pendingToolName = mainCall.name || '';
             conv.pendingToolSince = isRecent ? (stepTime || now) : 0;
+            const callCmd = unquoteArg(mainCall.args?.CommandLine || mainCall.args?.command || '');
+            if (callCmd) conv.lastCommand = callCmd;
             const desc = describeTool(mainCall.name, mainCall.args || {});
             if (desc) {
               conv.status = desc.status;
@@ -277,6 +284,7 @@ export function parseTranscriptIncremental(conv, deps) {
             }
           }
         } else if (step.content && !conv.completedByParent) {
+          const prevToolName = conv.pendingToolName || '';
           conv.active = false;
           conv.pendingToolName = '';
           conv.pendingToolSince = 0;
@@ -284,8 +292,18 @@ export function parseTranscriptIncremental(conv, deps) {
           conv.status = isRecent ? 'celebrating' : 'idle';
           const tokRep = buildTurnTokenReport(conv);
           if (tokRep) conv.lastTurnTokenReport = tokRep;
+          const reactionText = extractTurnReaction(step.content, {
+            lastWorkSummary: conv.lastWorkSummary,
+            lastToolName: prevToolName,
+            toolCount: conv.turnToolCount || 0,
+            lastCommand: conv.lastCommand || '',
+          });
+          conv.reactionText = reactionText;
+          conv.turnId = makeTurnId(conv.id, conv.turnStartedAt || stepTime || now, step.content);
+          conv.reactionTurnStartedAt = conv.turnStartedAt || 0;
+          conv.praiseLine = '';
           conv.actionText = isRecent
-            ? (settings?.tokenReport !== false && tokRep ? tokRep : '本轮回复完成！随时等待下一步指令~')
+            ? (settings?.tokenReport !== false && tokRep ? tokRep : (reactionText || '已完成本轮回复'))
             : '正在待机，随时准备开工喵~';
           if (!conv.parentId && isRecent) {
             if (looksLikePlanOrQuestion(step.content) && typeof onPlanReview === 'function') {

@@ -95,6 +95,19 @@ function loadSpriteDataMap() {
       }
     }
   } catch {}
+  try {
+    const mavatarDir = path.join(PLUGIN_ROOT, 'assets', 'mavatar');
+    if (fs.existsSync(mavatarDir)) {
+      for (const skinId of ['default', 'sakura', 'cyber', 'moonlight']) {
+        for (const suffix of ['', '-grab-nape']) {
+          const mp = path.join(mavatarDir, skinId + suffix + '.mavatar');
+          if (fs.existsSync(mp)) {
+            map['__mavatar/' + skinId + suffix] = fs.readFileSync(mp).toString('base64');
+          }
+        }
+      }
+    }
+  } catch {}
   return map;
 }
 
@@ -407,6 +420,23 @@ export function createComposerBridge({ getSnapshot, onCommand, onTargetsUpdate }
     }
   }
 
+  async function focusTargetConfirmation(targetId, kind = 'plan_review') {
+    const client = targetId ? clients.get(targetId) : clients.values().next().value;
+    if (!client || !client.ready) return { brought: false, focused: false, mode: 'offline' };
+    let brought = false;
+    try {
+      await client.send('Page.bringToFront');
+      brought = true;
+    } catch {}
+    try {
+      const res = await client.evaluate(`window.__geminiComposerPet?.focusConfirmation?.(${JSON.stringify(kind)})`);
+      const val = res?.result?.value || {};
+      return { brought, focused: Boolean(val.focused), mode: val.mode || 'none', label: val.label || '' };
+    } catch {
+      return { brought, focused: false, mode: 'eval_error' };
+    }
+  }
+
   const timer = setInterval(syncTargets, 3000);
   syncTargets();
 
@@ -414,6 +444,7 @@ export function createComposerBridge({ getSnapshot, onCommand, onTargetsUpdate }
     pushState,
     pushChatEvent,
     bringTargetToFront,
+    focusTargetConfirmation,
     tryClickApproval,
     getTargetsMeta,
     syncTargets,

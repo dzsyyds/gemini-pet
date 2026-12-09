@@ -34,6 +34,11 @@ import {
   resolveVisionApiKey,
 } from './ambient-brain.mjs';
 import { proxyFetch } from './proxy-fetch.mjs';
+import { extractTurnReaction, makeTurnId } from '../ui/src/shared/reaction-extractor.js';
+import { createLsClient, savePersistedLsCreds } from './ls-bridge.mjs';
+import { createContextMeter } from './context-meter.mjs';
+import { createChatNotesStore } from './chat-notes.mjs';
+import { createChatSearcher } from './chat-search.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
@@ -98,6 +103,7 @@ const DEFAULT_SETTINGS = {
   typingSync: true,    // 敲代码节奏微动作同步
   pomodoroMin: 45,     // 久坐/喝水提醒间隔分钟数 (0=关闭)
   skin: 'default',     // 角色皮肤包 ('default' | 'sakura' | 'cyber' | 'moonlight' | ...)
+  headAccessory: 'auto', // 头顶小配饰 ('auto' | 'sleepcap' | 'crown' | 'beret' | 'bow' | 'sprout' | 'off')
   pixelProps: false,   // 输入框边沿像素小伙伴 & 小盆栽挂件（默认关闭，保持画风统一）
   staticFocusMode: false, // 专注静态模式（暂停自主漫步与随机冒泡）
   compactNotify: true, // 自动压缩桌宠播报开关
@@ -408,17 +414,6 @@ function formatSwarmPraise(subConv) {
   return templates[lastPraiseIdx];
 }
 
-function formatMainTurnPraise() {
-  const lines = [
-    '主线这一步推进很稳，改完也核对顺手啦~',
-    '这段活收尾干净利落，随时准备接下一棒！',
-    '节奏很丝滑，当前目标已经落袋，有新指令随时喊我~',
-    '排查和收口都对齐好了，可以安心看结果啦✦',
-  ];
-  lastPraiseIdx = (lastPraiseIdx + 1) % lines.length;
-  return lines[lastPraiseIdx];
-}
-
 function getOrCreateConv(id, defaults = {}) {
   if (!id) return null;
   let conv = conversations.get(id);
@@ -432,6 +427,10 @@ function getOrCreateConv(id, defaults = {}) {
       actionText: '正在待机，随时准备开工喵~',
       lastWorkSummary: '',
       praiseLine: '',
+      reactionText: '',
+      turnId: '',
+      reactionTurnStartedAt: 0,
+      lastCommand: '',
       lastPrompt: '',
       modelName: defaults.modelName || '',
       transcriptPath: defaults.transcriptPath || '',
@@ -494,7 +493,8 @@ function recordCompactEvent(conv, info = {}) {
   compactHistory.unshift(item);
   if (compactHistory.length > 10) compactHistory.length = 10;
   lastCompactEvent = item;
-  contextSense.recordCompaction({ now });
+  const compactFp = `${conv?.id || 'global'}:${summary}:${hint}:${Math.floor(now / 5000)}`;
+  contextSense.recordCompaction({ now, fingerprint: compactFp });
   afkHandover.recordEvent('compaction', summary || '上下文压缩', now);
   broadcastState();
 }
@@ -553,9 +553,9 @@ function parseTranscriptIncremental(conv) {
             summary: c.praiseLine.slice(0, 60),
             subagentRole: c.lastSubagentRole || '子代理',
           }).catch(() => {});
-        } else if (durSec >= 45 || (c.turnToolCount || 0) >= 6) {
+        } else if (!c.reactionText && (durSec >= 45 || (c.turnToolCount || 0) >= 6)) {
           ambientBrain.trigger('long_turn_done', {
-            summary: c.lastWorkSummary || c.actionText || '一轮长任务已收官',
+            summary: c.lastWorkSummary || c.actionText || '',
             minutes: Math.max(1, Math.round(durSec / 60)),
           }).catch(() => {});
         }
@@ -617,6 +617,10 @@ function handleHookEvent(payload) {
     conv.finishedAt = null;
     conv.turnStartedAt = now;
     conv.turnToolCount = 0;
+    conv.reactionText = '';
+    conv.turnId = '';
+    conv.reactionTurnStartedAt = now;
+    conv.lastCommand = '';
     if (!conv.parentId) {
       activeMainId = conv.id;
       conv.status = 'thinking';
@@ -634,6 +638,10 @@ function handleHookEvent(payload) {
         conv.turnOutputTokens = 0;
         conv.turnLlmCalls = 0;
         conv.lastTurnTokenReport = '';
+        conv.reactionText = '';
+        conv.turnId = '';
+        conv.reactionTurnStartedAt = now;
+        conv.lastCommand = '';
       }
       conv.active = true;
       conv.finishedAt = null;
@@ -714,6 +722,7 @@ function handleHookEvent(payload) {
           const contentHash = crypto.createHash('md5').update(String(toolArgs.Replacement || toolArgs.CodeContent || toolArgs.Content || now)).digest('hex').slice(0, 8);
           loopGuard.recordEvent({ type: 'edit', filePath: toolFile, contentHash, now });
         } else if (toolCmd) {
+          conv.lastCommand = toolCmd;
           loopGuard.recordEvent({ command: toolCmd, exitCode: 0, now });
           if (/npm test|vitest|jest|pytest|dotnet test|go test|cargo test|node --test/i.test(toolCmd)) {
             afkHandover.recordEvent('test_pass', toolCmd, now);
@@ -769,8 +778,20 @@ function handleHookEvent(payload) {
       saveMemory();
       const tokRep = buildTurnTokenReport(conv);
       if (tokRep) conv.lastTurnTokenReport = tokRep;
-      conv.actionText = settings.tokenReport !== false && tokRep ? tokRep : '本轮任务完成！快来看看成果吧~';
-      conv.praiseLine = formatMainTurnPraise();
+      const hookReplyText = payload.lastAssistantMessage || payload.assistantMessage || payload.response || '';
+      const hasCurrentTurnReaction = Boolean(conv.reactionText && conv.turnId && conv.reactionTurnStartedAt === conv.turnStartedAt);
+      if (!hasCurrentTurnReaction || hookReplyText) {
+        conv.reactionText = extractTurnReaction(hookReplyText, {
+          lastWorkSummary: conv.lastWorkSummary,
+          lastToolName: conv.pendingToolName || '',
+          toolCount: conv.turnToolCount || 0,
+          lastCommand: conv.lastCommand || '',
+        });
+        conv.turnId = makeTurnId(conv.id, conv.turnStartedAt || now, hookReplyText || conv.reactionText || conv.lastWorkSummary || String(now));
+        conv.reactionTurnStartedAt = conv.turnStartedAt || 0;
+      }
+      conv.actionText = settings.tokenReport !== false && tokRep ? tokRep : (conv.reactionText || '已完成本轮运行');
+      conv.praiseLine = '';
       if (!confirmationStore.getById(conv.id)) {
         confirmationStore.upsert({
           sessionId: conv.id,
@@ -778,7 +799,7 @@ function handleHookEvent(payload) {
           workspacePath: conv.workspacePath,
           projectName: conv.projectName || normalizeProjectName(conv.workspacePath, ''),
           sessionTitle: conv.lastPrompt || conv.role,
-          summary: conv.actionText,
+          summary: conv.reactionText || conv.actionText,
           turnKey: String(conv.turnStartedAt || now),
         });
       }
@@ -799,7 +820,7 @@ function buildSnapshot() {
     if (conv.parentId) {
       if (conv.status === 'praised' && conv.finishedAt && now - conv.finishedAt > 11000) {
         conv.status = 'celebrating';
-        conv.actionText = '任务完成！开心待命~';
+        conv.actionText = '子任务已完成';
       }
     } else {
       if (conv.status === 'praising' && conv.praiseUntil && now > conv.praiseUntil) {
@@ -918,13 +939,16 @@ function buildSnapshot() {
     visionResult: lastVisionResult && (now - lastVisionResult.ts < 15000) ? lastVisionResult : null,
     compactEvent: lastCompactEvent && (now - lastCompactEvent.ts < 8000) ? lastCompactEvent : null,
     compactHistory: compactHistory.slice(0, 10),
+    meter: cachedMeterSnapshot,
     main: main
       ? {
           id: main.id,
           role: main.role,
           status: main.status,
           actionText: main.actionText,
-          praiseLine: settings.praiseMode && (main.status === 'celebrating' || main.status === 'praising') ? main.praiseLine : '',
+          praiseLine: settings.praiseMode && main.status === 'praising' ? main.praiseLine : '',
+          reactionText: main.status === 'celebrating' ? (main.reactionText || '') : '',
+          turnId: main.status === 'celebrating' ? (main.turnId || '') : '',
           lastPrompt: main.lastPrompt,
           modelName: main.modelName,
           active: main.active,
@@ -944,6 +968,8 @@ function buildSnapshot() {
           status: 'idle',
           actionText: 'Gemini 娘已上线！发一条消息看看我怎么干活吧喵~',
           praiseLine: '',
+          reactionText: '',
+          turnId: '',
           lastPrompt: '',
           modelName: 'Gemini',
           active: false,
@@ -1004,6 +1030,106 @@ function emitBridgeEvent(eventName, payload) {
 setInterval(() => {
   bridgeSseHub.ping();
 }, 20000).unref();
+
+const lsClient = createLsClient();
+const contextMeter = createContextMeter({
+  lsClient,
+  onAutoCompact: ({ conversationId, tokens, threshold }) => {
+    const conv = conversations.get(conversationId) || { id: conversationId, role: 'Gemini 娘' };
+    recordCompactEvent(conv, {
+      source: 'auto_compact',
+      summary: `上下文达 ${Math.round(tokens / 1000)}K（阈值 ${Math.round(threshold / 1000)}K），已自动压缩`,
+      hint: '可在仪表盘一键撤销压缩',
+    });
+  },
+});
+const chatNotesStore = createChatNotesStore();
+const chatSearcher = createChatSearcher({ notesStore: chatNotesStore, lsClient });
+
+let cachedMeterSnapshot = {
+  conversationId: '',
+  tokens: 0,
+  maxTokens: 512000,
+  pct: 0,
+  deltaTokens: 0,
+  hasDelta: false,
+  hasData: false,
+  breakdown: { system: 0, summary: 0, tools: 0, replies: 0, user: 0 },
+  activeQuotaGroup: '',
+  canUndo: false,
+  justCompressed: false,
+  lsConnected: lsClient.isConnected(),
+  autoCompactEnabled: false,
+  autoCompactThreshold: 200000,
+  quota: { available: false, gemini: null, other: null },
+};
+
+let focusedMeterConvId = '';
+
+function setFocusedMeterConvId(id = '') {
+  const clean = typeof id === 'string' ? id.trim() : '';
+  if (clean && /^[a-zA-Z0-9_-]{8,96}$/.test(clean)) {
+    focusedMeterConvId = clean;
+  }
+}
+
+function resolveActiveConvId(explicitId = '') {
+  if (explicitId && typeof explicitId === 'string') return explicitId.trim();
+  if (focusedMeterConvId) return focusedMeterConvId;
+  if (activeMainId) return String(activeMainId);
+  const c = lsClient.getCreds();
+  return c?.conversationId || '';
+}
+
+function evaluateRealQuotaAlert(quota) {
+  if (!settings.quotaAlert || !quota?.available) return;
+  const threshold = Number(settings.quotaThreshold || 5);
+  const checks = [];
+  for (const [name, group] of [['Gemini', quota.gemini], ['Other', quota.other]]) {
+    if (!group) continue;
+    if (group.fiveHour && group.fiveHour.pct <= threshold) {
+      checks.push(`${name} 5h 剩余 ${group.fiveHour.pct}%`);
+    }
+    if (group.weekly && group.weekly.pct <= threshold) {
+      checks.push(`${name} 周额度剩余 ${group.weekly.pct}%`);
+    }
+  }
+  if (checks.length > 0) {
+    const msg = `模型额度告急：${checks.join(' · ')}`;
+    if (!lastQuotaAlert.active || lastQuotaAlert.message !== msg) {
+      lastQuotaAlert = { active: true, message: msg, updatedAt: Date.now() };
+      emitBridgeEvent('quota_alert', { ts: lastQuotaAlert.updatedAt, active: true, message: msg });
+    }
+  }
+}
+
+async function refreshMeterSnapshot({ forceQuota = false, convId = '' } = {}) {
+  try {
+    const activeId = resolveActiveConvId(convId);
+    const [ctx, quota] = await Promise.all([
+      contextMeter.getContext(activeId, { includeLive: false }),
+      lsClient.isConnected() ? lsClient.getQuota({ force: forceQuota }) : Promise.resolve({ available: false, gemini: null, other: null }),
+    ]);
+    evaluateRealQuotaAlert(quota);
+    const prevSig = JSON.stringify(cachedMeterSnapshot);
+    cachedMeterSnapshot = {
+      ...ctx,
+      quota,
+    };
+    if (activeId && ctx.autoCompactEnabled && !ctx.isBusy && ctx.turnFinished && ctx.tokens >= ctx.autoCompactThreshold) {
+      void contextMeter.maybeAutoCompact(activeId);
+    }
+    if (JSON.stringify(cachedMeterSnapshot) !== prevSig) {
+      broadcastState();
+    }
+  } catch {}
+  return cachedMeterSnapshot;
+}
+
+setInterval(() => {
+  void refreshMeterSnapshot();
+}, 6000).unref();
+setTimeout(() => { void refreshMeterSnapshot(); }, 1500).unref();
 
 function broadcastState() {
   const snapshot = buildSnapshot();
@@ -1098,10 +1224,15 @@ async function applySettingsPatch(body = {}) {
       settings.skin = cleanSkin || 'default';
     }
   }
+  if (['auto', 'sleepcap', 'crown', 'beret', 'bow', 'sprout', 'off'].includes(body.headAccessory)) {
+    settings.headAccessory = body.headAccessory;
+  }
   if (typeof body.quotaThreshold === 'number' && Number.isFinite(body.quotaThreshold)) {
     settings.quotaThreshold = Math.max(1, Math.min(50, Math.round(body.quotaThreshold)));
   }
-  if (typeof body.desktopVisible === 'boolean') settings.desktopVisible = body.desktopVisible;
+  if (typeof body.displayMode === 'undefined' && typeof body.desktopVisible === 'boolean') {
+    settings.desktopVisible = body.desktopVisible;
+  }
   if (typeof body.scale === 'number' && body.scale >= 0.6 && body.scale <= 1.6) {
     settings.scale = Math.round(body.scale * 100) / 100;
   }
@@ -1323,12 +1454,28 @@ function emitFocusIdeEvent(windowTitle = '', projectName = '') {
 async function handleConfirmationFocus(id) {
   const entry = confirmationStore.getById(id);
   if (!entry) return { ok: false, error: 'not_found' };
-  let brought = false;
-  if (entry.targetId && composerBridge?.bringTargetToFront) {
-    brought = await composerBridge.bringTargetToFront(entry.targetId);
+  const targetId = resolveActionTargetId(entry);
+  let focusRes = { brought: false, focused: false, mode: 'none' };
+  if (targetId && composerBridge?.focusTargetConfirmation) {
+    focusRes = await composerBridge.focusTargetConfirmation(targetId, entry.kind);
+  } else if (entry.targetId && composerBridge?.bringTargetToFront) {
+    focusRes.brought = await composerBridge.bringTargetToFront(entry.targetId);
+  }
+  if (entry.kind === 'plan_review' && focusRes.mode === 'input') {
+    confirmationStore.dismiss(entry.id);
+    broadcastState();
   }
   emitFocusIdeEvent(entry.windowTitle || '', entry.projectName || '');
-  return { ok: true, brought, targetId: entry.targetId, windowTitle: entry.windowTitle, projectName: entry.projectName };
+  return {
+    ok: true,
+    brought: Boolean(focusRes.brought),
+    focused: Boolean(focusRes.focused),
+    mode: focusRes.mode || 'none',
+    dismissed: entry.kind === 'plan_review' && focusRes.mode === 'input',
+    targetId: targetId || entry.targetId,
+    windowTitle: entry.windowTitle,
+    projectName: entry.projectName,
+  };
 }
 
 function resolveActionTargetId(entry) {
@@ -1713,6 +1860,45 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
             main.finishedAt = Date.now();
             broadcastState();
           }
+        } else if (cmd.type === 'meterRefresh') {
+          setFocusedMeterConvId(cmd.conversationId || '');
+          await refreshMeterSnapshot({ forceQuota: Boolean(cmd.forceQuota), convId: cmd.conversationId || '' });
+        } else if (cmd.type === 'meterConfig') {
+          setFocusedMeterConvId(cmd.conversationId || '');
+          const cid = resolveActiveConvId(cmd.conversationId || '');
+          const res = contextMeter.updateChatConfig(cid, cmd);
+          if (res.ok) await refreshMeterSnapshot({ convId: cid });
+        } else if (cmd.type === 'meterCompact') {
+          setFocusedMeterConvId(cmd.conversationId || '');
+          const cid = resolveActiveConvId(cmd.conversationId || '');
+          const res = await contextMeter.compactNow(cid);
+          if (res.ok) void refreshMeterSnapshot({ convId: cid });
+          try { composerBridge?.pushChatEvent({ type: 'meterActionResult', action: 'compact', ...res }); } catch {}
+        } else if (cmd.type === 'meterUndoCompact') {
+          setFocusedMeterConvId(cmd.conversationId || '');
+          const cid = resolveActiveConvId(cmd.conversationId || '');
+          const res = await contextMeter.undoCompact(cid);
+          if (res.ok) void refreshMeterSnapshot({ convId: cid });
+          try { composerBridge?.pushChatEvent({ type: 'meterActionResult', action: 'undo', ...res }); } catch {}
+        } else if (cmd.type === 'meterNotesGet') {
+          setFocusedMeterConvId(cmd.conversationId || '');
+          const cid = resolveActiveConvId(cmd.conversationId || '');
+          const res = chatNotesStore.getNotes(cid);
+          try { composerBridge?.pushChatEvent({ type: 'meterNotes', ...res }); } catch {}
+        } else if (cmd.type === 'meterNotesSave') {
+          setFocusedMeterConvId(cmd.conversationId || '');
+          const cid = resolveActiveConvId(cmd.conversationId || '');
+          const res = chatNotesStore.saveNotes(cid, cmd.cards);
+          try { composerBridge?.pushChatEvent({ type: 'meterNotes', ...res }); } catch {}
+        } else if (cmd.type === 'meterSearch') {
+          setFocusedMeterConvId(cmd.conversationId || '');
+          const cid = resolveActiveConvId(cmd.conversationId || '');
+          const res = await chatSearcher.search({
+            query: String(cmd.query || ''),
+            scope: cmd.scope === 'current' ? 'current' : 'all',
+            conversationId: cid,
+          });
+          try { composerBridge?.pushChatEvent({ type: 'meterSearch', ...res }); } catch {}
         }
       },
     });
@@ -1846,7 +2032,7 @@ function tokenEquals(provided, expected) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-function verifyLocalRequest(req, res, actualPort, { requireAuth = false, parsedUrl = null } = {}) {
+function verifyLocalRequest(req, res, actualPort, { requireAuth = false, parsedUrl = null, allowIdeAssetOrigin = false } = {}) {
   const hostHeader = String(req.headers.host || '').trim().toLowerCase();
   const hostMatch = /^(127\.0\.0\.1|localhost|\[::1\]):(\d+)$/.exec(hostHeader);
   if (!hostMatch || Number(hostMatch[2]) !== actualPort) {
@@ -1862,12 +2048,14 @@ function verifyLocalRequest(req, res, actualPort, { requireAuth = false, parsedU
       `http://localhost:${actualPort}`,
       `http://[::1]:${actualPort}`,
     ]);
-    if (!allowedOrigins.has(originHeader.toLowerCase())) {
+    const lowerOrigin = originHeader.toLowerCase();
+    const isIdeLocalAsset = allowIdeAssetOrigin && (lowerOrigin.startsWith('vscode-file://') || lowerOrigin === 'null' || lowerOrigin === 'file://');
+    if (!allowedOrigins.has(lowerOrigin) && !isIdeLocalAsset) {
       res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end('{"ok":false,"error":"forbidden_origin"}');
       return false;
     }
-    res.setHeader('Access-Control-Allow-Origin', originHeader);
+    res.setHeader('Access-Control-Allow-Origin', isIdeLocalAsset ? '*' : originHeader);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Gemini-Pet-Token');
@@ -1905,9 +2093,14 @@ const server = http.createServer(async (req, res) => {
         urlPath === '/skins' ||
         urlPath === '/desktop.html' ||
         urlPath === '/' ||
-        urlPath.startsWith('/sprites/')));
+        urlPath.startsWith('/sprites/') ||
+        urlPath.startsWith('/mavatar/')));
 
-  if (!verifyLocalRequest(req, res, actualPort, { requireAuth: !isPublicEndpoint, parsedUrl })) {
+  const isIdeAssetEndpoint =
+    (req.method === 'GET' || req.method === 'OPTIONS') &&
+    (urlPath.startsWith('/sprites/') || urlPath.startsWith('/mavatar/'));
+
+  if (!verifyLocalRequest(req, res, actualPort, { requireAuth: !isPublicEndpoint, parsedUrl, allowIdeAssetOrigin: isIdeAssetEndpoint })) {
     return;
   }
 
@@ -1983,6 +2176,29 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === 'GET' && urlPath.startsWith('/mavatar/')) {
+    const raw = urlPath.slice('/mavatar/'.length).replace(/[^a-zA-Z0-9._-]/g, '');
+    const mavatarRoot = path.join(PLUGIN_ROOT, 'assets', 'mavatar');
+    const allowed = new Set([
+      'default.mavatar', 'sakura.mavatar', 'cyber.mavatar', 'moonlight.mavatar',
+      'default-grab-nape.mavatar', 'sakura-grab-nape.mavatar', 'cyber-grab-nape.mavatar', 'moonlight-grab-nape.mavatar',
+    ]);
+    const fname = allowed.has(raw) ? raw : 'default.mavatar';
+    const filePath = path.join(mavatarRoot, fname);
+    if (filePath.startsWith(mavatarRoot) && fs.existsSync(filePath)) {
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-cache',
+      });
+      res.end(fs.readFileSync(filePath));
+      return;
+    }
+    res.writeHead(404);
+    res.end('Mavatar not found');
+    return;
+  }
+
   if (req.method === 'GET' && urlPath.startsWith('/sprites/')) {
     const rel = urlPath.slice('/sprites/'.length).replace(/\.\./g, '');
     const baseRoot = path.join(PLUGIN_ROOT, 'assets', 'sprites');
@@ -2027,7 +2243,7 @@ const server = http.createServer(async (req, res) => {
     if (spritePath) {
       res.writeHead(200, {
         'Content-Type': 'image/webp',
-        'Cache-Control': 'public, max-age=86400',
+        'Cache-Control': 'no-cache',
       });
       res.end(fs.readFileSync(spritePath));
       return;
@@ -2269,6 +2485,100 @@ const server = http.createServer(async (req, res) => {
     broadcastState();
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end('{"ok":true,"facts":[]}');
+    return;
+  }
+
+  // ── Headless LS Bridge + Context Meter + Notes + Search ──────────────
+  if (req.method === 'POST' && urlPath === '/ls-bridge/register') {
+    const body = await readBody(req);
+    const ok = lsClient.setCreds(body);
+    if (ok) {
+      savePersistedLsCreds(body);
+      void refreshMeterSnapshot({ forceQuota: true, convId: body.conversationId || '' });
+    }
+    res.writeHead(ok ? 200 : 400, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok, lsConnected: lsClient.isConnected() }));
+    return;
+  }
+
+  if (req.method === 'GET' && urlPath === '/meter/context') {
+    const convId = resolveActiveConvId(parsedUrl.searchParams.get('conversationId') || '');
+    const snap = await refreshMeterSnapshot({ convId });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, ...snap }));
+    return;
+  }
+
+  if (req.method === 'GET' && urlPath === '/meter/quota') {
+    const force = parsedUrl.searchParams.get('force') === '1' || parsedUrl.searchParams.get('force') === 'true';
+    const quota = await lsClient.getQuota({ force });
+    evaluateRealQuotaAlert(quota);
+    cachedMeterSnapshot = { ...cachedMeterSnapshot, lsConnected: lsClient.isConnected(), quota };
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, lsConnected: lsClient.isConnected(), ...quota }));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/meter/config') {
+    const body = await readBody(req);
+    const convId = resolveActiveConvId(body.conversationId || '');
+    const result = contextMeter.updateChatConfig(convId, body);
+    if (result.ok) {
+      await refreshMeterSnapshot({ convId });
+    }
+    res.writeHead(result.ok ? 200 : 400, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(result));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/meter/compact') {
+    const body = await readBody(req);
+    const convId = resolveActiveConvId(body.conversationId || '');
+    const result = await contextMeter.compactNow(convId);
+    if (result.ok) {
+      void refreshMeterSnapshot({ convId });
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(result));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/meter/undo-compact') {
+    const body = await readBody(req);
+    const convId = resolveActiveConvId(body.conversationId || '');
+    const result = await contextMeter.undoCompact(convId);
+    if (result.ok) {
+      void refreshMeterSnapshot({ convId });
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(result));
+    return;
+  }
+
+  if (req.method === 'GET' && urlPath === '/meter/notes') {
+    const convId = resolveActiveConvId(parsedUrl.searchParams.get('conversationId') || '');
+    const result = chatNotesStore.getNotes(convId);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(result));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/meter/notes') {
+    const body = await readBody(req);
+    const convId = resolveActiveConvId(body.conversationId || '');
+    const result = chatNotesStore.saveNotes(convId, body.cards);
+    res.writeHead(result.ok ? 200 : 400, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(result));
+    return;
+  }
+
+  if (req.method === 'GET' && urlPath === '/meter/search') {
+    const q = parsedUrl.searchParams.get('q') || '';
+    const scope = parsedUrl.searchParams.get('scope') === 'current' ? 'current' : 'all';
+    const convId = resolveActiveConvId(parsedUrl.searchParams.get('conversationId') || '');
+    const result = await chatSearcher.search({ query: q, scope, conversationId: convId });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(result));
     return;
   }
 

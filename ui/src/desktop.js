@@ -8,6 +8,9 @@ import {
 import { createSoundSynth } from './sound.js';
 import { applySkinTokens } from './skin-tokens.js';
 import { stripSparkle } from './shared/status-model.js';
+import { createTurnCelebrationController } from './shared/reaction-extractor.js';
+import { NAPE_MOTION_CONFIG, createNapePendulumSolver } from './shared/motion-physics.js';
+import { getNextBlinkDelayMs } from './shared/live-rig.js';
 import {
   renderApprovalStackHtml,
   createApprovalClickGuardState,
@@ -20,7 +23,27 @@ import {
   renderSentinelBadgesHtml,
   renderDebriefCardHtml,
   buildSentinelBadgeState,
+  AMNESIA_AUTO_DISMISS_MS,
+  makeCompactionKey,
 } from './shared/sentinel-badges.js';
+import {
+  createMavatarPetController,
+  resolveMavatarMode,
+} from './shared/mavatar-pet.js';
+import { createHeadAccessoryOverlay } from './shared/head-accessory-overlay.js';
+import {
+  renderBubbleContentHtml,
+  getPersonaSwitchPreview,
+  spawnBubbleFxParticles,
+} from './shared/bubble-themes.js';
+import {
+  createBongoPulseController,
+  createBongoSheetController,
+} from './shared/bongo-typing.js';
+import {
+  createWorkPropOverlay,
+  resolveWorkPropMode,
+} from './shared/bongo-prop-overlay.js';
 import {
   getNextAmbientDelayMs,
   canTriggerAmbient,
@@ -35,6 +58,233 @@ let lastVisualKey = '';
 let lastSubKey = '';
 let lastSentinelUiSig = '';
 let debriefExpanded = false;
+let lastSeenCompactionAt = 0;
+let lastSeenCompactionKey = '';
+let dismissedCompactionAt = 0;
+let dismissedCompactionKey = '';
+try {
+  const savedCompKey = window.sessionStorage?.getItem('gp_seen_compaction_key') || '';
+  if (savedCompKey) {
+    lastSeenCompactionKey = savedCompKey;
+    dismissedCompactionKey = savedCompKey;
+  }
+} catch {}
+let amnesiaUiExpired = false;
+let amnesiaFadeTimer = null;
+
+// Persistent WebGL2 official mesh-avatar canvases & contact shadow (survives stageEl.innerHTML updates)
+const desktopContactShadow = document.createElement('div');
+desktopContactShadow.className = 'pet-contact-shadow';
+desktopContactShadow.setAttribute('aria-hidden', 'true');
+const desktopMavatarCanvas = document.createElement('canvas');
+desktopMavatarCanvas.className = 'gp-mavatar-canvas';
+desktopMavatarCanvas.setAttribute('aria-hidden', 'true');
+const desktopMavatarGrabCanvas = document.createElement('canvas');
+desktopMavatarGrabCanvas.className = 'gp-mavatar-canvas gp-mavatar-grab';
+desktopMavatarGrabCanvas.setAttribute('data-variant', 'grab_nape');
+desktopMavatarGrabCanvas.setAttribute('aria-hidden', 'true');
+const desktopBongoEl = document.createElement('div');
+desktopBongoEl.className = 'pet-bongo-sheet';
+desktopBongoEl.setAttribute('aria-hidden', 'true');
+const desktopWorkProp = createWorkPropOverlay({ surface: 'desktop' });
+const desktopHeadAcc = createHeadAccessoryOverlay({ surface: 'desktop' });
+let lastObservedTonePreset = null;
+let desktopMavatarCtrl = null;
+function ensureDesktopMavatar(skinName) {
+  if (!desktopMavatarCtrl) {
+    desktopMavatarCtrl = createMavatarPetController({
+      canvas: desktopMavatarCanvas,
+      grabCanvas: desktopMavatarGrabCanvas,
+      mavatarBaseUrl: '/mavatar',
+      initialSkin: skinName || 'default',
+      onReady: () => { if (lastState) render(lastState, true); },
+      onFallback: () => { if (lastState) render(lastState, true); },
+    });
+  } else if (skinName) {
+    desktopMavatarCtrl.setSkin(skinName);
+  }
+  return desktopMavatarCtrl;
+}
+function ensureDesktopPetLayers(petBodyEl) {
+  if (!petBodyEl) return;
+  if (desktopContactShadow.parentElement !== petBodyEl || petBodyEl.firstElementChild !== desktopContactShadow) {
+    petBodyEl.prepend(desktopContactShadow);
+  }
+  const animStage = petBodyEl.querySelector('.pet-anim-stage') || petBodyEl;
+  if (desktopMavatarCanvas.parentElement !== animStage) {
+    animStage.appendChild(desktopMavatarCanvas);
+  }
+  if (desktopMavatarGrabCanvas.parentElement !== animStage) {
+    animStage.appendChild(desktopMavatarGrabCanvas);
+  }
+  if (desktopBongoEl.parentElement !== animStage) {
+    animStage.appendChild(desktopBongoEl);
+  }
+  if (desktopWorkProp.el.parentElement !== petBodyEl) {
+    petBodyEl.appendChild(desktopWorkProp.el);
+  }
+  if (desktopHeadAcc.el.parentElement !== petBodyEl) {
+    petBodyEl.appendChild(desktopHeadAcc.el);
+  }
+}
+const decodedSprites = new Set();
+const failedSprites = new Set();
+const pendingDecodeSprites = new Map();
+let lastReadyMavatarMode = 'idle';
+
+function resolveDesktopSpriteUrl(rawSrc, fallbackUrl = '') {
+  if (!rawSrc) return fallbackUrl || '';
+  if (failedSprites.has(rawSrc) && fallbackUrl) {
+    return fallbackUrl;
+  }
+  return rawSrc;
+}
+
+const desktopBongoSheet = createBongoSheetController({ baseUrl: '/sprites', cacheBust: 'bongo-v2' });
+let desktopCodingSpriteActive = false;
+
+const desktopBongoCtrl = createBongoPulseController({
+  isActive: () => Boolean(
+    lastState &&
+    !powerSaveActive &&
+    !lastState?.settings?.staticFocusMode &&
+    !isDraggingHost &&
+    !chatOpen
+  ),
+  onTap: (_idx, _total, hand) => {
+    if (!desktopCodingSpriteActive) desktopWorkProp.tapPaw(hand);
+    desktopBongoSheet.tapForHand(hand);
+  },
+  onRest: () => {
+    if (!desktopCodingSpriteActive) desktopWorkProp.setRest();
+    desktopBongoSheet.rest();
+  },
+  onSpark: (hand) => {
+    if (!desktopCodingSpriteActive) desktopWorkProp.spawnSpark(hand);
+  },
+});
+
+function ensureSpriteDecoded(src, fallbackSrc = '') {
+  if (!src) return false;
+  const effSrc = resolveDesktopSpriteUrl(src, fallbackSrc);
+  if (decodedSprites.has(effSrc)) return true;
+  if (!pendingDecodeSprites.has(effSrc)) {
+    const probe = new Image();
+    const doneOk = () => {
+      decodedSprites.add(effSrc);
+      pendingDecodeSprites.delete(effSrc);
+      if (lastState) render(lastState, true);
+    };
+    probe.onload = () => {
+      if (typeof probe.decode === 'function') {
+        probe.decode().then(doneOk, doneOk);
+      } else {
+        doneOk();
+      }
+    };
+    probe.onerror = () => {
+      failedSprites.add(effSrc);
+      pendingDecodeSprites.delete(effSrc);
+      if (fallbackSrc && fallbackSrc !== effSrc) {
+        ensureSpriteDecoded(fallbackSrc, '');
+      }
+      if (lastState) render(lastState, true);
+    };
+    pendingDecodeSprites.set(effSrc, probe);
+    probe.src = effSrc;
+  }
+  return false;
+}
+
+function bindDesktopImgFallback(imgEl) {
+  if (!imgEl || imgEl.dataset.fbBound === '1') return;
+  imgEl.dataset.fbBound = '1';
+  imgEl.addEventListener('error', () => {
+    const sf = imgEl.dataset.spriteFile || 'idle.webp';
+    const fb = '/sprites/' + sf;
+    const cur = imgEl.dataset.src || imgEl.getAttribute('src') || '';
+    if (cur) failedSprites.add(cur);
+    if (!cur.endsWith(fb)) {
+      imgEl.dataset.src = fb;
+      imgEl.src = fb;
+      imgEl.classList.add('pet-sprite-fallback');
+      ensureSpriteDecoded(fb, '');
+    }
+  });
+}
+
+function syncDesktopMavatar(petBodyEl, mode, skinName, {
+  spriteReady = true,
+  isTyping = false,
+  activity = 'reading',
+  isDragging = false,
+  headpat = false,
+  peeking = false,
+} = {}) {
+  if (!petBodyEl) return;
+  const ctrl = ensureDesktopMavatar(skinName);
+  ensureDesktopPetLayers(petBodyEl);
+  if (mode && ctrl.isReadyForMode(mode)) {
+    lastReadyMavatarMode = mode;
+  }
+  const effectiveMode = (!mode && !spriteReady && lastReadyMavatarMode && ctrl.isReadyForMode(lastReadyMavatarMode))
+    ? lastReadyMavatarMode
+    : mode;
+  const active = Boolean(effectiveMode) && ctrl.isReadyForMode(effectiveMode);
+  const effActivity = isTyping ? 'coding' : activity;
+  const nowTs = Date.now();
+  const draggingNow = Boolean(isDragging || effectiveMode === 'grab_nape');
+  const jellyActive = nowTs < pokeJellyUntil && !draggingNow;
+  const staticFocus = Boolean(lastState?.settings?.staticFocusMode);
+  const propMode = resolveWorkPropMode(effActivity, {
+    isDragging: draggingNow,
+    isTyping,
+    isPeeking: peeking,
+    headpat,
+  });
+  const instantHideProp = draggingNow || peeking || headpat;
+  const codingSpriteActive = propMode === 'coding' && !instantHideProp;
+  desktopCodingSpriteActive = codingSpriteActive;
+  ctrl.setMode((codingSpriteActive || powerSaveActive) ? null : effectiveMode, { activity: effActivity });
+  desktopWorkProp.update({
+    mode: codingSpriteActive ? 'none' : propMode,
+    skin: skinName || 'default',
+    instantHide: instantHideProp,
+    staticFocus,
+  });
+  desktopHeadAcc.update({
+    setting: lastState?.settings?.headAccessory || 'auto',
+    status: lastState?.main?.status || 'idle',
+    skin: skinName || 'default',
+    instantHide: instantHideProp || codingSpriteActive,
+  });
+  const animStage = petBodyEl.querySelector('.pet-anim-stage');
+  petBodyEl.classList.toggle('has-mavatar', active && !powerSaveActive && !codingSpriteActive);
+  petBodyEl.classList.toggle('has-bongo-sheet', codingSpriteActive);
+  petBodyEl.classList.toggle('is-dragging', draggingNow);
+  desktopBongoEl.classList.toggle('is-active', codingSpriteActive);
+  desktopBongoEl.classList.toggle('is-static', staticFocus || powerSaveActive);
+  if (animStage) {
+    animStage.classList.toggle('gemini-stretch', effectiveMode === 'stretch');
+    animStage.classList.toggle('gemini-poke-jelly', jellyActive);
+  }
+  desktopBongoSheet.sync({
+    el: desktopBongoEl,
+    skin: skinName || 'default',
+    staticFocus: staticFocus || instantHideProp || powerSaveActive,
+  });
+  desktopBongoCtrl.syncCodingActive(codingSpriteActive && !powerSaveActive && !staticFocus);
+}
+window.addEventListener('pointermove', (e) => {
+  if (!desktopMavatarCtrl || !desktopMavatarCanvas.isConnected) return;
+  const rect = desktopMavatarCanvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const cx = rect.left + rect.width * 0.5;
+  const cy = rect.top + rect.height * 0.42;
+  const nx = Math.max(-1, Math.min(1, (e.clientX - cx) / 260));
+  const ny = Math.max(-1, Math.min(1, (e.clientY - cy) / 220));
+  desktopMavatarCtrl.setPointer(nx, ny);
+}, { passive: true });
 let headpatUntil = 0;
 let collapsedBubble = false;
 let isPeeking = false;
@@ -42,7 +292,11 @@ let currentScale = 1.0;
 let desktopPose = '';
 let desktopTempSprite = '';
 let desktopTempText = '';
+let desktopTempKind = '';
 let desktopTempUntil = 0;
+let pokeJellyUntil = 0;
+let pokeJellyTimer = null;
+let seenOnlineGreeting = false;
 let aiMoodSprite = '';
 let aiMoodText = '';
 let aiMoodUntil = 0;
@@ -74,6 +328,11 @@ let lastCompactId = '';
 let lastBreakToastTs = 0;
 let powerSaveActive = false;
 const approvalGuardState = createApprovalClickGuardState();
+const desktopCelebrationCtrl = createTurnCelebrationController({
+  autoHideMs: 7000,
+  storage: typeof window !== 'undefined' ? window.sessionStorage : null,
+  onChange: () => { if (lastState) render(lastState, true); },
+});
 
 function clearTransientTimer() {
   if (transientTimer) {
@@ -82,11 +341,45 @@ function clearTransientTimer() {
   }
 }
 
-function setDesktopTransient(sprite, text, durationMs = 3600) {
+function triggerDesktopPokeJelly(withShySmile = true) {
+  if (pokeJellyTimer) {
+    clearTimeout(pokeJellyTimer);
+    pokeJellyTimer = null;
+  }
+  pokeJellyUntil = Date.now() + 500;
+  if (withShySmile && desktopMavatarCtrl) {
+    desktopMavatarCtrl.triggerPokeShy(2800);
+  }
+  const petBody = document.getElementById('petBody');
+  const animStage = petBody?.querySelector('.pet-anim-stage');
+  if (animStage) {
+    animStage.classList.remove('gemini-poke-jelly');
+    void animStage.offsetWidth;
+    animStage.classList.add('gemini-poke-jelly');
+  }
+  pokeJellyTimer = setTimeout(() => {
+    pokeJellyTimer = null;
+    pokeJellyUntil = 0;
+    if (lastState) render(lastState, true);
+  }, 520);
+}
+
+const LANDING_QUIPS = [
+  '着陆稳稳的，继续陪你干活~',
+  '呼…终于回到地面啦！',
+  '站稳了，接着刚才的进度继续！',
+];
+
+function pickLandingQuip() {
+  return LANDING_QUIPS[Math.floor(Math.random() * LANDING_QUIPS.length)];
+}
+
+function setDesktopTransient(sprite, text, durationMs = 3600, kind = '') {
   clearTransientTimer();
   const safeDur = Math.max(600, Number(durationMs) || 3600);
   desktopTempSprite = sprite;
   desktopTempText = text;
+  desktopTempKind = kind || (sprite === 'stretch.webp' ? 'stretch' : '');
   desktopTempUntil = Date.now() + safeDur;
   headpatUntil = 0;
   render(lastState, true);
@@ -95,6 +388,7 @@ function setDesktopTransient(sprite, text, durationMs = 3600) {
     if (Date.now() >= desktopTempUntil - 25) {
       desktopTempSprite = '';
       desktopTempText = '';
+      desktopTempKind = '';
       desktopTempUntil = 0;
       render(lastState, true);
     }
@@ -166,14 +460,9 @@ function sendSettings(patch) {
 function pushHitRects() {
   const rects = [];
   const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
-  const stageHovered = Boolean(stageEl && stageEl.matches(':hover'));
-  for (const sel of ['#approvalStack', '#dragHandle', '#chatPanel', '#petBody', '.toolbar', '.chibis']) {
+  for (const sel of ['#approvalStack', '#dragHandle', '#chatPanel', '#petBody', '.chibis']) {
     const el = document.querySelector(sel);
     if (!el) continue;
-    if (sel === '.toolbar') {
-      const op = parseFloat(getComputedStyle(el).opacity || '0');
-      if (!stageHovered && op < 0.05) continue;
-    }
     const r = el.getBoundingClientRect();
     if (Number.isFinite(r.left) && Number.isFinite(r.top) && r.width > 0 && r.height > 0) {
       rects.push({
@@ -437,8 +726,9 @@ function updatePetVisualOnly() {
     ? desktopTempSprite
     : '';
   const body = document.getElementById('petBody');
+  const slot = body?.querySelector('.pet-visual-slot');
   if (body && !isDraggingHost) {
-    body.innerHTML = renderMainGeminiImg(
+    const html = renderMainGeminiImg(
       main.status,
       aiActive ? false : headpat,
       resolveSrc,
@@ -446,6 +736,9 @@ function updatePetVisualOnly() {
       subs.length > 0,
       overrideSprite
     );
+    if (slot) slot.innerHTML = html;
+    else body.innerHTML = '<div class="pet-visual-slot" style="position:relative;width:100%;height:100%">' + html + '</div>';
+    ensureDesktopPetLayers(body);
   }
 }
 
@@ -484,14 +777,118 @@ function scheduleAmbient() {
   }, delay);
 }
 
+const desktopPendulum = createNapePendulumSolver();
+let desktopDragRaf = 0;
+let desktopDragLastTs = 0;
+let desktopDragVx = 0;
+let desktopLandTimer = null;
+let desktopBlinking = false;
+
+function scheduleDesktopBlink() {
+  setTimeout(() => {
+    if (!powerSaveActive && !document.hidden && !isDraggingHost && lastState) {
+      const stage = document.querySelector('#petBody .lr-stage');
+      if (stage && stage.getAttribute('data-expr') === 'idle') {
+        desktopBlinking = true;
+        render(lastState, true);
+        setTimeout(() => {
+          desktopBlinking = false;
+          if (lastState && !isDraggingHost) render(lastState, true);
+        }, 150);
+      }
+    }
+    scheduleDesktopBlink();
+  }, getNextBlinkDelayMs());
+}
+scheduleDesktopBlink();
+
+function stopDesktopDragPhysics(playLanding = false) {
+  if (desktopDragRaf) {
+    cancelAnimationFrame(desktopDragRaf);
+    desktopDragRaf = 0;
+  }
+  desktopDragLastTs = 0;
+  desktopDragVx = 0;
+  desktopPendulum.reset();
+  if (desktopMavatarCtrl) desktopMavatarCtrl.setDragMotion({ vx: 0, angleDeg: 0 });
+  const petBody = document.getElementById('petBody');
+  const animStage = petBody?.querySelector('.pet-anim-stage');
+  const wrap = document.querySelector('#petBody .pet-visual-slot > div');
+  if (petBody) {
+    petBody.style.transform = '';
+    petBody.style.transformOrigin = '';
+  }
+  if (wrap) {
+    wrap.style.transform = '';
+    wrap.style.transformOrigin = '';
+  }
+  if ((petBody || animStage || wrap) && playLanding && !powerSaveActive) {
+    const bodyTarget = animStage || wrap;
+    if (bodyTarget) {
+      bodyTarget.classList.remove('gemini-land');
+      void bodyTarget.offsetWidth;
+      bodyTarget.classList.add('gemini-land');
+    }
+    if (petBody) {
+      petBody.classList.remove('is-landing');
+      void petBody.offsetWidth;
+      petBody.classList.add('is-landing');
+    }
+    if (desktopLandTimer) clearTimeout(desktopLandTimer);
+    desktopLandTimer = setTimeout(() => {
+      desktopLandTimer = null;
+      if (bodyTarget) bodyTarget.classList.remove('gemini-land');
+      if (petBody) petBody.classList.remove('is-landing');
+    }, 400);
+  }
+}
+
+function tickDesktopDragPhysics(ts) {
+  desktopDragRaf = 0;
+  if (!isDraggingHost || powerSaveActive) return;
+  const nowTs = typeof ts === 'number' ? ts : performance.now();
+  const dtSec = desktopDragLastTs ? Math.min(0.05, Math.max(0.001, (nowTs - desktopDragLastTs) / 1000)) : 1 / 60;
+  desktopDragLastTs = nowTs;
+  const p = desktopPendulum.step(dtSec, {
+    vxPxPerSec: desktopDragVx,
+    holding: true,
+    timeSec: nowTs / 1000,
+  });
+  if (desktopMavatarCtrl) {
+    desktopMavatarCtrl.setDragMotion({ vx: desktopDragVx, angleDeg: p.angleDeg });
+  }
+  desktopDragVx *= 0.85;
+  if (Math.abs(desktopDragVx) < 4) desktopDragVx = 0;
+  const petBody = document.getElementById('petBody');
+  if (petBody) {
+    petBody.style.transformOrigin = NAPE_MOTION_CONFIG.napeOrigin;
+    petBody.style.transform =
+      'rotate(' + p.angleDeg.toFixed(2) + 'deg) scale(' + p.scaleX.toFixed(3) + ',' + p.scaleY.toFixed(3) + ')';
+  }
+  if (isDraggingHost) {
+    desktopDragRaf = requestAnimationFrame(tickDesktopDragPhysics);
+  }
+}
+
 if (window.chrome && window.chrome.webview) {
   window.chrome.webview.addEventListener('message', (ev) => {
     try {
       const msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
       if (msg && msg.type === 'cursor') {
-        const tx = Number(msg.dx || 0) * 1.4;
-        const ty = Number(msg.dy || 0) * 1.2;
-        const rot = Number(msg.dx || 0) * 0.9;
+        const rawDx = Number.isFinite(Number(msg.dx)) ? Number(msg.dx) : 0;
+        const rawDy = Number.isFinite(Number(msg.dy)) ? Number(msg.dy) : 0;
+        const tx = rawDx * 1.4;
+        const ty = rawDy * 1.2;
+        const rot = rawDx * 0.9;
+        if (desktopMavatarCtrl && !lastState?.settings?.staticFocusMode) {
+          desktopMavatarCtrl.setPointer(rawDx / 2.5, rawDy / 1.9);
+        }
+        if (isDraggingHost) {
+          const deltaX = tx - lastCursorDx;
+          if (Math.abs(deltaX) > 0.05) {
+            desktopDragVx = Math.max(-1600, Math.min(1600, deltaX * 260));
+          }
+        }
         if (Math.abs(tx - lastCursorDx) > 0.08 || Math.abs(ty - lastCursorDy) > 0.08) {
           lastCursorMovedAt = Date.now();
           lastCursorDx = tx;
@@ -514,14 +911,47 @@ if (window.chrome && window.chrome.webview) {
       } else if (msg && msg.type === 'powerSave') {
         powerSaveActive = Boolean(msg.active);
         stageEl.classList.toggle('power-save', powerSaveActive);
+        if (powerSaveActive) {
+          desktopBongoCtrl.stop();
+          if (desktopDragRaf) {
+            cancelAnimationFrame(desktopDragRaf);
+            desktopDragRaf = 0;
+          }
+        }
+        if (lastState) render(lastState, true);
       } else if (msg && msg.type === 'dragState') {
         const nextDrag = Boolean(msg.dragging);
-        const sq = nextDrag && ((Date.now() % 1050) > 560);
-        if (nextDrag && !isDraggingHost) sound.play('BOING');
-        if (nextDrag !== isDraggingHost || sq !== rigSquint) {
+        const wasDragging = isDraggingHost;
+        if (nextDrag && Number.isFinite(Number(msg.vx))) {
+          // Win32 PetForm sends _dragVx in px/16ms-tick; convert to px/s for pendulum solver
+          desktopDragVx = Math.max(-1800, Math.min(1800, Number(msg.vx) * 60));
+        }
+        if (nextDrag && !wasDragging) {
+          seenOnlineGreeting = true;
+          sound.play('BOING');
+        }
+        if (nextDrag !== wasDragging) {
           isDraggingHost = nextDrag;
-          rigSquint = sq;
-          render(lastState, true);
+          stageEl.classList.toggle('is-dragging', nextDrag);
+          rigSquint = false;
+          if (nextDrag) {
+            desktopWorkProp.update({ mode: 'none', instantHide: true });
+            desktopHeadAcc.update({ instantHide: true });
+            desktopBongoCtrl.stop();
+            render(lastState, true);
+            if (!desktopDragRaf && !powerSaveActive) {
+              desktopDragLastTs = performance.now();
+              desktopDragRaf = requestAnimationFrame(tickDesktopDragPhysics);
+            }
+          } else if (wasDragging) {
+            stopDesktopDragPhysics(true);
+            const stNow = lastState?.main?.status || 'idle';
+            if (!isAiActiveNow() && stNow !== 'waiting_approval' && stNow !== 'error') {
+              setDesktopTransient('', pickLandingQuip(), 2000, 'landing');
+            } else {
+              render(lastState, true);
+            }
+          }
         }
       } else if (msg && msg.type === 'inputPulse') {
         const curCfg = lastState?.settings || {};
@@ -542,6 +972,9 @@ if (window.chrome && window.chrome.webview) {
           if (!wasBurst && typingBurstCount >= 4 && !isAiActiveNow(now)) {
             render(lastState, true);
           }
+          if (typingBurstCount >= 4 && !isAiActiveNow(now)) {
+            desktopBongoCtrl.notifyInput();
+          }
         }
       }
     } catch {}
@@ -551,7 +984,9 @@ if (window.chrome && window.chrome.webview) {
 function forceReleaseDesktopDrag(notifyHost = true) {
   if (!isDraggingHost && !rigSquint) return;
   isDraggingHost = false;
+  stageEl.classList.remove('is-dragging');
   rigSquint = false;
+  stopDesktopDragPhysics(false);
   if (notifyHost) postHost({ type: 'dragEnd' });
   if (lastState) render(lastState, true);
 }
@@ -732,13 +1167,33 @@ function render(state, force = false) {
     ? desktopTempSprite
     : (!staticFocus && activeAmbient?.sprite)
     ? activeAmbient.sprite
-    : isTyping
-    ? 'typing-bongo.webp'
     : isYawning
     ? 'yawn.webp'
     : (desktopPose === 'loaf' ? 'loaf.webp' : desktopPose === 'float' ? 'float.webp' : '');
-  const sentinelBadgeState = buildSentinelBadgeState(state);
+  const ctxSnap = state.sentinel?.context;
+  const compAt = Number(ctxSnap?.lastCompactionAt || 0);
+  const compKey = makeCompactionKey(ctxSnap);
+  if (ctxSnap?.state === 'AMNESIA_WINDOW' && compKey && compKey !== lastSeenCompactionKey) {
+    lastSeenCompactionAt = compAt;
+    lastSeenCompactionKey = compKey;
+    amnesiaUiExpired = false;
+    if (amnesiaFadeTimer) clearTimeout(amnesiaFadeTimer);
+    amnesiaFadeTimer = setTimeout(() => {
+      amnesiaFadeTimer = null;
+      amnesiaUiExpired = true;
+      dismissedCompactionKey = compKey;
+      try { window.sessionStorage?.setItem('gp_seen_compaction_key', compKey); } catch {}
+      if (lastState) render(lastState, true);
+    }, AMNESIA_AUTO_DISMISS_MS);
+  }
+  const desktopBadgeOpts = {
+    dismissedCompactionAt,
+    dismissedCompactionKey,
+    amnesiaUiExpired,
+  };
+  const sentinelBadgeState = buildSentinelBadgeState(state, desktopBadgeOpts);
   const sentinelUiSig = sentinelBadgeState.digest + '|' + (debriefExpanded ? '1' : '0');
+  const celebrateBubble = desktopCelebrationCtrl.sync(main, { hovered: Boolean(window.__gpAmbHover) });
   const key = JSON.stringify({
     h: headpat, pk: isPeeking, c: collapsedBubble, ov: overrideSprite, dp: desktopPose, bs: baseStatus,
     dg: isDraggingHost, sq: rigSquint, tp: isTyping, yn: isYawning, sf: staticFocus, sk: cfg.skin || 'default',
@@ -747,7 +1202,8 @@ function render(state, force = false) {
     as: activeSessionId, pw: panelW, ph: panelH,
     m: state.main, s: state.subagents, p: cfg.praiseMode, af: state.affinity?.label,
     on: state.chatOnline, tn: cfg.tonePreset, pc: pendingList.map((x) => x.id + ':' + x.remindCount + ':' + x.canQuickAction),
-    ab: activeAmbient ? activeAmbient.id : '', sn: sentinelUiSig,
+    ab: activeAmbient ? activeAmbient.id : '', cb: celebrateBubble.visible ? `${celebrateBubble.turnId}:${celebrateBubble.text}` : '',
+    sn: sentinelUiSig,
   });
   if (!force && key === lastKey) return;
   lastKey = key;
@@ -772,32 +1228,53 @@ function render(state, force = false) {
     ? (STATUS_LABELS[baseStatus] || '等待审批')
     : aiActive
     ? (chatWaiting ? '思考回复中' : 'AI 对话中')
+    : headpat
+    ? '互动中'
+    : hasDesktopTempMsg
+    ? (desktopTempKind === 'stretch'
+      ? '伸懒腰'
+      : desktopTempKind === 'landing'
+      ? (STATUS_LABELS[baseStatus] || '待机摸鱼')
+      : desktopTempKind === 'poke'
+      ? '互动中'
+      : (STATUS_LABELS[desktopTempSprite ? desktopTempSprite.replace('.webp', '') : ''] || STATUS_LABELS[baseStatus] || '互动中'))
+    : activeAmbient
+    ? (activeAmbient.event === 'user_poke' || activeAmbient.event === 'chip_followup' || activeAmbient.event === 'physical_combo'
+      ? '互动中'
+      : (STATUS_LABELS[activeAmbient.mood] || '闲聊中'))
     : isTyping
     ? '一起敲代码'
-    : (STATUS_LABELS[hasDesktopTempSprite ? (desktopTempSprite.replace('.webp', '')) : (desktopPose || baseStatus)] || STATUS_LABELS[baseStatus] || baseStatus || '待机');
+    : (STATUS_LABELS[desktopPose || baseStatus] || STATUS_LABELS[baseStatus] || baseStatus || '待机');
+  const isCelebratingReaction = !isDraggingHost && !topApproval && !aiActive && !headpat && !hasDesktopTempMsg && celebrateBubble.visible;
+  let resolvedMainActionText = main.actionText;
+  if (typeof resolvedMainActionText === 'string' && resolvedMainActionText.includes('Gemini 娘已上线')) {
+    if (seenOnlineGreeting) {
+      resolvedMainActionText = '正在待机，随时叫我喵~';
+    } else {
+      seenOnlineGreeting = true;
+    }
+  } else if (main.active || (rawStatus && rawStatus !== 'idle')) {
+    seenOnlineGreeting = true;
+  }
   const bubbleMsg = isDraggingHost
-    ? (rigSquint ? '呜哇哇快放手嘛＞﹏＜（小脚乱蹬中）' : '被主人提溜起来啦喵！快放我回去～💦')
+    ? '呜哇哇别拎人家后颈皮嘛 >_<'
     : aiActive
-    ? (chatWaiting ? '正在认真思考主人的问题喵…' : (aiMoodText || main.actionText))
+    ? (chatWaiting ? '正在认真思考主人的问题喵…' : (aiMoodText || resolvedMainActionText))
     : headpat
-    ? (state.memory?.quip || '呼噜噜…再摸一下喵～')
+    ? (state.memory?.quip || '呼噜噜…再多摸一下喵～')
     : hasDesktopTempMsg
     ? desktopTempText
+    : isCelebratingReaction
+    ? celebrateBubble.text
     : activeAmbient
     ? activeAmbient.text
     : isTyping
     ? '哒哒哒…陪主人一起飞速敲代码中✦'
-    : (desktopPose === 'loaf' ? '趴在桌面上暖呼呼地打盹喵～' : desktopPose === 'float' ? '反重力悬浮中～' : main.actionText);
+    : (desktopPose === 'loaf' ? '趴在桌面上暖呼呼地打盹喵～' : desktopPose === 'float' ? '反重力悬浮中～' : resolvedMainActionText);
 
-  const useDesktopRig = isDraggingHost && (!cfg.skin || cfg.skin === 'default');
-  const mainVisualHtml = useDesktopRig
-    ? '<div class="desktop-rig">' +
-        '<img class="desktop-rig-tail" src="' + escHtml(resolveSrc('rig-tail.webp')) + '" />' +
-        '<img class="desktop-rig-legl" src="' + escHtml(resolveSrc('rig-leg-l.webp')) + '" />' +
-        '<img class="desktop-rig-legr" src="' + escHtml(resolveSrc('rig-leg-r.webp')) + '" />' +
-        '<img class="desktop-rig-body" src="' + escHtml(resolveSrc(rigSquint ? 'rig-body-squint.webp' : 'rig-body.webp')) + '" />' +
-      '</div>'
-    : renderMainGeminiImg(baseStatus, aiActive ? false : headpat, resolveSrc, isPeeking, subs.length > 0, isDraggingHost ? 'float.webp' : overrideSprite);
+  const dragSpriteFile = 'grab-nape-squint.webp';
+  const useDesktopRig = false;
+  const mainVisualHtml = renderMainGeminiImg(baseStatus, aiActive ? false : headpat, resolveSrc, isPeeking, subs.length > 0, isDraggingHost ? dragSpriteFile : overrideSprite, { isDragging: isDraggingHost, isBlinking: false });
 
   const chibisHtml = subs.length
     ? '<div class="chibis">' + subs.map((s, i) => {
@@ -857,23 +1334,72 @@ function render(state, force = false) {
       '<div class="chat-resize" id="chatResize" title="拖拽调整大小">◢</div>' +
     '</div>';
 
-  const chipsHtml = activeAmbient && Array.isArray(activeAmbient.chips) && activeAmbient.chips.length
+  const chipsInnerHtml = activeAmbient && Array.isArray(activeAmbient.chips) && activeAmbient.chips.length
     ? '<div class="desk-chips">' + activeAmbient.chips.map((ch) => (
         '<button type="button" class="desk-chip" data-amb-id="' + escHtml(activeAmbient.id) + '" data-amb-label="' + escHtml(ch.label) + '" data-amb-intent="' + escHtml(ch.intent || ch.label) + '">' + escHtml(ch.label) + '</button>'
       )).join('') + '</div>'
     : '';
+  const chipsSig = activeAmbient && Array.isArray(activeAmbient.chips) && activeAmbient.chips.length
+    ? activeAmbient.id + ':' + activeAmbient.chips.map((ch) => ch.label).join('|')
+    : '';
+
+  const nextTonePreset = state?.settings?.tonePreset || 'catgirl';
+  if (lastObservedTonePreset !== null && nextTonePreset !== lastObservedTonePreset) {
+    const pv = getPersonaSwitchPreview(nextTonePreset);
+    setDesktopTransient('', pv.text, 3400, 'persona_preview');
+    const bodyElForFx = stageEl.querySelector('#petBody');
+    if (bodyElForFx) spawnBubbleFxParticles(bodyElForFx, pv.fx);
+  }
+  lastObservedTonePreset = nextTonePreset;
 
   const cleanBubbleMsg = stripSparkle(bubbleMsg);
-  const bubbleHtml = (collapsedBubble && !isApproval && !isDraggingHost && !hasDesktopTemp && !activeAmbient)
-    ? ''
-    : '<div class="bubble' + (isApproval ? ' approval-warn' : '') + '" id="dragHandle">' +
-        '<div class="bhead"><span class="pill"><span class="pill-dot"></span>' + escHtml(label) + '</span>' +
-        (isApproval ? '<span class="subcount">点击拉起窗口</span>' : subs.length ? '<span class="subcount">子代理×' + subs.length + '</span>' : '<span class="subcount">点击聊天</span>') +
-        '</div>' +
-        '<div class="btext" id="bubbleClick" title="' + escHtml(cleanBubbleMsg) + '">' + escHtml(cleanBubbleMsg) + '</div>' +
-        chipsHtml +
-        (main.praiseLine && !activeAmbient ? '<div class="bpraise">' + escHtml(stripSparkle(main.praiseLine)) + '</div>' : '') +
-      '</div>';
+  const bubbleContentHtml = renderBubbleContentHtml(cleanBubbleMsg, { escHtml });
+  const hideDismissedCelebrateBubble = baseStatus === 'celebrating' && !celebrateBubble.visible && Boolean(main.reactionText) && !isTyping;
+  const shouldShowBubble = !((collapsedBubble || hideDismissedCelebrateBubble) && !isApproval && !isDraggingHost && !hasDesktopTemp && !activeAmbient);
+  const rightActionText = isApproval
+    ? '点击拉起窗口'
+    : isCelebratingReaction
+    ? '点击关闭'
+    : subs.length
+    ? ('子代理×' + subs.length)
+    : '点击聊天';
+  const praiseTextClean = main.praiseLine && !activeAmbient && !isCelebratingReaction ? stripSparkle(main.praiseLine) : '';
+  const bubbleHtml =
+    '<div class="bubble' + (isApproval ? ' approval-warn' : '') + '" id="dragHandle" style="display:' + (shouldShowBubble ? '' : 'none') + '">' +
+      '<div class="bhead">' +
+        '<span class="pill"><span class="pill-dot"></span><span class="pill-txt">' + escHtml(label) + '</span></span>' +
+        '<span class="bhead-right">' +
+          '<span class="subcount">' + escHtml(rightActionText) + '</span>' +
+          '<button type="button" class="bclose" id="btnHide" title="隐藏桌面桌宠" aria-label="隐藏桌面桌宠">×</button>' +
+        '</span>' +
+      '</div>' +
+      '<div class="btext" id="bubbleClick" data-raw-msg="' + escHtml(cleanBubbleMsg) + '" title="' + escHtml(cleanBubbleMsg) + '">' + bubbleContentHtml + '</div>' +
+      '<div class="desk-chips-slot" data-chips-sig="' + escHtml(chipsSig) + '">' + chipsInnerHtml + '</div>' +
+      '<div class="bpraise" style="display:' + (praiseTextClean ? '' : 'none') + '">' + escHtml(praiseTextClean) + '</div>' +
+    '</div>';
+
+  function bindDragChipButtons(root) {
+    if (!root) return;
+    root.querySelectorAll('.desk-chip').forEach((chipBtn) => {
+      chipBtn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
+      chipBtn.addEventListener('mouseup', (e) => { e.stopPropagation(); });
+      chipBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sound.unlock();
+        sound.play('CHIME');
+        chipBtn.disabled = true;
+        apiFetch('/ambient/chip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            utteranceId: chipBtn.getAttribute('data-amb-id') || '',
+            chipLabel: chipBtn.getAttribute('data-amb-label') || '',
+            chipIntent: chipBtn.getAttribute('data-amb-intent') || '',
+          }),
+        }).catch(() => {});
+      });
+    });
+  }
 
   syncApprovalFirstSeen(pendingList, nowTs, approvalGuardState);
   const stackHtml = renderApprovalStackHtml({
@@ -885,11 +1411,22 @@ function render(state, force = false) {
   });
 
   const sentinelUiHtml =
-    renderSentinelBadgesHtml({ surface: 'desktop', state }) +
+    renderSentinelBadgesHtml({ surface: 'desktop', state, badgeOpts: desktopBadgeOpts }) +
     renderDebriefCardHtml({ surface: 'desktop', state, expanded: debriefExpanded });
 
   function bindSentinelActions(root) {
     if (!root) return;
+    root.querySelectorAll('[data-gp-amnesia-close]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        dismissedCompactionAt = lastSeenCompactionAt || Number(lastState?.sentinel?.context?.lastCompactionAt || 0) || 1;
+        dismissedCompactionKey = lastSeenCompactionKey || makeCompactionKey(lastState?.sentinel?.context);
+        if (dismissedCompactionKey) {
+          try { window.sessionStorage?.setItem('gp_seen_compaction_key', dismissedCompactionKey); } catch {}
+        }
+        if (lastState) render(lastState, true);
+      });
+    });
     root.querySelectorAll('[data-gp-anchor-copy]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -941,10 +1478,17 @@ function render(state, force = false) {
   const visualKey = JSON.stringify({
     dg: isDraggingHost, rig: useDesktopRig, sk: cfg.skin || 'default',
     co: chatOpen, pw: panelW, ph: panelH,
-    showBubble: Boolean(bubbleHtml), hasChips: Boolean(chipsHtml), abId: chipsHtml ? (activeAmbient?.id || '') : '',
-    hasPraise: Boolean(main.praiseLine && !activeAmbient),
     pc: pendingList.map((x) => x.id + ':' + x.remindCount + ':' + x.canQuickAction),
     isApproval,
+  });
+
+  const mavatarMode = resolveMavatarMode(baseStatus, {
+    isDragging: isDraggingHost,
+    headpat: aiActive ? false : headpat,
+    isPeeking,
+    isTyping,
+    hasOverrideSprite: Boolean(overrideSprite),
+    overrideSprite,
   });
 
   if (visualKey === lastVisualKey) {
@@ -952,7 +1496,7 @@ function render(state, force = false) {
     const petBodyNow = document.getElementById('petBody');
     const dragElNow = document.getElementById('dragHandle');
     const chatPanelNow = document.getElementById('chatPanel');
-    const canPartial = petsRowNow && petBodyNow && (chatOpen ? Boolean(chatPanelNow) : (!bubbleHtml || Boolean(dragElNow)));
+    const canPartial = petsRowNow && petBodyNow && (chatOpen ? Boolean(chatPanelNow) : Boolean(dragElNow));
     if (canPartial) {
       if (chatOpen && chatPanelNow) {
         const badgeEl = chatPanelNow.querySelector('.chat-badge');
@@ -987,41 +1531,61 @@ function render(state, force = false) {
           }
         }
       } else if (dragElNow) {
+        const wantDisp = shouldShowBubble ? '' : 'none';
+        if (dragElNow.style.display !== wantDisp) dragElNow.style.display = wantDisp;
         const btextEl = dragElNow.querySelector('.btext');
-        if (btextEl && btextEl.textContent !== cleanBubbleMsg) {
-          btextEl.textContent = cleanBubbleMsg;
+        if (btextEl && btextEl.getAttribute('data-raw-msg') !== cleanBubbleMsg) {
+          btextEl.setAttribute('data-raw-msg', cleanBubbleMsg);
+          btextEl.innerHTML = bubbleContentHtml;
           btextEl.title = cleanBubbleMsg;
         }
-        const pillEl = dragElNow.querySelector('.pill');
-        if (pillEl) {
-          const dotEl = pillEl.querySelector('.pill-dot');
-          if (dotEl && pillEl.lastChild && pillEl.lastChild.nodeType === 3 && pillEl.lastChild.nodeValue !== label) {
-            pillEl.lastChild.nodeValue = label;
-          }
+        const pillTxtEl = dragElNow.querySelector('.pill-txt');
+        if (pillTxtEl && pillTxtEl.textContent !== label) {
+          pillTxtEl.textContent = label;
         }
         const subCntEl = dragElNow.querySelector('.subcount');
-        const nextSubCnt = isApproval ? '点击拉起窗口' : subs.length ? ('子代理×' + subs.length) : '点击聊天';
-        if (subCntEl && subCntEl.textContent !== nextSubCnt) subCntEl.textContent = nextSubCnt;
+        if (subCntEl && subCntEl.textContent !== rightActionText) subCntEl.textContent = rightActionText;
+        const chipsSlot = dragElNow.querySelector('.desk-chips-slot');
+        if (chipsSlot && chipsSlot.getAttribute('data-chips-sig') !== chipsSig) {
+          chipsSlot.setAttribute('data-chips-sig', chipsSig);
+          chipsSlot.innerHTML = chipsInnerHtml;
+          bindDragChipButtons(chipsSlot);
+        }
         const praiseEl = dragElNow.querySelector('.bpraise');
-        if (praiseEl && main.praiseLine && !activeAmbient) {
-          const nextPraise = String(main.praiseLine).replace(/\s*✦+/g, '').trim();
-          if (praiseEl.textContent !== nextPraise) praiseEl.textContent = nextPraise;
+        if (praiseEl) {
+          const nextPraiseDisp = praiseTextClean ? '' : 'none';
+          if (praiseEl.style.display !== nextPraiseDisp) praiseEl.style.display = nextPraiseDisp;
+          if (praiseEl.textContent !== praiseTextClean) praiseEl.textContent = praiseTextClean;
         }
       }
+      let activeImgReady = true;
       if (!useDesktopRig) {
+        const slotNow = petBodyNow.querySelector('.pet-visual-slot');
         const tmpPet = document.createElement('div');
         tmpPet.innerHTML = mainVisualHtml;
         const nextWrap = tmpPet.firstElementChild;
         const nextImg = tmpPet.querySelector('img.pet-sprite');
-        const curWrap = petBodyNow.firstElementChild;
+        const curWrap = slotNow ? slotNow.firstElementChild : petBodyNow.querySelector(':scope > div:not(.pet-contact-shadow):not(.pet-visual-slot)');
         const curImg = petBodyNow.querySelector('img.pet-sprite');
         if (nextWrap && nextImg && curWrap && curImg && !curWrap.classList.contains('desktop-rig')) {
           if (curWrap.className !== nextWrap.className) curWrap.className = nextWrap.className;
-          const nextSrc = nextImg.getAttribute('src') || '';
+          const spriteFileAttr = nextImg.getAttribute('data-sprite-file') || 'idle.webp';
+          const fallbackUrl = '/sprites/' + spriteFileAttr;
+          const rawNextSrc = nextImg.getAttribute('src') || '';
+          const nextSrc = resolveDesktopSpriteUrl(rawNextSrc, fallbackUrl);
+          const isFallbackNow = nextSrc === fallbackUrl && rawNextSrc !== fallbackUrl;
+          const nextClass = nextImg.className + (isFallbackNow ? ' pet-sprite-fallback' : '');
+          if (curImg.className !== nextClass) curImg.className = nextClass;
+          curImg.dataset.spriteFile = spriteFileAttr;
+          bindDesktopImgFallback(curImg);
           const prevSrc = curImg.dataset.src || curImg.getAttribute('src') || '';
           if (nextSrc && prevSrc !== nextSrc) {
             curImg.dataset.src = nextSrc;
             curImg.src = nextSrc;
+          }
+          if (!mavatarMode && nextSrc) {
+            activeImgReady = (curImg.complete && curImg.naturalWidth > 0 && (curImg.dataset.src || '') === nextSrc)
+              || ensureSpriteDecoded(nextSrc, fallbackUrl);
           }
           const nextMirror = (nextImg.style.transform || '').includes('scaleX(-1)') ? '1' : '0';
           curImg.dataset.mirror = nextMirror;
@@ -1034,16 +1598,37 @@ function render(state, force = false) {
             if (nextExtra) curWrap.appendChild(nextExtra);
           }
         } else {
-          petBodyNow.innerHTML = mainVisualHtml;
+          if (slotNow) slotNow.innerHTML = mainVisualHtml;
+          else petBodyNow.innerHTML = '<div class="pet-visual-slot" style="position:relative;width:100%;height:100%">' + mainVisualHtml + '</div>';
           const freshImg = petBodyNow.querySelector('img.pet-sprite');
           if (freshImg) {
-            freshImg.dataset.src = freshImg.getAttribute('src') || '';
+            bindDesktopImgFallback(freshImg);
+            const rawFreshSrc = freshImg.getAttribute('src') || '';
+            const sf = freshImg.getAttribute('data-sprite-file') || 'idle.webp';
+            const fbUrl = '/sprites/' + sf;
+            const resolvedFresh = resolveDesktopSpriteUrl(rawFreshSrc, fbUrl);
+            if (resolvedFresh && resolvedFresh !== rawFreshSrc) {
+              freshImg.src = resolvedFresh;
+              freshImg.classList.add('pet-sprite-fallback');
+            }
+            freshImg.dataset.src = resolvedFresh;
+            if (!mavatarMode && resolvedFresh) {
+              activeImgReady = (freshImg.complete && freshImg.naturalWidth > 0) || ensureSpriteDecoded(resolvedFresh, fbUrl);
+            }
             const fm = (freshImg.style.transform || '').includes('scaleX(-1)') ? '1' : '0';
             freshImg.dataset.mirror = fm;
             freshImg.style.transform = ((fm === '1' ? 'scaleX(-1) ' : '') + (staticFocus ? '' : lastCursorTf)).trim();
           }
         }
       }
+      syncDesktopMavatar(petBodyNow, mavatarMode, cfg.skin || 'default', {
+        spriteReady: activeImgReady,
+        isTyping,
+        activity: baseStatus,
+        isDragging: isDraggingHost,
+        headpat: aiActive ? false : headpat,
+        peeking: isPeeking,
+      });
       if (subSig !== lastSubKey) {
         lastSubKey = subSig;
         const oldChibis = petsRowNow.querySelector('.chibis');
@@ -1068,55 +1653,65 @@ function render(state, force = false) {
   lastSentinelUiSig = sentinelUiSig;
 
   stageEl.innerHTML =
-    '<div class="toolbar">' +
-      '<button class="tbtn" id="btnToggleChat" title="展开/收起对话 (Alt+C)" aria-label="展开/收起对话">' +
-        '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">' +
-          '<path d="M3 4.5C3 3.67 3.67 3 4.5 3h7C12.33 3 13 3.67 13 4.5v5c0 .83-.67 1.5-1.5 1.5H7L4.2 13.1c-.4.3-.95.01-.95-.49V11H4.5C3.67 11 3 10.33 3 9.5v-5Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>' +
-        '</svg>' +
-      '</button>' +
-      '<button class="tbtn" id="btnHide" title="隐藏桌面桌宠" aria-label="隐藏桌面桌宠">✕</button>' +
-    '</div>' +
     '<div id="sentinelSlot">' + sentinelUiHtml + '</div>' +
     stackHtml +
     (chatOpen ? chatPanelHtml : bubbleHtml) +
     '<div class="pets-row">' +
-      '<div class="main-wrap" id="petBody">' + mainVisualHtml + '</div>' +
+      '<div class="main-wrap" id="petBody"><div class="pet-anim-stage"><div class="pet-visual-slot" style="position:relative;width:100%;height:100%">' + mainVisualHtml + '</div></div></div>' +
       chibisHtml +
     '</div>';
 
   const dragEl = document.getElementById('dragHandle');
   const petBody = document.getElementById('petBody');
-  bindSentinelActions(document.getElementById('sentinelSlot'));
   const initPetImg = petBody?.querySelector('img.pet-sprite');
+  let initImgReady = true;
   if (initPetImg) {
-    initPetImg.dataset.src = initPetImg.getAttribute('src') || '';
+    bindDesktopImgFallback(initPetImg);
+    const rawInitSrc = initPetImg.getAttribute('src') || '';
+    const sf = initPetImg.getAttribute('data-sprite-file') || 'idle.webp';
+    const fbUrl = '/sprites/' + sf;
+    const resolvedInit = resolveDesktopSpriteUrl(rawInitSrc, fbUrl);
+    if (resolvedInit && resolvedInit !== rawInitSrc) {
+      initPetImg.src = resolvedInit;
+      initPetImg.classList.add('pet-sprite-fallback');
+    }
+    initPetImg.dataset.src = resolvedInit;
+    if (!mavatarMode && resolvedInit) {
+      initImgReady = (initPetImg.complete && initPetImg.naturalWidth > 0) || ensureSpriteDecoded(resolvedInit, fbUrl);
+    }
     const im = (initPetImg.style.transform || '').includes('scaleX(-1)') ? '1' : '0';
     initPetImg.dataset.mirror = im;
     initPetImg.style.transform = ((im === '1' ? 'scaleX(-1) ' : '') + (staticFocus ? '' : lastCursorTf)).trim();
   }
+  syncDesktopMavatar(petBody, mavatarMode, cfg.skin || 'default', {
+    spriteReady: initImgReady,
+    isTyping,
+    activity: baseStatus,
+    isDragging: isDraggingHost,
+    headpat: aiActive ? false : headpat,
+    peeking: isPeeking,
+  });
+  bindSentinelActions(document.getElementById('sentinelSlot'));
 
   if (dragEl) {
-    dragEl.addEventListener('mouseenter', () => { window.__gpAmbHover = true; });
-    dragEl.addEventListener('mouseleave', () => { window.__gpAmbHover = false; });
-    dragEl.querySelectorAll('.desk-chip').forEach((chipBtn) => {
-      chipBtn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
-      chipBtn.addEventListener('mouseup', (e) => { e.stopPropagation(); });
-      chipBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        sound.unlock();
-        sound.play('CHIME');
-        chipBtn.disabled = true;
-        apiFetch('/ambient/chip', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            utteranceId: chipBtn.getAttribute('data-amb-id') || '',
-            chipLabel: chipBtn.getAttribute('data-amb-label') || '',
-            chipIntent: chipBtn.getAttribute('data-amb-intent') || '',
-          }),
-        }).catch(() => {});
-      });
+    dragEl.addEventListener('mouseenter', () => {
+      window.__gpAmbHover = true;
+      desktopCelebrationCtrl.setHover(true);
     });
+    dragEl.addEventListener('mouseleave', () => {
+      window.__gpAmbHover = false;
+      desktopCelebrationCtrl.setHover(false);
+    });
+    bindDragChipButtons(dragEl);
+    const hideBtn = document.getElementById('btnHide');
+    if (hideBtn) {
+      hideBtn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
+      hideBtn.addEventListener('mouseup', (e) => { e.stopPropagation(); });
+      hideBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sendSettings({ displayMode: 'in_app' });
+      });
+    }
     let downPt = null;
     let dragStarted = false;
     const onDragHandleMove = (e) => {
@@ -1135,7 +1730,11 @@ function render(state, force = false) {
       if (dragStarted) {
         postHost({ type: 'dragEnd' });
       } else if (downPt && Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) < 5 && !isApproval && !isDraggingHost) {
-        setChatOpen(true);
+        if (desktopCelebrationCtrl.isActive()) {
+          desktopCelebrationCtrl.dismiss();
+        } else {
+          setChatOpen(true);
+        }
       }
       downPt = null;
       dragStarted = false;
@@ -1180,7 +1779,8 @@ function render(state, force = false) {
           pokeCombo = (nowClick - lastPokeAt < 3500) ? pokeCombo + 1 : 0;
           lastPokeAt = nowClick;
           if (lastState?.chatOnline && lastState?.settings?.ambientAiEnabled !== false && pokeCombo === 0) {
-            setDesktopTransient('thinking.webp', '嗯？主人找我呀…', 6500);
+            triggerDesktopPokeJelly(true);
+            setDesktopTransient('surprised.webp', '喵呜~突然戳人家干嘛呀 >///<', 6500, 'poke');
             apiFetch('/ambient/poke', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -1189,14 +1789,15 @@ function render(state, force = false) {
             return;
           }
           const POKE_ACTIONS = [
-            { sprite: 'drink.webp', text: '吨吨吨～补充一点赛博奶茶能量喵💧', dur: 3000 },
-            { sprite: 'stretch.webp', text: '伸——个——大——懒——腰——✦', dur: 2800 },
-            { sprite: 'puffed.webp', text: '哼！再戳脸颊要鼓成小包子啦喵(｡•ˇ‸ˇ•｡)', dur: 2800 },
-            { sprite: 'sulk.webp', text: '不理你了啦…除非摸摸头哄我喵！', dur: 3000 },
-            { sprite: 'surprised.webp', text: '喵！？干嘛突然偷袭戳我呀～', dur: 2400 },
+            { sprite: 'drink.webp', text: '吨吨吨～补充一点赛博奶茶能量喵💧', dur: 3000, kind: 'poke', jelly: false, shy: false },
+            { sprite: 'stretch.webp', text: '伸——个——大——懒——腰——✦', dur: 2800, kind: 'stretch', jelly: false, shy: false },
+            { sprite: 'puffed.webp', text: '哼！再戳脸颊要鼓成小包子啦喵(｡•ˇ‸ˇ•｡)', dur: 2800, kind: 'poke', jelly: true, shy: true },
+            { sprite: 'sulk.webp', text: '不理你了啦…除非摸摸头哄我喵！', dur: 3000, kind: 'poke', jelly: true, shy: false },
+            { sprite: 'surprised.webp', text: '喵呜~突然戳人家干嘛呀～', dur: 2800, kind: 'poke', jelly: true, shy: true },
           ];
           const picked = POKE_ACTIONS[pokeCombo % POKE_ACTIONS.length];
-          setDesktopTransient(picked.sprite, picked.text, picked.dur);
+          if (picked.jelly) triggerDesktopPokeJelly(picked.shy);
+          setDesktopTransient(picked.sprite, picked.text, picked.dur, picked.kind);
         }, 220);
       }
       petDownPt = null;
@@ -1216,16 +1817,17 @@ function render(state, force = false) {
       if (petDragStarted || isDraggingHost) return;
       sound.play('PURR');
       clearTransientTimer();
+      triggerDesktopPokeJelly(true);
       if (lastState?.main?.status === 'error' || desktopTempSprite === 'sulk.webp' || desktopTempSprite === 'puffed.webp') {
-        setDesktopTransient('forgiven.webp', '好嘛…看在主人摸头哄我的份上，勉强原谅你喵♥', 3000);
+        setDesktopTransient('forgiven.webp', '好嘛…看在主人摸头哄我的份上，勉强原谅你喵♥', 3000, 'poke');
         apiFetch('/headpat', { method: 'POST' }).catch(() => {});
         return;
       }
-      headpatUntil = Date.now() + 2600;
+      headpatUntil = Date.now() + 2800;
       transientTimer = setTimeout(() => {
         transientTimer = null;
         render(lastState, true);
-      }, 2650);
+      }, 2850);
       render(lastState, true);
       apiFetch('/headpat', { method: 'POST' }).then((r) => r.json()).then((s) => render(s)).catch(() => {});
     });
@@ -1236,9 +1838,6 @@ function render(state, force = false) {
       render(lastState, true);
     });
   }
-
-  document.getElementById('btnToggleChat')?.addEventListener('click', () => setChatOpen(!chatOpen));
-  document.getElementById('btnHide')?.addEventListener('click', () => sendSettings({ displayMode: 'in_app' }));
 
   const stackEl = document.getElementById('approvalStack');
   if (stackEl) {

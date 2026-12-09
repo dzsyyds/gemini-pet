@@ -93,6 +93,9 @@ export function looksLikePlanOrQuestion(text) {
   if (!lastLine) return false;
   const lowLast = lastLine.toLowerCase();
   if (POLITE_CLOSINGS.some((p) => lowLast.includes(p))) return false;
+  if (/^(是否需要我|需要我(?:顺便|帮您|帮你|继续|删除|清理)|要不要(?:顺便|我)|如果(?:有需要|需要我))/i.test(lowLast)) {
+    return false;
+  }
   return /[?？]$/.test(lastLine) || /^(which|what|should i|would you|do you|要不要|是否)/i.test(lowLast);
 }
 
@@ -124,13 +127,19 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
   function expireStale(now = nowMs()) {
     const expiredIds = [];
     for (const [sid, entry] of entries.entries()) {
-      if (entry.expiresAt > 0 && now >= entry.expiresAt) {
-        resolutionHistory.set(entry.id, {
-          status: 'expired',
-          resolvedBy: 'timeout',
-          decision: 'denied',
-          resolvedAt: now,
-        });
+      const ttlExpired = entry.expiresAt > 0 && now >= entry.expiresAt;
+      const softExpired =
+        (entry.kind === 'turn_done' || (entry.kind === 'plan_review' && !entry.canQuickAction)) &&
+        now - Number(entry.createdAt || 0) >= 180000;
+      if (ttlExpired || softExpired) {
+        if (ttlExpired) {
+          resolutionHistory.set(entry.id, {
+            status: 'expired',
+            resolvedBy: 'timeout',
+            decision: 'denied',
+            resolvedAt: now,
+          });
+        }
         entries.delete(sid);
         expiredIds.push(entry.id);
       }

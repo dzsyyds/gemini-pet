@@ -47,7 +47,7 @@ export function createAntigravityAdapter() {
         actionText = '已按你的要求暂停啦，随时叫我~';
       } else {
         status = 'celebrating';
-        actionText = '本轮任务完成！快来看看成果吧~';
+        actionText = '已完成本轮运行';
       }
     }
 

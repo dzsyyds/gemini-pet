@@ -10,6 +10,7 @@ export const CONTEXT_STATES = Object.freeze({
 export function createContextSense({
   maxAnchors = 3,
   amnesiaTurns = 3,
+  amnesiaWindowMs = 10000,
   nowMs = () => Date.now(),
 } = {}) {
   let turns = 0;
@@ -23,6 +24,7 @@ export function createContextSense({
   let turnsSinceCompaction = -1;
   let compactingUntil = 0;
   let lastCompactionAt = 0;
+  const seenCompactions = new Set();
 
   function touchFile(filePath) {
     const clean = String(filePath || '').trim();
@@ -62,7 +64,18 @@ export function createContextSense({
     return getSnapshot();
   }
 
-  function recordCompaction({ now = nowMs(), contextTokens = 0, contextWindow = 0 } = {}) {
+  function recordCompaction({ now = nowMs(), contextTokens = 0, contextWindow = 0, fingerprint = '' } = {}) {
+    const fp = String(fingerprint || '').trim();
+    if (fp) {
+      if (seenCompactions.has(fp)) return getSnapshot(now);
+      seenCompactions.add(fp);
+      if (seenCompactions.size > 50) {
+        const first = seenCompactions.values().next().value;
+        if (first) seenCompactions.delete(first);
+      }
+    } else if (lastCompactionAt > 0 && Math.abs(now - lastCompactionAt) < 2000) {
+      return getSnapshot(now);
+    }
     compactionCount += 1;
     turnsSinceCompaction = 0;
     lastCompactionAt = now;
@@ -89,16 +102,21 @@ export function createContextSense({
     turnsSinceCompaction = -1;
     compactingUntil = 0;
     lastCompactionAt = 0;
+    seenCompactions.clear();
   }
 
   function getSnapshot(now = nowMs()) {
     const pressure = computePressure();
+    const withinTurnWindow = turnsSinceCompaction >= 0 && turnsSinceCompaction < amnesiaTurns;
+    const withinTimeWindow = lastCompactionAt > 0 && (now - lastCompactionAt) < amnesiaWindowMs;
+    const amnesiaActive = withinTurnWindow && withinTimeWindow;
+
     let state = CONTEXT_STATES.FRESH;
     if (compactingUntil > now) {
       state = CONTEXT_STATES.COMPACTING;
     } else if (compactionCount >= 3) {
       state = CONTEXT_STATES.FATIGUED;
-    } else if (turnsSinceCompaction >= 0 && turnsSinceCompaction < amnesiaTurns) {
+    } else if (amnesiaActive) {
       state = CONTEXT_STATES.AMNESIA_WINDOW;
     } else if (pressure >= 0.78) {
       state = CONTEXT_STATES.HEAVY;
@@ -107,10 +125,7 @@ export function createContextSense({
     }
 
     const anchors = recentFiles.slice(0, maxAnchors);
-    const amnesiaRemainingTurns =
-      turnsSinceCompaction >= 0 && turnsSinceCompaction < amnesiaTurns
-        ? amnesiaTurns - turnsSinceCompaction
-        : 0;
+    const amnesiaRemainingTurns = amnesiaActive ? amnesiaTurns - turnsSinceCompaction : 0;
     const digest = `${state}:${pressure}:${compactionCount}:${amnesiaRemainingTurns}:${anchors.join(',')}`;
 
     return {

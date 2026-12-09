@@ -11,8 +11,10 @@ export const SENTINEL_BADGE_CSS = `
 .gp-sentinel-pill{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:min(320px,100%);padding:7px 12px;border-radius:12px;font-size:12.5px;font-weight:450;line-height:1.45;letter-spacing:0.2px;background:rgba(20,22,34,.92);color:#F3F5FB;border:1px solid rgba(255,255,255,.11);box-sizing:border-box;overflow:hidden;pointer-events:auto;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 20px -6px rgba(0,0,0,.48);}
 .gp-sentinel-pill.amnesia{flex-direction:column;align-items:flex-start;gap:6px;}
 .gp-sentinel-pill.alert{border-color:rgba(248,113,113,.38);}
-.gp-sentinel-head{display:flex;align-items:center;gap:7px;white-space:nowrap;}
+.gp-sentinel-head{display:flex;align-items:center;gap:7px;width:100%;white-space:nowrap;}
 .gp-sentinel-title{white-space:nowrap;}
+.gp-sentinel-close{border:none;background:transparent;color:inherit;opacity:.65;font-size:13px;line-height:1;padding:0 2px;margin-left:auto;cursor:pointer;}
+.gp-sentinel-close:hover{opacity:1;}
 .gp-sentinel-anchors{display:flex;flex-wrap:wrap;gap:5px;max-width:100%;}
 .gp-sentinel-btn{border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.07);color:#e4e4e7;border-radius:7px;padding:2px 7px;font-size:11px;font-weight:500;line-height:1.35;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-sizing:border-box;cursor:pointer;}
 .gp-sentinel-btn:hover{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.22);color:#ffffff;}
@@ -35,7 +37,17 @@ export function formatAnchorPath(rawPath, { includeParent = false } = {}) {
   return `${parts[parts.length - 2]}${sep}${parts[parts.length - 1]}`;
 }
 
-export function buildSentinelBadgeState(state) {
+export const AMNESIA_AUTO_DISMISS_MS = 8000;
+
+export function makeCompactionKey(ctx) {
+  if (!ctx || ctx.state !== 'AMNESIA_WINDOW') return '';
+  const ts = Number(ctx.lastCompactionAt || 0);
+  if (ts > 0) return `ts:${ts}`;
+  const anchors = Array.isArray(ctx.anchors) ? ctx.anchors.slice(0, 3).join(',') : '';
+  return anchors ? `anc:${anchors}` : 'amnesia:1';
+}
+
+export function buildSentinelBadgeState(state, opts = {}) {
   const s = state || {};
   const loop = s.sentinel?.loop || {};
   const ctx = s.sentinel?.context || {};
@@ -43,8 +55,23 @@ export function buildSentinelBadgeState(state) {
   const cfg = s.settings || {};
 
   const compactNotify = cfg.compactNotify !== false;
+  const mainStatus = String(s.main?.status || '');
+  const isQuietPet = mainStatus === 'idle' || mainStatus === 'sleeping' || mainStatus === 'bored';
+  const lastCompAt = Number(ctx.lastCompactionAt || 0);
+  const compKey = makeCompactionKey(ctx);
+  const dismissedByTs = Boolean(opts.dismissedCompactionAt && lastCompAt && opts.dismissedCompactionAt === lastCompAt);
+  const dismissedByKey = Boolean(opts.dismissedCompactionKey && compKey && opts.dismissedCompactionKey === compKey);
+  const dismissed = dismissedByTs || dismissedByKey;
+  const expiredUi = Boolean(opts.amnesiaUiExpired);
+  const hovered = Boolean(opts.hovered);
+
   const showSweat = ctx.state === 'HEAVY' || ctx.state === 'FATIGUED';
-  const showAmnesia = compactNotify && ctx.state === 'AMNESIA_WINDOW';
+  const showAmnesia =
+    compactNotify &&
+    ctx.state === 'AMNESIA_WINDOW' &&
+    !dismissed &&
+    !expiredUi &&
+    (hovered || !isQuietPet);
   const anchors = Array.isArray(ctx.anchors) ? ctx.anchors.slice(0, 3) : [];
   const showLoopAlert = loop.state === 'ALERT';
   const showDebrief = duty.state === 'DEBRIEF_READY' && Boolean(duty.say);
@@ -53,6 +80,7 @@ export function buildSentinelBadgeState(state) {
   return {
     showSweat,
     showAmnesia,
+    lastCompactionAt: lastCompAt,
     anchors,
     showLoopAlert,
     loopDiagnosis: String(loop.diagnosis || loop.say || '检测到重复报错打转'),
@@ -71,8 +99,8 @@ export function buildSentinelBadgeState(state) {
   };
 }
 
-export function renderSentinelBadgesHtml({ surface = 'desktop', state } = {}) {
-  const b = buildSentinelBadgeState(state);
+export function renderSentinelBadgesHtml({ surface = 'desktop', state, badgeOpts } = {}) {
+  const b = buildSentinelBadgeState(state, badgeOpts);
   if (!b.showSweat && !b.showAmnesia && !b.showLoopAlert) return '';
   const parts = ['<div class="gp-sentinel-row" data-surface="' + escHtml(surface) + '">'];
   if (b.showSweat) {
@@ -96,6 +124,7 @@ export function renderSentinelBadgesHtml({ surface = 'desktop', state } = {}) {
         '<div class="gp-sentinel-head">' +
           '<span class="gp-sentinel-dot is-warn" aria-hidden="true"></span>' +
           '<span class="gp-sentinel-title">刚压缩过</span>' +
+          '<button type="button" class="gp-sentinel-close" data-gp-amnesia-close="1" title="关闭提示" aria-label="关闭">×</button>' +
         '</div>' +
         (anchorBtns ? '<div class="gp-sentinel-anchors">' + anchorBtns + '</div>' : '') +
       '</div>'

@@ -98,9 +98,12 @@ test('ContextSense tracks FRESH -> WARM -> HEAVY -> COMPACTING -> AMNESIA_WINDOW
   cs.recordTurn({ contextTokens: 82000, contextWindow: 100000 });
   assert.equal(cs.getSnapshot(now).state, CONTEXT_STATES.HEAVY);
 
-  // Compaction -> COMPACTING -> AMNESIA_WINDOW (3 turns) -> normal
-  cs.recordCompaction({ now, contextTokens: 20000, contextWindow: 100000 });
+  // Compaction -> COMPACTING -> AMNESIA_WINDOW (3 turns or 10s TTL) -> normal
+  cs.recordCompaction({ now, contextTokens: 20000, contextWindow: 100000, fingerprint: 'fp-1' });
   assert.equal(cs.getSnapshot(now).state, CONTEXT_STATES.COMPACTING);
+  // Duplicate fingerprint does not bump compactionCount
+  cs.recordCompaction({ now: now + 500, contextTokens: 20000, contextWindow: 100000, fingerprint: 'fp-1' });
+  assert.equal(cs.getSnapshot(now).compactionCount, 1);
   now += 3000;
   const am = cs.getSnapshot(now);
   assert.equal(am.state, CONTEXT_STATES.AMNESIA_WINDOW);

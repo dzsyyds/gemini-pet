@@ -28,7 +28,7 @@ test('status-model escapes HTML, strips sparkles, and exposes core maps', () => 
   assert.equal(escHtml(null), '');
   assert.equal(stripSparkle('完成啦  ✦✦ '), '完成啦');
   assert.equal(STATUS_LABELS.waiting_approval, '等待审批');
-  assert.equal(MAIN_SPRITE_MAP.writing, 'typing-bongo.webp');
+  assert.equal(MAIN_SPRITE_MAP.writing, 'writing.webp');
   assert.equal(CHIBI_SPRITE_MAP.thinking, 'chibi/f8.webp');
 });
 

@@ -7,11 +7,19 @@ import {
   fetchIdeQuotaMetrics,
   probePageConfirmationTelemetry,
   tryClickVisibleApprovalButton,
+  focusConfirmationInPage,
 } from './ag-adapter.js';
 import { createPixelProps } from './pixel-props.js';
 import { createRigPhysics } from './rig-physics.js';
 import { createSettingsPanel } from './settings-panel.js';
+import { createMeterPanel } from './meter-panel.js';
 import { createMountSentinel } from './mount-sentinel.js';
+import { createHeadAccessoryOverlay } from '../shared/head-accessory-overlay.js';
+import {
+  renderBubbleContentHtml,
+  getPersonaSwitchPreview,
+  spawnBubbleFxParticles,
+} from '../shared/bubble-themes.js';
 import { applySkinTokens } from '../skin-tokens.js';
 import {
   escHtml as esc,
@@ -20,6 +28,7 @@ import {
   MAIN_SPRITE_MAP as MAIN_MAP,
   CHIBI_SPRITE_MAP as CHIBI_MAP,
 } from '../shared/status-model.js';
+import { createTurnCelebrationController } from '../shared/reaction-extractor.js';
 import {
   renderApprovalStackHtml,
   createApprovalClickGuardState,
@@ -32,7 +41,28 @@ import {
   renderSentinelBadgesHtml,
   renderDebriefCardHtml,
   buildSentinelBadgeState,
+  AMNESIA_AUTO_DISMISS_MS,
+  makeCompactionKey,
 } from '../shared/sentinel-badges.js';
+import {
+  createMavatarPetController,
+  resolveMavatarMode,
+} from '../shared/mavatar-pet.js';
+import {
+  createBongoPulseController,
+  createBongoSheetController,
+} from '../shared/bongo-typing.js';
+import {
+  createWorkPropOverlay,
+  resolveWorkPropMode,
+} from '../shared/bongo-prop-overlay.js';
+import {
+  hasLiveRigSprites,
+  mapStatusToLiveRigPreset,
+  getExprSpriteFile,
+  getNextBlinkDelayMs,
+  getNextEarTwitchDelayMs,
+} from '../shared/live-rig.js';
 import { createSoundSynth } from '../sound.js';
 import {
   getNextAmbientDelayMs,
@@ -53,7 +83,11 @@ function fmtResetMs(ms) {
 
 export function mountComposerPet(spritesMap, initialState) {
   try {
-    if (window.__geminiComposerPet && window.__geminiComposerPet.version === COMPOSER_VERSION) {
+    if (
+      window.__geminiComposerPet &&
+      window.__geminiComposerPet.version === COMPOSER_VERSION &&
+      (window.__geminiComposerPet.getDebugState?.()?.dockCount || 0) > 0
+    ) {
       window.__geminiComposerPet.setState(initialState);
       return 'already-mounted';
     }
@@ -63,6 +97,7 @@ export function mountComposerPet(spritesMap, initialState) {
         el.removeAttribute('data-gp-live');
         el.remove();
       });
+      document.querySelectorAll('[data-gp-meter-live]').forEach((el) => el.remove());
     } catch {}
 
     const INSTANCE_ID = 'gp-' + Math.random().toString(36).slice(2) + '-' + Date.now();
@@ -123,6 +158,39 @@ export function mountComposerPet(spritesMap, initialState) {
 
     const mainImgEl = document.createElement('img');
     mainImgEl.alt = 'Gemini 娘';
+
+    const liveRigEl = document.createElement('div');
+    liveRigEl.className = 'lr-stage';
+    liveRigEl.style.display = 'none';
+    const liveTailEl = document.createElement('img');
+    liveTailEl.className = 'lr-tail';
+    const liveEarLEl = document.createElement('img');
+    liveEarLEl.className = 'lr-ear-l';
+    const liveEarREl = document.createElement('img');
+    liveEarREl.className = 'lr-ear-r';
+    const liveBodyEl = document.createElement('img');
+    liveBodyEl.className = 'lr-body';
+    liveBodyEl.alt = 'Gemini 娘';
+    const liveExprEl = document.createElement('img');
+    liveExprEl.className = 'lr-expr';
+    liveExprEl.style.display = 'none';
+    const liveBangsEl = document.createElement('img');
+    liveBangsEl.className = 'lr-bangs';
+    liveBangsEl.style.display = 'none';
+    liveRigEl.appendChild(liveTailEl);
+    liveRigEl.appendChild(liveEarLEl);
+    liveRigEl.appendChild(liveEarREl);
+    liveRigEl.appendChild(liveBodyEl);
+    liveRigEl.appendChild(liveExprEl);
+    liveRigEl.appendChild(liveBangsEl);
+    let lastLiveRigSkin = '';
+    let lastLiveBodyKey = '';
+    let lastLiveExprKey = '';
+    let isAutoBlinking = false;
+    let blinkTimer = null;
+    let blinkEndTimer = null;
+    let earTwitchTimer = null;
+    let earTwitchEndTimer = null;
 
     const rigEl = document.createElement('div');
     rigEl.className = 'gp-rig';
@@ -212,13 +280,103 @@ export function mountComposerPet(spritesMap, initialState) {
     let lastAmbientBubbleId = '';
     let lastCompactId = '';
     let ambExpireTimer = null;
-    toastEl.addEventListener('mouseenter', () => { ambHover = true; });
-    toastEl.addEventListener('mouseleave', () => { ambHover = false; });
+    const celebrationCtrl = createTurnCelebrationController({
+      autoHideMs: 7000,
+      storage: typeof window !== 'undefined' ? window.sessionStorage : null,
+      onChange: () => { if (isAlive()) render(true); },
+    });
+    toastEl.addEventListener('mouseenter', () => {
+      ambHover = true;
+      celebrationCtrl.setHover(true);
+    });
+    toastEl.addEventListener('mouseleave', () => {
+      ambHover = false;
+      celebrationCtrl.setHover(false);
+    });
 
     mainEl.appendChild(shadowEl);
     mainEl.appendChild(mainImgEl);
+    mainEl.appendChild(liveRigEl);
     mainEl.appendChild(rigEl);
+    const mavatarCanvasEl = document.createElement('canvas');
+    mavatarCanvasEl.className = 'gp-mavatar-canvas';
+    mavatarCanvasEl.setAttribute('aria-hidden', 'true');
+    const mavatarGrabCanvasEl = document.createElement('canvas');
+    mavatarGrabCanvasEl.className = 'gp-mavatar-canvas gp-mavatar-grab';
+    mavatarGrabCanvasEl.setAttribute('data-variant', 'grab_nape');
+    mavatarGrabCanvasEl.setAttribute('aria-hidden', 'true');
+    const composerBongoEl = document.createElement('div');
+    composerBongoEl.className = 'gp-bongo-sheet';
+    composerBongoEl.setAttribute('aria-hidden', 'true');
+    const composerWorkProp = createWorkPropOverlay({ surface: 'composer' });
+    const composerHeadAcc = createHeadAccessoryOverlay({ surface: 'composer' });
+    function getPageConversationId() {
+      try {
+        const p = String(window.location?.pathname || '');
+        const m = p.match(/\/c\/([a-zA-Z0-9_-]{8,96})/);
+        if (m) return m[1];
+        const h = String(window.location?.hash || '');
+        const hm = h.match(/\/c\/([a-zA-Z0-9_-]{8,96})/);
+        if (hm) return hm[1];
+      } catch {}
+      return '';
+    }
+    let lastSyncedPageConvId = '';
+    function syncPageConversationToMeter(force = false) {
+      const cid = getPageConversationId();
+      if (!cid) return;
+      if (force || cid !== lastSyncedPageConvId) {
+        lastSyncedPageConvId = cid;
+        sendCmd({ type: 'meterRefresh', conversationId: cid });
+      }
+    }
+    const composerMeterPanel = createMeterPanel({
+      dock,
+      sendCmd,
+      esc,
+      getConversationId: getPageConversationId,
+    });
+    mainEl.appendChild(mavatarCanvasEl);
+    mainEl.appendChild(mavatarGrabCanvasEl);
+    mainEl.appendChild(composerBongoEl);
+    mainEl.appendChild(composerWorkProp.el);
+    mainEl.appendChild(composerHeadAcc.el);
     mainEl.appendChild(fxEl);
+
+    let mavatarOrigin = 'http://127.0.0.1:47921';
+    for (const u of Object.values(SPRITES)) {
+      const m = String(u || '').match(/^(https?:\/\/127\.0\.0\.1:\d+)\//);
+      if (m) { mavatarOrigin = m[1]; break; }
+    }
+    const decodeMavatarB64 = (archiveKey) => {
+      const fallbackKey = String(archiveKey || '').endsWith('-grab-nape') ? '__mavatar/default-grab-nape' : '__mavatar/default';
+      const b64 = SPRITES['__mavatar/' + archiveKey] || SPRITES[fallbackKey] || '';
+      if (!b64) return null;
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    };
+    const mavatarCtrl = createMavatarPetController({
+      canvas: mavatarCanvasEl,
+      grabCanvas: mavatarGrabCanvasEl,
+      mavatarBaseUrl: mavatarOrigin + '/mavatar',
+      resolveMavatarBytes: decodeMavatarB64,
+      initialSkin: initialState?.settings?.skin || 'default',
+      onReady: () => { if (isAlive()) render(true); },
+      onFallback: () => { if (isAlive()) render(true); },
+    });
+    const onComposerPointerMove = (e) => {
+      if (!isAlive() || !mavatarCanvasEl.isConnected) return;
+      const rect = mavatarCanvasEl.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.42;
+      const nx = Math.max(-1, Math.min(1, (e.clientX - cx) / 260));
+      const ny = Math.max(-1, Math.min(1, (e.clientY - cy) / 220));
+      mavatarCtrl.setPointer(nx, ny);
+    };
+    window.addEventListener('pointermove', onComposerPointerMove, { passive: true });
     stageEl.appendChild(chibisWrapEl);
     stageEl.appendChild(propsEl);
     stageEl.appendChild(mainEl);
@@ -229,10 +387,50 @@ export function mountComposerPet(spritesMap, initialState) {
     dock.appendChild(stageEl);
 
     let lastMainFile = '';
+    const decodedComposerSprites = new Set();
+    let lastReadyComposerMavatarMode = 'idle';
+    function ensureComposerSpriteDecoded(src) {
+      if (!src) return false;
+      if (decodedComposerSprites.has(src)) return true;
+      const probe = new Image();
+      const markReady = () => {
+        decodedComposerSprites.add(src);
+        if (isAlive()) render(true);
+      };
+      probe.onload = () => {
+        if (typeof probe.decode === 'function') probe.decode().then(markReady, markReady);
+        else markReady();
+      };
+      probe.onerror = () => { decodedComposerSprites.add(src); };
+      probe.src = src;
+      return false;
+    }
     let lastChibisSig = '';
     let lastStackSig = '';
     let lastSentinelUiSig = '';
     let debriefExpanded = false;
+    let lastSeenCompactionAt = 0;
+    let lastSeenCompactionKey = '';
+    let dismissedCompactionAt = 0;
+    let dismissedCompactionKey = '';
+    try {
+      const savedCompKey = window.sessionStorage?.getItem('gp_seen_compaction_key') || '';
+      if (savedCompKey) {
+        lastSeenCompactionKey = savedCompKey;
+        dismissedCompactionKey = savedCompKey;
+      }
+    } catch {}
+    let amnesiaUiExpired = false;
+    let amnesiaFadeTimer = null;
+    let petHovered = false;
+    dock.addEventListener('mouseenter', () => {
+      petHovered = true;
+      if (currentState?.sentinel?.context?.state === 'AMNESIA_WINDOW') render(false);
+    });
+    dock.addEventListener('mouseleave', () => {
+      petHovered = false;
+      if (currentState?.sentinel?.context?.state === 'AMNESIA_WINDOW') render(false);
+    });
     const seenConfs = new Map();
     const approvalGuardState = createApprovalClickGuardState();
     let currentState = initialState;
@@ -261,6 +459,9 @@ export function mountComposerPet(spritesMap, initialState) {
     let walkingDir = 0;
     let landBounceUntil = 0;
     let landTimer = null;
+    let pokeJellyUntil = 0;
+    let pokeJellyTimer = null;
+    let seenOnlineGreeting = false;
     let flipLeft = false;
     let lastRenderSig = '';
     let currentAnchor = null;
@@ -351,12 +552,53 @@ export function mountComposerPet(spritesMap, initialState) {
     }
 
     let rigPhysics = null;
+    let composerTypingUntil = 0;
+    let composerTypingEndTimer = null;
+
+    const composerBongoSheet = createBongoSheetController({ baseUrl: mavatarOrigin + '/sprites', cacheBust: 'bongo-v2' });
+    let composerCodingSpriteActive = false;
+
+    const composerBongoCtrl = createBongoPulseController({
+      isActive: () => Boolean(
+        isAlive() &&
+        currentState?.settings?.displayMode !== 'desktop' &&
+        !(currentState?.settings?.staticFocusMode) &&
+        !(rigPhysics?.isDragging())
+      ),
+      onTap: (_idx, _total, hand) => {
+        if (!composerCodingSpriteActive) composerWorkProp.tapPaw(hand);
+        composerBongoSheet.tapForHand(hand);
+      },
+      onRest: () => {
+        if (!composerCodingSpriteActive) composerWorkProp.setRest();
+        composerBongoSheet.rest();
+      },
+      onSpark: (hand) => {
+        if (!composerCodingSpriteActive) composerWorkProp.spawnSpark(hand);
+      },
+    });
+
+    function triggerPokeJelly(withShySmile = true) {
+      const now = Date.now();
+      if (pokeJellyTimer) { clearTimeout(pokeJellyTimer); pokeJellyTimer = null; }
+      pokeJellyUntil = now + 500;
+      if (withShySmile) {
+        mavatarCtrl.triggerPokeShy(2800);
+      }
+      render(true);
+      pokeJellyTimer = setTimeout(() => {
+        pokeJellyTimer = null;
+        pokeJellyUntil = 0;
+        if (isAlive()) render(true);
+      }, 520);
+    }
 
     function triggerHeadpat() {
       const now = Date.now();
       lastActivityAt = now;
       sound.play('PURR');
       clearTransientTimer();
+      triggerPokeJelly(true);
       if ((tempUntil > now && (tempMood === 'dizzy' || tempMood === 'redhot')) || (rigPhysics && rigPhysics.getShakeScore() >= 5)) {
         if (rigPhysics) rigPhysics.setShakeScore(0);
         tempUntil = 0;
@@ -370,12 +612,12 @@ export function mountComposerPet(spritesMap, initialState) {
         sendCmd({ type: 'headpat' });
         return;
       }
-      headpatUntil = now + 2600;
+      headpatUntil = now + 2800;
       render(true);
       headpatTimer = setTimeout(() => {
         headpatTimer = null;
         if (isAlive()) render(true);
-      }, 2650);
+      }, 2850);
       sendCmd({ type: 'headpat' });
       if (currentState?.chatOnline && currentState?.settings?.ambientAiEnabled !== false) {
         sendCmd({ type: 'ambientPoke', kind: 'pat' });
@@ -413,6 +655,10 @@ export function mountComposerPet(spritesMap, initialState) {
         return;
       }
       toastDownPt = null;
+      if (celebrationCtrl.isActive() && !currentState?.subagents?.length && currentState?.main?.status === 'celebrating') {
+        celebrationCtrl.dismiss();
+        return;
+      }
       setChatPopOpen(!chatPopOpen);
     });
     chatPopEl.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -457,6 +703,7 @@ export function mountComposerPet(spritesMap, initialState) {
       dock,
       mainEl,
       mainImgEl,
+      liveRigEl,
       shadowEl,
       rigEl,
       rigTailEl,
@@ -489,8 +736,11 @@ export function mountComposerPet(spritesMap, initialState) {
       onSound: (name) => sound.play(name),
       onInteraction: (kind, detail) => sendCmd({ type: 'interaction', kind, detail }),
       onAmbientPoke: (kind) => sendCmd({ type: 'ambientPoke', kind }),
+      onPokeEffect: () => triggerPokeJelly(true),
+      onDragMotion: (m) => mavatarCtrl.setDragMotion(m),
       isAiActive: () => isAiBusyNow(),
       onLandBounce: (ms) => {
+        seenOnlineGreeting = true;
         sound.play('BOING');
         if (landTimer) { clearTimeout(landTimer); landTimer = null; }
         landBounceUntil = Date.now() + ms;
@@ -505,9 +755,21 @@ export function mountComposerPet(spritesMap, initialState) {
 
     function onComposerInput() {
       if (!isAlive()) { destroySelf(); return; }
-      lastActivityAt = Date.now();
-      if (currentState?.settings?.typingSync === false) return;
       const now = Date.now();
+      lastActivityAt = now;
+      if (currentState?.settings?.typingSync === false) return;
+      if (currentState?.settings?.staticFocusMode) return;
+      const wasComposerTyping = now < composerTypingUntil;
+      composerTypingUntil = now + 2200;
+      if (composerTypingEndTimer) clearTimeout(composerTypingEndTimer);
+      composerTypingEndTimer = setTimeout(() => {
+        composerTypingEndTimer = null;
+        if (isAlive() && Date.now() >= composerTypingUntil - 20) render(true);
+      }, 2250);
+      if (!wasComposerTyping && !rigPhysics?.isDragging()) {
+        render(true);
+      }
+      composerBongoCtrl.notifyInput();
       keyBurstTimes = keyBurstTimes.filter((t) => now - t < 1500);
       keyBurstTimes.push(now);
       const st = currentState?.main?.status || 'idle';
@@ -534,6 +796,7 @@ export function mountComposerPet(spritesMap, initialState) {
         anchor.appendChild(dock);
         currentAnchor = anchor;
       }
+      try { composerMeterPanel.attachToAnchor(anchor); } catch {}
       const inputBox = getInputBoxForAnchor(anchor);
       if (boundInputBox !== inputBox) {
         if (boundInputBox) {
@@ -555,7 +818,12 @@ export function mountComposerPet(spritesMap, initialState) {
     function ensureMounted(reason = 'render') {
       if (!isAlive()) { destroySelf(); return false; }
       sweepForeignDocks();
-      return sentinel.probe(reason);
+      const ok = sentinel.probe(reason);
+      if (ok && currentAnchor && !composerMeterPanel.el.isConnected) {
+        try { composerMeterPanel.attachToAnchor(currentAnchor); } catch {}
+      }
+      if (ok) syncPageConversationToMeter(false);
+      return ok;
     }
 
     function applyPositionStyles(poseKey) {
@@ -664,6 +932,11 @@ export function mountComposerPet(spritesMap, initialState) {
         tempMood = '';
         tempUntil = 0;
       },
+      onPersonaPreview: (toneId) => {
+        const pv = getPersonaSwitchPreview(toneId);
+        setTempReaction('happy', pv.text, 3400, '');
+        spawnBubbleFxParticles(mainEl, pv.fx);
+      },
       render: (f) => render(f),
     });
 
@@ -731,6 +1004,15 @@ export function mountComposerPet(spritesMap, initialState) {
 
       let poseKey = heldBaseStatus || rawStatus;
       let displayLine = main.actionText || '待机中';
+      if (typeof displayLine === 'string' && displayLine.includes('Gemini 娘已上线')) {
+        if (seenOnlineGreeting) {
+          displayLine = '正在待机，随时叫我喵~';
+        } else {
+          seenOnlineGreeting = true;
+        }
+      } else if (main.active || (rawStatus && rawStatus !== 'idle')) {
+        seenOnlineGreeting = true;
+      }
       let fxChar = '';
 
       // Priority: 拖拽 > 审批 > AI 活跃对话 > 手动互动 > 随机闲置动作 > baseState
@@ -744,9 +1026,9 @@ export function mountComposerPet(spritesMap, initialState) {
           displayLine = '喵呜呜…天旋地转成螺旋星云了 >_<';
           fxChar = '💫';
         } else {
-          poseKey = 'surprised';
-          displayLine = '喵！？突然被主人拎起来了！';
-          fxChar = '❗';
+          poseKey = 'grab_nape';
+          displayLine = '呜哇哇别拎人家后颈皮嘛 >_<';
+          fxChar = '💦';
         }
       } else if (topApprovalConf) {
         poseKey = 'waiting_approval';
@@ -798,16 +1080,40 @@ export function mountComposerPet(spritesMap, initialState) {
 
       applyPositionStyles(poseKey);
 
-      const sentinelBadgeState = buildSentinelBadgeState(currentState);
+      const ctxSnap = currentState.sentinel?.context;
+      const compAt = Number(ctxSnap?.lastCompactionAt || 0);
+      const compKey = makeCompactionKey(ctxSnap);
+      if (ctxSnap?.state === 'AMNESIA_WINDOW' && compKey && compKey !== lastSeenCompactionKey) {
+        lastSeenCompactionAt = compAt;
+        lastSeenCompactionKey = compKey;
+        amnesiaUiExpired = false;
+        if (amnesiaFadeTimer) clearTimeout(amnesiaFadeTimer);
+        amnesiaFadeTimer = setTimeout(() => {
+          amnesiaFadeTimer = null;
+          amnesiaUiExpired = true;
+          dismissedCompactionKey = compKey;
+          try { window.sessionStorage?.setItem('gp_seen_compaction_key', compKey); } catch {}
+          if (isAlive()) render(true);
+        }, AMNESIA_AUTO_DISMISS_MS);
+      }
+      const badgeOpts = {
+        dismissedCompactionAt,
+        dismissedCompactionKey,
+        amnesiaUiExpired,
+      };
+      const sentinelBadgeState = buildSentinelBadgeState(currentState, badgeOpts);
       const sentinelUiSig = sentinelBadgeState.digest + '|' + (debriefExpanded ? '1' : '0');
       const confKeyList = pendingConfs.map((c) => `${c.id}:${c.remindCount || 0}:${c.canQuickAction}:${c.elapsedSec || 0}`);
+      const celebrateBubble = celebrationCtrl.sync(main, { hovered: ambHover });
       const sig = JSON.stringify({
         h: headpat, pk: poseKey, dl: displayLine, fx: fxChar, b: bubbleCollapsed,
         m: main, s: subs, d: cfg.displayMode, p: cfg.praiseMode, sk: cfg.skin || 'default',
+        ha: cfg.headAccessory || 'auto',
         pp: cfg.pixelProps === true,
         mp: manualPose, dr: dragging && dragMoved, lf: customLiftPx > 28,
-        wl: walkingDir, lb: isLanding, fl: flipLeft, ap: animPhase,
+        wl: walkingDir, lb: isLanding, pj: pokeJellyUntil > now, fl: flipLeft, ap: animPhase,
         pc: confKeyList, cpo: chatPopOpen, ab: activeAmbient ? activeAmbient.id : '',
+        cb: celebrateBubble.visible ? `${celebrateBubble.turnId}:${celebrateBubble.text}` : '',
         cw: chatWaiting, am: aiMood, au: aiMoodUntil > now, sn: sentinelUiSig,
       });
       if (!force && sig === lastRenderSig) return;
@@ -828,7 +1134,7 @@ export function mountComposerPet(spritesMap, initialState) {
       if (sentinelUiSig !== lastSentinelUiSig) {
         lastSentinelUiSig = sentinelUiSig;
         const sentinelHtml =
-          renderSentinelBadgesHtml({ surface: 'composer', state: currentState }) +
+          renderSentinelBadgesHtml({ surface: 'composer', state: currentState, badgeOpts }) +
           renderDebriefCardHtml({ surface: 'composer', state: currentState, expanded: debriefExpanded });
         if (!sentinelHtml) {
           sentinelEl.style.display = 'none';
@@ -836,6 +1142,18 @@ export function mountComposerPet(spritesMap, initialState) {
         } else {
           sentinelEl.style.display = '';
           sentinelEl.innerHTML = sentinelHtml;
+          sentinelEl.querySelectorAll('[data-gp-amnesia-close]').forEach((btn) => {
+            btn.addEventListener('mousedown', (e) => e.stopPropagation());
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              dismissedCompactionAt = lastSeenCompactionAt || Number(currentState?.sentinel?.context?.lastCompactionAt || 0) || 1;
+              dismissedCompactionKey = lastSeenCompactionKey || makeCompactionKey(currentState?.sentinel?.context);
+              if (dismissedCompactionKey) {
+                try { window.sessionStorage?.setItem('gp_seen_compaction_key', dismissedCompactionKey); } catch {}
+              }
+              render(true);
+            });
+          });
           sentinelEl.querySelectorAll('[data-gp-anchor-copy]').forEach((btn) => {
             btn.addEventListener('mousedown', (e) => e.stopPropagation());
             btn.addEventListener('click', (e) => {
@@ -912,7 +1230,13 @@ export function mountComposerPet(spritesMap, initialState) {
             btn.addEventListener('click', (e) => {
               e.stopPropagation();
               const id = btn.getAttribute('data-gpc-focus');
-              if (id) sendCmd({ type: 'confirmationFocus', id });
+              if (id) {
+                btn.disabled = true;
+                sendCmd({ type: 'confirmationFocus', id });
+                setTimeout(() => {
+                  if (isAlive() && btn.isConnected) btn.disabled = false;
+                }, 1200);
+              }
             });
           });
           stackEl.querySelectorAll('[data-gpc-act]').forEach((btn) => {
@@ -987,7 +1311,14 @@ export function mountComposerPet(spritesMap, initialState) {
       }
 
       let mirrorSprite = false;
-      const resolveMainSpriteSafe = (file) => {
+      let usedDefaultSkinFallback = false;
+      const STYLE_A_STOPGAP = {
+        'compact.webp': 'reading.webp',
+        'grab-nape.webp': 'grab-nape-squint.webp',
+      };
+      const resolvedMainFile = STYLE_A_STOPGAP[mainFile] || mainFile;
+      const resolveMainSpriteSafe = (rawFile) => {
+        const file = STYLE_A_STOPGAP[rawFile] || rawFile;
         if (activeSkin !== 'default') {
           const prefix = 'skins/' + activeSkin + '/';
           if (SPRITES[prefix + file]) return SPRITES[prefix + file];
@@ -996,8 +1327,12 @@ export function mountComposerPet(spritesMap, initialState) {
             return SPRITES[prefix + 'edge_right_peek.webp'];
           }
           if (file === 'mini.webp') {
-            if (SPRITES[prefix + 'compact.webp']) return SPRITES[prefix + 'compact.webp'];
-            if (SPRITES[prefix + 'idle.webp']) return SPRITES[prefix + 'idle.webp'];
+            if (SPRITES[prefix + 'reading.webp']) return SPRITES[prefix + 'reading.webp'];
+          }
+          // Fall back to default skin's matching action sprite before falling back to idle
+          if (SPRITES[file]) {
+            usedDefaultSkinFallback = true;
+            return SPRITES[file];
           }
           if (SPRITES[prefix + 'idle.webp']) return SPRITES[prefix + 'idle.webp'];
         }
@@ -1007,7 +1342,7 @@ export function mountComposerPet(spritesMap, initialState) {
           return SPRITES['edge_right_peek.webp'];
         }
         if (file === 'mini.webp') {
-          return SPRITES['compact.webp'] || SPRITES['idle.webp'] || '';
+          return SPRITES['reading.webp'] || SPRITES['idle.webp'] || '';
         }
         return SPRITES['idle.webp'] || rigPhysics.resolveSprite(file);
       };
@@ -1031,11 +1366,11 @@ export function mountComposerPet(spritesMap, initialState) {
       const chibisHtmlInner = subs.length
         ? subs.slice(0, 4).map((s, i) => {
             const isPraised = s.status === 'praised' || (isPraising && !s.active);
-            const cf = isPraised ? 'chibi/f16.webp' : (CHIBI_MAP[s.status] || 'chibi/f8.webp');
-            const skinPose = isPraised ? 'happy.webp' : (MAIN_MAP[s.status] || 'thinking.webp');
+            const rawSkinPose = isPraised ? 'happy.webp' : (MAIN_MAP[s.status] || 'thinking.webp');
+            const skinPose = STYLE_A_STOPGAP[rawSkinPose] || rawSkinPose;
             const csrc = activeSkin !== 'default'
-              ? (SPRITES['skins/' + activeSkin + '/' + cf] || rigPhysics.resolveSprite(skinPose) || SPRITES[cf] || '')
-              : (SPRITES[cf] || '');
+              ? (SPRITES['skins/' + activeSkin + '/' + skinPose] || SPRITES['skins/' + activeSkin + '/idle.webp'] || SPRITES[skinPose] || '')
+              : (SPRITES[skinPose] || SPRITES['idle.webp'] || '');
             const tip = (s.role ? s.role + ': ' : '') + (s.actionText || '');
             const subSay = i === 0 && activeAmbient?.subagentLine ? activeAmbient.subagentLine : '';
             return '<div class="gp-chibi-wrap" title="' + esc(tip) + '">' +
@@ -1048,27 +1383,27 @@ export function mountComposerPet(spritesMap, initialState) {
           }).join('')
         : '';
 
-      const isCelebratingToken = !dragging && !headpat && !hasTemp && main.status === 'celebrating' && cfg.tokenReport !== false && Boolean(main.turnTokenReport);
+      const isCelebratingReaction = !dragging && !headpat && !hasTemp && celebrateBubble.visible;
       const isApprovalWait = !dragging && !headpat && !hasTemp && main.status === 'waiting_approval';
-      const showAmbient = Boolean(activeAmbient && !dragging && !headpat && !hasTemp && !isApprovalWait);
-      const showToast = !chatPopOpen && ((dragging && dragMoved) || headpat || hasTemp || isPraising || isCelebratingToken || isApprovalWait || showAmbient);
+      const showAmbient = Boolean(activeAmbient && !dragging && !headpat && !hasTemp && !isApprovalWait && !isCelebratingReaction);
+      const showToast = !chatPopOpen && ((dragging && dragMoved) || headpat || hasTemp || isPraising || isCelebratingReaction || isApprovalWait || showAmbient);
       const toastLine = isPraising && !dragging && !headpat && !hasTemp
         ? (main.praiseLine || '辛苦啦～摸摸头夸奖喵✦')
         : isApprovalWait
         ? (main.actionText || '⏳ 有操作正在等待 Allow/Reject 审批确认喵！')
+        : isCelebratingReaction
+        ? celebrateBubble.text
         : showAmbient
         ? activeAmbient.text
-        : isCelebratingToken
-        ? main.turnTokenReport
         : (headpat && currentState?.memory?.quip && Math.random() < 0.35)
         ? currentState.memory.quip
         : displayLine;
       const toastMood =
-        (isCelebratingToken || (typeof toastLine === 'string' && toastLine.indexOf('📊') >= 0))
+        (!isCelebratingReaction && typeof toastLine === 'string' && toastLine.indexOf('📊') >= 0)
           ? 'token'
           : (isApprovalWait || poseKey === 'tired' || poseKey === 'redhot' || poseKey === 'dizzy' || main.status === 'error')
           ? 'warn'
-          : (headpat || isPraising || poseKey === 'pat' || poseKey === 'coaxed' || poseKey === 'praising' || poseKey === 'happy')
+          : (headpat || isPraising || isCelebratingReaction || poseKey === 'pat' || poseKey === 'coaxed' || poseKey === 'praising' || poseKey === 'happy')
           ? 'praise'
           : 'soft';
 
@@ -1078,8 +1413,9 @@ export function mountComposerPet(spritesMap, initialState) {
         const cleanToastLine = stripSparkle(toastLine);
         toastEl.style.display = '';
         toastEl.setAttribute('data-mood', toastMood);
-        if (toastTxtEl.textContent !== cleanToastLine) {
-          toastTxtEl.textContent = cleanToastLine;
+        if (toastTxtEl.getAttribute('data-raw-msg') !== cleanToastLine) {
+          toastTxtEl.setAttribute('data-raw-msg', cleanToastLine);
+          toastTxtEl.innerHTML = renderBubbleContentHtml(cleanToastLine, { escHtml: esc });
           toastTxtEl.title = cleanToastLine;
         }
         const chips = showAmbient && Array.isArray(activeAmbient?.chips) ? activeAmbient.chips : [];
@@ -1130,16 +1466,143 @@ export function mountComposerPet(spritesMap, initialState) {
         }
       }
 
-      mainEl.className = mainClasses.join(' ');
-      shadowEl.style.display = (customLiftPx > 12 || (dragging && dragMoved)) ? 'none' : '';
-      if (!(dragging && dragMoved)) {
-        if (rigEl.style.display !== 'none') rigEl.style.display = 'none';
-        if (mainImgEl.style.display !== '') mainImgEl.style.display = '';
-      }
-      const spriteKey = activeSkin + ':' + mainFile;
+      const isComposerTypingNow = !cfg.staticFocusMode && cfg.typingSync !== false && now < composerTypingUntil && !(dragging && dragMoved) && !headpat && walkingDir === 0;
+      const mavatarMode = resolveMavatarMode(poseKey, {
+        isDragging: dragging && dragMoved && shakeScore < 5,
+        headpat,
+        isTyping: isComposerTypingNow,
+        isWalking: walkingDir !== 0,
+        hasOverrideSprite: Boolean(resolvedMainFile),
+        overrideSprite: resolvedMainFile,
+      });
+      mavatarCtrl.setSkin(activeSkin);
+
+      if (!(dragging && dragMoved) && mainImgEl.style.display !== '') mainImgEl.style.display = '';
+      const spriteKey = activeSkin + ':' + resolvedMainFile;
       if (spriteKey !== lastMainFile) {
+        const prevFile = lastMainFile.split(':')[1] || '';
         lastMainFile = spriteKey;
         mainImgEl.src = mainSrc;
+        const isIdleBlink = (f) => f === 'idle.webp' || f === 'idle-2.webp' || f === 'idle-3.webp';
+        if (!(dragging && dragMoved) && prevFile && !(isIdleBlink(prevFile) && isIdleBlink(resolvedMainFile))) {
+          mainImgEl.classList.remove('gp-state-settle');
+          requestAnimationFrame(() => {
+            if (isAlive() && !rigPhysics.isDragging()) {
+              mainImgEl.classList.add('gp-state-settle');
+            }
+          });
+        }
+      }
+      mainImgEl.classList.toggle('gp-sprite-fallback', usedDefaultSkinFallback);
+
+      const mainImgReady = Boolean(mainSrc) && (
+        (mainImgEl.complete && mainImgEl.naturalWidth > 0 && mainImgEl.src === mainSrc) ||
+        ensureComposerSpriteDecoded(mainSrc)
+      );
+      if (mavatarMode && mavatarCtrl.isReadyForMode(mavatarMode)) {
+        lastReadyComposerMavatarMode = mavatarMode;
+      }
+      const effectiveMavatarMode = (!mavatarMode && !mainImgReady && lastReadyComposerMavatarMode && mavatarCtrl.isReadyForMode(lastReadyComposerMavatarMode))
+        ? lastReadyComposerMavatarMode
+        : mavatarMode;
+      const effActivity = isComposerTypingNow ? 'coding' : poseKey;
+      if (effectiveMavatarMode === 'stretch') mainClasses.push('gp-stretch');
+      const draggingNow = Boolean((dragging && dragMoved) || effectiveMavatarMode === 'grab_nape');
+      const propMode = resolveWorkPropMode(effActivity, {
+        isDragging: draggingNow,
+        isTyping: isComposerTypingNow,
+        isWalking: walkingDir !== 0,
+        headpat,
+      });
+      const instantHideProp = draggingNow || walkingDir !== 0 || headpat;
+      const codingSpriteActive = propMode === 'coding' && !instantHideProp;
+      composerCodingSpriteActive = codingSpriteActive;
+      const useMavatarNow = Boolean(effectiveMavatarMode) && !codingSpriteActive && mavatarCtrl.isReadyForMode(effectiveMavatarMode);
+      mavatarCtrl.setMode(codingSpriteActive ? null : effectiveMavatarMode, { activity: effActivity });
+      composerWorkProp.update({
+        mode: codingSpriteActive ? 'none' : propMode,
+        skin: activeSkin,
+        instantHide: instantHideProp,
+        staticFocus: Boolean(cfg.staticFocusMode),
+      });
+      composerHeadAcc.update({
+        setting: cfg.headAccessory || 'auto',
+        status: main.status || 'idle',
+        skin: activeSkin,
+        instantHide: instantHideProp || codingSpriteActive,
+      });
+      if (effectiveMavatarMode === 'working' || effectiveMavatarMode === 'thinking' || propMode !== 'none') {
+        mainClasses.push('gp-focus-calm');
+      }
+      if (codingSpriteActive) mainClasses.push('gp-has-bongo-sheet');
+      composerBongoEl.classList.toggle('is-active', codingSpriteActive);
+      composerBongoEl.classList.toggle('is-static', Boolean(cfg.staticFocusMode));
+      composerBongoSheet.sync({
+        el: composerBongoEl,
+        skin: activeSkin,
+        staticFocus: Boolean(cfg.staticFocusMode) || instantHideProp,
+      });
+      composerBongoCtrl.syncCodingActive(codingSpriteActive && !cfg.staticFocusMode);
+      if (pokeJellyUntil > now && !draggingNow) mainClasses.push('gp-poke-jelly');
+      if (useMavatarNow) mainClasses.push('gp-has-mavatar');
+
+      mainEl.className = mainClasses.join(' ');
+      const resolveLiveFile = (f) => (activeSkin !== 'default' ? SPRITES['skins/' + activeSkin + '/' + f] : SPRITES[f]) || '';
+      const skinHasLiveRig = hasLiveRigSprites(resolveLiveFile);
+      const livePreset = mapStatusToLiveRigPreset(poseKey, {
+        headpat,
+        dragging: dragging && dragMoved,
+        overrideSprite: mainFile,
+      });
+      const useLiveRigNow = false;
+
+      if (!(dragging && dragMoved)) {
+        shadowEl.style.display = customLiftPx > 12 ? 'none' : '';
+        shadowEl.style.transform = '';
+        shadowEl.style.opacity = '';
+        if (rigEl.style.display !== 'none') rigEl.style.display = 'none';
+      }
+
+      if (useLiveRigNow) {
+        if (mainImgEl.style.display !== 'none') mainImgEl.style.display = 'none';
+        if (liveRigEl.style.display !== '') liveRigEl.style.display = '';
+        if (lastLiveRigSkin !== activeSkin) {
+          lastLiveRigSkin = activeSkin;
+          liveTailEl.src = resolveLiveFile('live-tail.webp');
+          liveEarLEl.src = resolveLiveFile('live-ear-l.webp');
+          liveEarREl.src = resolveLiveFile('live-ear-r.webp');
+          liveBangsEl.src = resolveLiveFile('live-bangs.webp');
+          lastLiveBodyKey = '';
+          lastLiveExprKey = '';
+        }
+        const effExpr = (isAutoBlinking && livePreset.expr === 'idle') ? 'blink' : livePreset.expr;
+        const isIdleFace = effExpr === 'idle';
+        const bodyKey = activeSkin + ':' + (isIdleFace ? 'live-body.webp' : 'live-body-blank.webp');
+        if (bodyKey !== lastLiveBodyKey) {
+          lastLiveBodyKey = bodyKey;
+          liveBodyEl.src = resolveLiveFile(isIdleFace ? 'live-body.webp' : 'live-body-blank.webp');
+        }
+        const exprFile = isIdleFace ? '' : getExprSpriteFile(effExpr);
+        const exprKey = activeSkin + ':' + exprFile;
+        if (exprKey !== lastLiveExprKey) {
+          lastLiveExprKey = exprKey;
+          if (exprFile) {
+            liveExprEl.src = resolveLiveFile(exprFile);
+            liveExprEl.style.display = '';
+            liveBangsEl.style.display = '';
+          } else {
+            liveExprEl.style.display = 'none';
+            liveBangsEl.style.display = 'none';
+          }
+        }
+        liveRigEl.setAttribute('data-expr', effExpr);
+        liveRigEl.setAttribute('data-ear', livePreset.earMode);
+        liveRigEl.setAttribute('data-tail', livePreset.tailMode);
+        liveRigEl.style.transform = Math.abs(livePreset.headTiltDeg) > 0.05
+          ? ('rotate(' + livePreset.headTiltDeg.toFixed(1) + 'deg)')
+          : '';
+      } else {
+        if (liveRigEl.style.display !== 'none') liveRigEl.style.display = 'none';
       }
       if (fxChar) {
         fxEl.style.display = '';
@@ -1148,10 +1611,9 @@ export function mountComposerPet(spritesMap, initialState) {
         fxEl.style.display = 'none';
       }
 
-      if (dragging && dragMoved) {
-        mainEl.style.transform = 'rotate(' + rigPhysics.getDragTiltDeg().toFixed(1) + 'deg) scale(1.04)';
-      } else {
+      if (!(dragging && dragMoved)) {
         mainEl.style.transform = '';
+        mainEl.style.transformOrigin = '';
       }
     }
 
@@ -1284,25 +1746,80 @@ export function mountComposerPet(spritesMap, initialState) {
 
     function reportTelemetry() {
       if (!isAlive()) return;
+      syncPageConversationToMeter(false);
       try {
         sendCmd({ type: 'pageTelemetry', ...probePageConfirmationTelemetry() });
       } catch {}
     }
+    const onRouteChange = () => {
+      if (!isAlive()) return;
+      syncPageConversationToMeter(false);
+    };
     const telTicker = setInterval(reportTelemetry, 2500);
     window.addEventListener('focus', reportTelemetry);
     window.addEventListener('blur', reportTelemetry);
+    window.addEventListener('popstate', onRouteChange);
+    window.addEventListener('hashchange', onRouteChange);
     setTimeout(reportTelemetry, 600);
+
+    function scheduleAutoBlink() {
+      if (!isAlive()) return;
+      if (blinkTimer) clearTimeout(blinkTimer);
+      blinkTimer = setTimeout(() => {
+        blinkTimer = null;
+        if (!isAlive()) return;
+        if (!document.hidden && !rigPhysics.isDragging() && liveRigEl.style.display !== 'none' && liveRigEl.getAttribute('data-expr') === 'idle') {
+          isAutoBlinking = true;
+          render(false);
+          if (blinkEndTimer) clearTimeout(blinkEndTimer);
+          blinkEndTimer = setTimeout(() => {
+            blinkEndTimer = null;
+            isAutoBlinking = false;
+            if (isAlive()) render(false);
+          }, 150);
+        }
+        scheduleAutoBlink();
+      }, getNextBlinkDelayMs());
+    }
+    scheduleAutoBlink();
+
+    function scheduleEarTwitch() {
+      if (!isAlive()) return;
+      if (earTwitchTimer) clearTimeout(earTwitchTimer);
+      earTwitchTimer = setTimeout(() => {
+        earTwitchTimer = null;
+        if (!isAlive()) return;
+        if (!document.hidden && !rigPhysics.isDragging() && liveRigEl.style.display !== 'none' && liveRigEl.getAttribute('data-ear') === 'idle') {
+          const cls = Math.random() < 0.5 ? 'lr-twitch-l' : 'lr-twitch-r';
+          liveRigEl.classList.remove('lr-twitch-l', 'lr-twitch-r');
+          void liveRigEl.offsetWidth;
+          liveRigEl.classList.add(cls);
+          if (earTwitchEndTimer) clearTimeout(earTwitchEndTimer);
+          earTwitchEndTimer = setTimeout(() => {
+            earTwitchEndTimer = null;
+            liveRigEl.classList.remove('lr-twitch-l', 'lr-twitch-r');
+          }, 360);
+        }
+        scheduleEarTwitch();
+      }, getNextEarTwitchDelayMs());
+    }
+    scheduleEarTwitch();
 
     let destroyedSelf = false;
     function destroySelf() {
       if (destroyedSelf) return;
       destroyedSelf = true;
+      try { if (blinkTimer) clearTimeout(blinkTimer); } catch {}
+      try { if (blinkEndTimer) clearTimeout(blinkEndTimer); } catch {}
+      try { if (earTwitchTimer) clearTimeout(earTwitchTimer); } catch {}
+      try { if (earTwitchEndTimer) clearTimeout(earTwitchEndTimer); } catch {}
       try { if (ambientTimer) clearTimeout(ambientTimer); } catch {}
       try { if (ambExpireTimer) clearTimeout(ambExpireTimer); } catch {}
       try { if (pendingHoldTimer) clearTimeout(pendingHoldTimer); } catch {}
       try { if (tempTimer) clearTimeout(tempTimer); } catch {}
       try { if (headpatTimer) clearTimeout(headpatTimer); } catch {}
       try { if (landTimer) clearTimeout(landTimer); } catch {}
+      try { if (pokeJellyTimer) clearTimeout(pokeJellyTimer); } catch {}
       try { if (aiMoodTimer) clearTimeout(aiMoodTimer); } catch {}
       try { if (walkFinishTimer) clearTimeout(walkFinishTimer); } catch {}
       try { if (walkStepTimer) clearInterval(walkStepTimer); } catch {}
@@ -1311,7 +1828,16 @@ export function mountComposerPet(spritesMap, initialState) {
       try { clearInterval(telTicker); } catch {}
       try { window.removeEventListener('focus', reportTelemetry); } catch {}
       try { window.removeEventListener('blur', reportTelemetry); } catch {}
+      try { window.removeEventListener('popstate', onRouteChange); } catch {}
+      try { window.removeEventListener('hashchange', onRouteChange); } catch {}
+      try { window.removeEventListener('pointermove', onComposerPointerMove); } catch {}
+      try { if (composerTypingEndTimer) clearTimeout(composerTypingEndTimer); } catch {}
+      try { composerBongoCtrl.stop(); } catch {}
+      try { composerMeterPanel.destroy(); } catch {}
+      try { mavatarCtrl.destroy(); } catch {}
+      try { celebrationCtrl.dispose(); } catch {}
       try { sentinel.destroy(); } catch {}
+      try { if (amnesiaFadeTimer) clearTimeout(amnesiaFadeTimer); } catch {}
       try { rigPhysics.cleanup(); } catch {}
       try { if (moTimer) clearTimeout(moTimer); } catch {}
       try { mo.disconnect(); } catch {}
@@ -1320,6 +1846,8 @@ export function mountComposerPet(spritesMap, initialState) {
       if (isAlive()) {
         try { document.getElementById(SETTINGS_SEC_ID)?.remove(); } catch {}
         try { document.getElementById(STYLE_ID)?.remove(); } catch {}
+        try { if (window.__geminiComposerPetInst === INSTANCE_ID) window.__geminiComposerPetInst = null; } catch {}
+        try { if (window.__geminiComposerPet?.destroy === destroySelf) window.__geminiComposerPet = null; } catch {}
       }
     }
 
@@ -1332,6 +1860,7 @@ export function mountComposerPet(spritesMap, initialState) {
         if (!isAlive()) { destroySelf(); return; }
         if (rigPhysics.isDragging()) { currentState = next; return; }
         currentState = next;
+        if (next?.meter) composerMeterPanel.update(next.meter);
         const now = Date.now();
         if (next?.visionResult?.ts && next.visionResult.ts !== lastVisionHandledTs) {
           lastVisionHandledTs = next.visionResult.ts;
@@ -1367,6 +1896,7 @@ export function mountComposerPet(spritesMap, initialState) {
       },
       onChatEvent(ev) {
         if (!isAlive() || !ev || typeof ev !== 'object') return;
+        if (composerMeterPanel.handleEvent(ev)) return;
         if (ev.type === 'start') {
           if (!chatSessionId && ev.sessionId) chatSessionId = ev.sessionId;
           if (ev.requestId) chatReqId = ev.requestId;
@@ -1416,6 +1946,9 @@ export function mountComposerPet(spritesMap, initialState) {
       tryClickApproval(decision, kind = 'approval') {
         return tryClickVisibleApprovalButton(decision, kind);
       },
+      focusConfirmation(kind = 'plan_review') {
+        return focusConfirmationInPage(kind);
+      },
       getDebugState() {
         return {
           version: COMPOSER_VERSION,
@@ -1427,6 +1960,8 @@ export function mountComposerPet(spritesMap, initialState) {
           tempMood,
           shakeScore: rigPhysics.getShakeScore(),
           dragging: rigPhysics.isDragging(),
+          mavatarReady: mavatarCtrl.isReady(),
+          mavatarError: mavatarCtrl.getLastError(),
           quotaInfo,
           sentinel: sentinel.getSnapshot(),
         };
@@ -1434,6 +1969,8 @@ export function mountComposerPet(spritesMap, initialState) {
       destroy: destroySelf,
     };
 
+    if (initialState?.meter) composerMeterPanel.update(initialState.meter);
+    syncPageConversationToMeter(true);
     render(true);
     if (isSettingsDialogOpen()) settingsPanel.ensureSettingsMounted();
     return 'mounted';

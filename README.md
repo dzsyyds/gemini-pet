@@ -38,12 +38,19 @@ irm https://raw.githubusercontent.com/dzsyyds/gemini-pet/main/scripts/install.ps
 - **多窗口 CDP + Hooks + 只读 Transcript 三路感知**：同时监控多个 Antigravity 窗口与后台标签页，按 `sessionId` 独立追踪 `approval` / `plan_review` / `turn_done` 并以 FNV-1a 项目色标区分归属。
 - **前台静默、后台精准堆叠**：当前正在看的窗口不刷屏；后台对话卡在 `Allow / Reject` 或方案待拍板时，在桌宠上方紧凑堆叠提醒卡片，支持一键拉起目标窗口、自动销账及唯一按钮安全快捷 `允许 / 拒绝`。
 
-### 3. 输入框边沿物理互动 & Win32 桌面悬浮宠
-- **5 层骨骼物理与像素挂件**：拎起拖拽时 5 层骨骼蹬腿 + `>_<` 眯眼，松手带重力抛落，狂甩会眩晕/炸毛；附带像素小伙伴挂件与 Web Audio API 零素材 5 音效合成器。
+### 3. WebGL2 骨骼立绘、双帧 Bongo 敲代码与桌面物理互动
+- **WebGL2 2.5D 骨骼 (`Mavatar`) & 分层 Live Rig**：内置 4 套皮肤常态 + 拎后颈双 `.mavatar` 骨骼包，支持鼠标视线追踪、呼吸、眨眼、抽耳、戳脸害羞；拎起拖拽时蹬腿 + `>_<` 眯眼，松手带重力抛落，狂甩会眩晕/炸毛。
+- **双帧交替左/右爪 Bongo 敲代码动画**：4 套皮肤均配备头部像素锁定的 `1152x640` 双帧透明精灵表，按间歇敲代码节律左右爪交替拍键盘，零闪烁且在专注静态/省电态自动暂停 WebGL2 RAF，确保零空转能耗。
+- **头顶小配饰 & 像素挂件**：支持 5 款 SVG 头顶配饰（自动适配/手动切换）、像素小伙伴挂件、轮次结论短句提炼庆祝与 Web Audio API 零素材 5 音效合成器。
 - **Orchestrator 双簧演出**：主代理派发/交接 Q 版子代理时，主宠与小分身同步演出双簧短对白与摸头夸夸。
 - **Win32 桌面端深度适配**：`PerMonitorV2` 异构多屏与副屏负坐标防掉落保护、前台游戏进程黑名单（默认 `cs2.exe`/`valorant.exe` 等）自动隐身休眠、空闲低功耗省电、基于 `GetTickCount64 + GetLastInputInfo` 的零钩子 AFK 与场景感知（不上传浏览器 URL/标题隐私）。
 
-### 4. 热插拔皮肤 & 本地安全加固
+### 4. 原生集成上下文仪表盘、额度环、笔记与跨对话搜索（零额外侧边栏）
+- **Google Material 3 悬浮仪表盘**：停靠于输入框左上缘外侧（与右侧桌宠对称呼应），实时展示当前会话的真实 API 上下文用量（`cache_read_tokens + input_tokens`）、5 维彩色分段构成条（工具/回复/系统/摘要/用户）与本轮增量，严格锁定当前标签页路由 `/c/<conversationId>` 防止后台多对话串台。
+- **无头 LS 桥 Sidecar & 智能自动压缩**：通过无 UI Sidecar（`has_web_ui: false`）对接本地 Language Server RPC，实时展示 Gemini / Other 5h 与周额度环，支持一键 `/compact` 压缩、安全撤销压缩，以及按会话独立的智能自动压缩阈值（`10K–500K`，等待本轮回复结束后自动触发）。
+- **会话笔记 & 跨对话即时搜索**：同一弹出面板内集成按会话自动保存的置顶卡片笔记，以及跨最多 500 个历史会话与全部笔记的即时全文检索（含「压缩前」历史标记）。
+
+### 5. 热插拔皮肤 & 本地安全加固
 - **热插拔 `skin.json` 皮肤**：内置星光原版 / 樱花粉恋 / 赛博冰蓝 / 月光银白，扩展自定义目录即自动发现，缺帧自动回退默认素材。
 - **本地安全防线**：状态中心（`127.0.0.1:47921`）强制随机 `hub.token` 与严格 `Host`/`Origin` 校验，禁止通配 CORS，防范恶意网页本地 CSRF 与 DNS Rebinding；所有开关统一收纳在 Antigravity「设置 → 外观 / 通用」底部。
 
@@ -56,7 +63,7 @@ git clone https://github.com/dzsyyds/gemini-pet.git "$env:USERPROFILE\.gemini\co
 cd "$env:USERPROFILE\.gemini\config\plugins\gemini-pet"
 npm install
 npm run build   # 构建 ui/app.html、ui/desktop.html 与 ui/composer-bundle.js
-npm test        # 运行 node --test 单元测试（13 套件 / 43 用例）
+npm test        # 运行 node --test 单元测试（25 套件 / 114 用例）
 ```
 
 编译 Windows 桌面悬浮桌宠（需 [.NET 8 SDK](https://dotnet.microsoft.com/download) 与 WebView2 Runtime）：
@@ -99,7 +106,11 @@ dotnet build win32/GeminiPet.csproj -c Release
 | `hub/proxy-fetch.mjs` | 零依赖代理适配层（自动走环境变量或 Windows 系统代理 CONNECT 隧道） |
 | `hub/cdp-composer.mjs` | 多窗口 CDP 注入宿主桥（热更新前端包与页面审批 DOM 遥测） |
 | `hub/transcript-parser.mjs` | `transcript.jsonl` 只读增量解析、Token 汇报与方案待审阅识别 |
-| `ui/src/` | 模块化前端源码（`composer/*`、`desktop.js`、`avatar.js`、`companion.js`、`sound.js`、`build.mjs`） |
+| `hub/ls-bridge.mjs` | 无头 Language Server 桥接客户端（严格回环校验、额度查询、一键压缩/撤销） |
+| `hub/context-meter.mjs` | 实时上下文 Token 计量、5 维构成拆分与按会话智能自动压缩 |
+| `hub/chat-notes.mjs` / `chat-search.mjs` | 按会话卡片笔记持久化与跨 500 会话/笔记即时检索 |
+| `sidecars/ls-bridge/` | 无独立侧边栏 UI 的 Headless Sidecar 清单（`has_web_ui: false`） |
+| `ui/src/` | 模块化前端源码（`composer/*`、`shared/*`、`desktop.js`、`avatar.js`、`companion.js`、`sound.js`、`build.mjs`） |
 | `win32/` | Windows 桌面悬浮宠（C# .NET 8 + WebView2，`PerMonitorV2` 多屏与 AFK/场景感知） |
 | `hooks/hook-bridge.mjs` | Antigravity Hook 轻量转发器 |
 | `mcp/server.mjs` | Headless MCP 设置工具 |

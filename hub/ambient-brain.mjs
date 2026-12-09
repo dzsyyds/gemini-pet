@@ -231,15 +231,10 @@ export function buildLocalFallbackAmbient(event, payload = {}, settings = {}) {
       };
     case 'long_turn_done':
       return {
-        say: detail
-          ? `大活收工啦✦ 刚搞定「${detail.slice(0, 14)}」，辛苦主人喵！`
-          : '这波大任务终于稳稳收官啦✦ 摸摸头奖励一下自己喵！',
+        say: detail || `已完成本轮运行（${minutes} 分钟）`,
         mood: 'celebrating',
         sprite: MOOD_TO_SPRITE.celebrating,
-        chips: [
-          { label: '收工爽到', intent: 'celebrate' },
-          { label: '喝口水歇会', intent: 'take_break' },
-        ],
+        chips: [],
         mem: '',
         subagentLine: '',
       };

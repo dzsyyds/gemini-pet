@@ -132,7 +132,29 @@ test('sentinel-badges renders sweat, amnesia anchors, loop alert, and debrief ca
   });
   assert.ok(amnesiaDup.includes('>composer/index.js</button>'));
   assert.ok(amnesiaDup.includes('>desktop/index.js</button>'));
+  assert.ok(amnesiaDup.includes('data-gp-amnesia-close="1"'));
   assert.ok(SENTINEL_BADGE_CSS.includes('flex-wrap:wrap'));
+
+  const sleepingHide = renderSentinelBadgesHtml({
+    surface: 'composer',
+    state: {
+      main: { status: 'sleeping' },
+      settings: { compactNotify: true },
+      sentinel: { context: { state: 'AMNESIA_WINDOW', lastCompactionAt: 5000, anchors: ['a.js'] }, loop: { state: 'QUIET' } },
+    },
+  });
+  assert.equal(sleepingHide, '');
+
+  const sleepingHover = renderSentinelBadgesHtml({
+    surface: 'composer',
+    state: {
+      main: { status: 'sleeping' },
+      settings: { compactNotify: true },
+      sentinel: { context: { state: 'AMNESIA_WINDOW', lastCompactionAt: 5000, anchors: ['a.js'] }, loop: { state: 'QUIET' } },
+    },
+    badgeOpts: { hovered: true },
+  });
+  assert.ok(sleepingHover.includes('data-gp-sentinel="amnesia"'));
   assert.ok(SENTINEL_BADGE_CSS.includes('text-overflow:ellipsis'));
 
   const amnesiaOff = renderSentinelBadgesHtml({
@@ -168,19 +190,52 @@ test('sentinel-badges renders sweat, amnesia anchors, loop alert, and debrief ca
   assert.ok(buildSentinelBadgeState({ sentinel: { loop: { state: 'ALERT' } } }).showLoopAlert);
 });
 
-test('state-hub POST /demo replays all 3 scenarios cleanly', async (t) => {
-  const port = 49600 + Math.floor(Math.random() * 300);
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-demo-'));
-  const child = spawn(process.execPath, [path.join(PLUGIN_ROOT, 'hub', 'state-hub.mjs'), `--data-dir=${dataDir}`], {
-    env: { ...process.env, GEMINI_PET_PORT: String(port), GEMINI_PET_DISABLE_CDP: '1' },
-    stdio: 'ignore',
+function startIsolatedDemoHub() {
+  return new Promise((resolve, reject) => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-demo-'));
+    const child = spawn(process.execPath, [path.join(PLUGIN_ROOT, 'hub', 'state-hub.mjs'), `--data-dir=${dataDir}`], {
+      env: {
+        ...process.env,
+        GEMINI_PET_PORT: '0',
+        GEMINI_PET_DISABLE_CDP: '1',
+        GEMINI_PET_PRINT_READY: '1',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdoutBuf = '';
+    let stderrBuf = '';
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch {}
+      try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch {}
+      reject(new Error(`hub_health_timeout (stdout=${stdoutBuf} stderr=${stderrBuf})`));
+    }, 10000);
+    child.stdout.on('data', (chunk) => {
+      stdoutBuf += chunk.toString('utf8');
+      const m = /READY:(\d+)/.exec(stdoutBuf);
+      if (m) {
+        clearTimeout(timer);
+        resolve({ child, dataDir, port: Number(m[1]) });
+      }
+    });
+    child.stderr.on('data', (chunk) => { stderrBuf += chunk.toString('utf8'); });
+    child.on('exit', (code) => {
+      if (!/READY:\d+/.test(stdoutBuf)) {
+        clearTimeout(timer);
+        try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch {}
+        reject(new Error(`hub_exited_early(${code}): ${stderrBuf}`));
+      }
+    });
   });
+}
+
+test('state-hub POST /demo replays all 3 scenarios cleanly', async (t) => {
+  const { child, dataDir, port } = await startIsolatedDemoHub();
   t.after(() => {
     try { child.kill(); } catch {}
     try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch {}
   });
 
-  await waitForHealth(port);
+  await waitForHealth(port, 10000);
   const token = fs.readFileSync(path.join(dataDir, 'hub.token'), 'utf8').trim();
 
   for (const scenario of DEMO_SCENARIOS) {

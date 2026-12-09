@@ -374,6 +374,7 @@ describe('ag-adapter approval button detection & deduplication', () => {
     assert.equal(looksLikePlanOrQuestion('Should I apply this patch to production?'), true);
     assert.equal(looksLikePlanOrQuestion('已全部搞定并验证通过！有问题随时告诉我。'), false);
     assert.equal(looksLikePlanOrQuestion('All tests passed cleanly. Let me know if you need any tweaks!'), false);
+    assert.equal(looksLikePlanOrQuestion('是否需要我删除本地的 feat/v0.7.0 分支（git branch -d feat/v0.7.0）？'), false);
   });
 });
 
