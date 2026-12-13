@@ -99,7 +99,7 @@ export const METER_PANEL_CSS = `
   bottom: 4px;
   z-index: 30;
   pointer-events: auto;
-  font-family: "Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 .gp-meter-wrap.is-host-top {
@@ -183,13 +183,44 @@ export const METER_PANEL_CSS = `
 .gp-mp-pill-tok {
   line-height: 1;
 }
-.gp-meter-pill .gp-mp-rings {
+.gp-meter-pill .gp-mp-quotas {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 7px;
   margin-left: 1px;
-  padding-left: 6px;
+  padding-left: 7px;
   border-left: 1px solid var(--gp-mp-border);
+}
+.gp-mp-qchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--gp-mp-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.gp-mp-qchip.is-active {
+  color: var(--gp-mp-fg);
+}
+.gp-mp-qdot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.gp-mp-qkey {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  opacity: 0.78;
+}
+.gp-mp-qpct {
+  font-weight: 500;
+}
+@media (forced-colors: active) {
+  .gp-mp-ring-svg circle:last-child { stroke: CanvasText; }
+  .gp-mp-qdot { forced-color-adjust: none; background: CanvasText !important; }
 }
 .gp-meter-pop {
   position: absolute;
@@ -441,7 +472,8 @@ export const METER_PANEL_CSS = `
 }
 .gp-mp-qrings {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   align-items: center;
 }
 .gp-mp-qring {
@@ -452,6 +484,11 @@ export const METER_PANEL_CSS = `
   font-weight: 500;
   color: var(--gp-mp-fg);
   font-variant-numeric: tabular-nums;
+}
+.gp-mp-qlbl {
+  color: var(--gp-mp-fg-muted);
+  font-weight: 500;
+  margin-right: 1px;
 }
 
 .gp-mp-hint {
@@ -876,18 +913,31 @@ export function createMeterPanel({ dock, sendCmd, esc, getConversationId }) {
     const pct = Math.max(0, Math.min(100, Number(meter.pct) || 0));
     const col = meterZoneColor(pct);
     const q = meter.quota || {};
-    let ringsHtml = '';
+    let quotasHtml = '';
     const g5 = q.gemini?.fiveHour;
     const o5 = q.other?.fiveHour;
+    const activeGrp = meter.activeQuotaGroup || '';
     if (q.available && (g5 || o5)) {
       const parts = [];
-      if (g5) parts.push(`<span title="Gemini 5h: ${g5.pct}% ${esc(fmtResetTime(g5.resetTime))}">${renderProgressRingSvg(g5.pct, quotaRingColor(g5.pct), 14, 2.1)}</span>`);
-      if (o5) parts.push(`<span title="Other 5h: ${o5.pct}% ${esc(fmtResetTime(o5.resetTime))}">${renderProgressRingSvg(o5.pct, quotaRingColor(o5.pct), 14, 2.1)}</span>`);
-      ringsHtml = `<span class="gp-mp-rings">${parts.join('')}</span>`;
+      if (g5) {
+        const gCol = quotaRingColor(g5.pct);
+        const gCls = activeGrp === 'gemini' || !activeGrp ? 'gp-mp-qchip is-active' : 'gp-mp-qchip';
+        parts.push(`<span class="${gCls}" title="Gemini 5小时剩余额度: ${g5.pct}% ${esc(fmtResetTime(g5.resetTime))}"><span class="gp-mp-qdot" style="background:${gCol}"></span><span class="gp-mp-qkey">G</span><span class="gp-mp-qpct">${g5.pct}%</span></span>`);
+      }
+      if (o5) {
+        const oCol = quotaRingColor(o5.pct);
+        const oCls = activeGrp === 'other' ? 'gp-mp-qchip is-active' : 'gp-mp-qchip';
+        parts.push(`<span class="${oCls}" title="Other 5小时剩余额度: ${o5.pct}% ${esc(fmtResetTime(o5.resetTime))}"><span class="gp-mp-qdot" style="background:${oCol}"></span><span class="gp-mp-qkey">O</span><span class="gp-mp-qpct">${o5.pct}%</span></span>`);
+      }
+      quotasHtml = `<span class="gp-mp-quotas">${parts.join('')}</span>`;
     }
     const bd = meter.breakdown || {};
-    pill.title = `上下文 ${fmtTok(meter.tokens)} / 512K (${pct}%)\n工具 ${fmtTok(bd.tools)} · 回复 ${fmtTok(bd.replies)} · 系统 ${fmtTok(bd.system)} · 摘要 ${fmtTok(bd.summary)} · 用户 ${fmtTok(bd.user)}`;
-    pill.innerHTML = `${renderProgressRingSvg(pct, col, 14, 2.1)}<span class="gp-mp-pill-tok">${fmtTok(meter.tokens)}</span>${ringsHtml}`;
+    const quotaTip = q.available && (g5 || o5)
+      ? `\n5h 剩余额度: ${g5 ? `Gemini ${g5.pct}%` : ''}${g5 && o5 ? ' · ' : ''}${o5 ? `Other ${o5.pct}%` : ''}`
+      : '';
+    pill.title = `上下文 ${fmtTok(meter.tokens)} / 512K (${pct}%)\n工具 ${fmtTok(bd.tools)} · 回复 ${fmtTok(bd.replies)} · 系统 ${fmtTok(bd.system)} · 摘要 ${fmtTok(bd.summary)} · 用户 ${fmtTok(bd.user)}${quotaTip}`;
+    pill.setAttribute('aria-label', `上下文已用 ${fmtTok(meter.tokens)} (${pct}%)${g5 ? `，Gemini 5小时额度 ${g5.pct}%` : ''}${o5 ? `，Other 5小时额度 ${o5.pct}%` : ''}`);
+    pill.innerHTML = `${renderProgressRingSvg(pct, col, 14, 2.1)}<span class="gp-mp-pill-tok">${fmtTok(meter.tokens)}</span>${quotasHtml}`;
   }
 
   function renderQuotaCard(label, group, isActive) {
@@ -896,10 +946,10 @@ export function createMeterPanel({ dock, sendCmd, esc, getConversationId }) {
     }
     const items = [];
     if (group.fiveHour) {
-      items.push(`<span class="gp-mp-qring" title="5小时额度 · ${esc(fmtResetTime(group.fiveHour.resetTime))}">${renderProgressRingSvg(group.fiveHour.pct, quotaRingColor(group.fiveHour.pct), 18, 2.2)}<span>5h ${group.fiveHour.pct}%</span></span>`);
+      items.push(`<span class="gp-mp-qring" title="5小时额度 · ${esc(fmtResetTime(group.fiveHour.resetTime))}">${renderProgressRingSvg(group.fiveHour.pct, quotaRingColor(group.fiveHour.pct), 18, 2.2)}<span><span class="gp-mp-qlbl">5h</span> ${group.fiveHour.pct}%</span></span>`);
     }
     if (group.weekly) {
-      items.push(`<span class="gp-mp-qring" title="周额度 · ${esc(fmtResetTime(group.weekly.resetTime))}">${renderProgressRingSvg(group.weekly.pct, quotaRingColor(group.weekly.pct), 18, 2.2)}<span>W ${group.weekly.pct}%</span></span>`);
+      items.push(`<span class="gp-mp-qring" title="周额度 · ${esc(fmtResetTime(group.weekly.resetTime))}">${renderProgressRingSvg(group.weekly.pct, quotaRingColor(group.weekly.pct), 18, 2.2)}<span><span class="gp-mp-qlbl">W</span> ${group.weekly.pct}%</span></span>`);
     }
     return `<div class="gp-mp-qcard${isActive ? ' is-active' : ''}"><div class="gp-mp-qtitle"><span>${esc(label)}</span>${isActive ? '<span class="gp-mp-qbadge">当前</span>' : ''}</div><div class="gp-mp-qrings">${items.join('')}</div></div>`;
   }

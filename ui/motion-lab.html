@@ -2540,7 +2540,7 @@
   bottom: 4px;
   z-index: 30;
   pointer-events: auto;
-  font-family: "Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 .gp-meter-wrap.is-host-top {
@@ -2624,13 +2624,44 @@
 .gp-mp-pill-tok {
   line-height: 1;
 }
-.gp-meter-pill .gp-mp-rings {
+.gp-meter-pill .gp-mp-quotas {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 7px;
   margin-left: 1px;
-  padding-left: 6px;
+  padding-left: 7px;
   border-left: 1px solid var(--gp-mp-border);
+}
+.gp-mp-qchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--gp-mp-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.gp-mp-qchip.is-active {
+  color: var(--gp-mp-fg);
+}
+.gp-mp-qdot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.gp-mp-qkey {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  opacity: 0.78;
+}
+.gp-mp-qpct {
+  font-weight: 500;
+}
+@media (forced-colors: active) {
+  .gp-mp-ring-svg circle:last-child { stroke: CanvasText; }
+  .gp-mp-qdot { forced-color-adjust: none; background: CanvasText !important; }
 }
 .gp-meter-pop {
   position: absolute;
@@ -2882,7 +2913,8 @@
 }
 .gp-mp-qrings {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   align-items: center;
 }
 .gp-mp-qring {
@@ -2893,6 +2925,11 @@
   font-weight: 500;
   color: var(--gp-mp-fg);
   font-variant-numeric: tabular-nums;
+}
+.gp-mp-qlbl {
+  color: var(--gp-mp-fg-muted);
+  font-weight: 500;
+  margin-right: 1px;
 }
 
 .gp-mp-hint {
