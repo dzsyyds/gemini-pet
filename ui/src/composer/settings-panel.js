@@ -222,6 +222,7 @@ export function createSettingsPanel({
     const alertSoundOn = cfg.alertSound !== false;
     const remindSec = Number(cfg.approvalRemindSec ?? 120);
     const ambOn = cfg.ambientAiEnabled !== false;
+    const qcOn = Boolean(cfg.quickChatPill);
     const ambCd = cfg.ambientCooldown || 'normal';
     const ambCap = Number(cfg.ambientDailyCap ?? 80);
     const sceneOn = cfg.sceneAwareness !== false;
@@ -273,7 +274,7 @@ export function createSettingsPanel({
       pr: proto, bu: cp.baseUrl || '', md: cp.model || '', ak: Boolean(cp.apiKeyConfigured),
       af: aff.label || '', fc: facts.map((f) => f.id + ':' + f.text),
       co: Boolean(currentState?.chatOnline), cs: crossOn, bp: bgPlan, as: alertSoundOn, rs: remindSec,
-      am: ambOn, ac: ambCd, ap: ambCap, atd: ambToday, sc: sceneOn, sd: subDlgOn, pc: pendingCnt,
+      am: ambOn, qc: qcOn, ac: ambCd, ap: ambCap, atd: ambToday, sc: sceneOn, sd: subDlgOn, pc: pendingCnt,
     });
     if (sig === lastSettingsSig && sec.childElementCount > 0) return true;
     lastSettingsSig = sig;
@@ -361,6 +362,10 @@ export function createSettingsPanel({
         '<div class="gps-row">' +
           '<div class="gps-label-row"><span class="gps-label">伴随式真 AI</span>' + helpBadgeHtml('点击桌宠、报错连击或长任务收工时主动自然搭话，附一键接茬胶囊') + '</div>' +
           toggleBtnHtml('data-gps-amb-toggle', ambOn, '伴随式真 AI') +
+        '</div>' +
+        '<div class="gps-row">' +
+          '<div class="gps-label-row"><span class="gps-label">常驻随手聊胶囊</span>' + helpBadgeHtml('开启后在桌宠旁常驻「随手聊」入口；关闭时悬停桌宠或按 Alt+G 呼出') + '</div>' +
+          toggleBtnHtml('data-gps-quickchat-toggle', qcOn, '常驻随手聊胶囊') +
         '</div>' +
         '<div class="gps-row">' +
           '<div class="gps-label-row"><span class="gps-label">气泡活跃度</span>' + helpBadgeHtml('控制日常零消耗本地冒泡闲聊频率') + '</div>' +
@@ -730,6 +735,10 @@ export function createSettingsPanel({
     sec.querySelector('[data-gps-amb-toggle]')?.addEventListener('click', (e) => {
       e.stopPropagation();
       patchSetting('ai', { ambientAiEnabled: !ambOn });
+    });
+    sec.querySelector('[data-gps-quickchat-toggle]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      patchSetting('ai', { quickChatPill: !qcOn });
     });
     sec.querySelectorAll('[data-gps-activity]').forEach((btn) => {
       btn.addEventListener('click', (e) => {

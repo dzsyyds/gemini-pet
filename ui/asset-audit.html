@@ -2108,20 +2108,20 @@
   --pet-accent-ring: rgba(143, 162, 255, 0.45);
   --pet-accent-fg: #0f172a;
   position: relative;
-  width: 296px;
+  width: 308px;
   box-sizing: border-box;
-  background: rgba(22, 24, 36, 0.92);
+  background: rgba(22, 24, 36, 0.94);
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   color: #EEF0F8;
   border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 16px;
-  padding: 12px 14px;
+  border-radius: 15px;
+  padding: 11px 12px 12px;
   margin-bottom: 6px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 28px -8px rgba(0, 0, 0, 0.55);
   pointer-events: auto;
   font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
-  z-index: 2;
+  z-index: 4;
 }
 #ag-gemini-pet-dock .gp-chat-head {
   display: flex;
@@ -2156,7 +2156,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#ag-gemini-pet-dock .gp-chat-close {
+#ag-gemini-pet-dock .gp-chat-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+#ag-gemini-pet-dock .gp-chat-icon-btn {
   width: 22px;
   height: 22px;
   display: inline-flex;
@@ -2167,48 +2173,157 @@
   color: #EEF0F8;
   border-radius: 999px;
   padding: 0;
-  font-size: 14px;
   line-height: 1;
-  opacity: 0.45;
+  opacity: 0.48;
   cursor: pointer;
   flex-shrink: 0;
-  transition: opacity 0.15s ease, background 0.15s ease;
+  transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
-#ag-gemini-pet-dock .gp-chat-close:hover {
-  opacity: 0.95;
-  background: rgba(255, 255, 255, 0.08);
+#ag-gemini-pet-dock .gp-chat-icon-btn:hover {
+  opacity: 0.96;
+  background: rgba(255, 255, 255, 0.09);
 }
-#ag-gemini-pet-dock .gp-chat-body {
-  max-height: 136px;
+#ag-gemini-pet-dock .gp-chat-pin.is-pinned {
+  opacity: 1;
+  color: var(--pet-accent);
+  background: var(--pet-accent-soft);
+}
+#ag-gemini-pet-dock .gp-chat-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 184px;
   overflow-y: auto;
-  font-size: 13px;
-  line-height: 1.55;
-  color: #EEF0F8;
-  margin: 10px 0 12px;
+  margin: 9px 0 10px;
+  padding-right: 2px;
   user-select: text;
+}
+#ag-gemini-pet-dock .gp-chat-msg {
+  font-size: 12.5px;
+  line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
 }
-#ag-gemini-pet-dock .gp-chat-q {
+#ag-gemini-pet-dock .gp-chat-msg.is-user {
+  align-self: flex-end;
+  max-width: 84%;
+  padding: 5px 9px;
+  border-radius: 10px 10px 3px 10px;
+  background: var(--pet-accent-soft);
+  border: 1px solid var(--pet-accent-ring);
+  color: #F2F4FB;
   font-size: 12px;
-  color: rgba(226, 232, 248, 0.72);
-  margin-bottom: 6px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
-#ag-gemini-pet-dock .gp-chat-a {
+#ag-gemini-pet-dock .gp-chat-msg.is-model {
+  align-self: flex-start;
+  max-width: 94%;
+  padding: 5px 9px;
+  border-radius: 10px 10px 10px 3px;
+  background: rgba(255, 255, 255, 0.055);
   color: #EEF0F8;
 }
-#ag-gemini-pet-dock .gp-cmd {
-  display: inline-block;
+#ag-gemini-pet-dock .gp-chat-msg.is-seed {
+  align-self: flex-start;
+  max-width: 94%;
+  padding: 5px 9px;
+  border-radius: 9px;
+  border-left: 2px solid var(--pet-accent);
+  background: rgba(255, 255, 255, 0.035);
+  color: rgba(226, 232, 248, 0.86);
+  font-size: 12px;
+}
+#ag-gemini-pet-dock .gp-chat-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  margin: 9px 0 9px;
+}
+#ag-gemini-pet-dock .gp-chat-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(236, 240, 252, 0.86);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-family: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+#ag-gemini-pet-dock .gp-chat-chip:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
+}
+#ag-gemini-pet-dock .gp-chat-chip.is-ctx {
+  flex: 1.35 1 0;
+  background: var(--pet-accent-soft);
+  border-color: var(--pet-accent-ring);
+  color: #F4F6FF;
+}
+#ag-gemini-pet-dock .gp-chat-input-wrap {
+  position: relative;
+}
+#ag-gemini-pet-dock .gp-slash-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  max-height: 176px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 11px;
+  background: rgba(18, 20, 31, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#ag-gemini-pet-dock .gp-slash-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: #EEF0F8;
+  font-size: 12px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+#ag-gemini-pet-dock .gp-slash-item.is-active,
+#ag-gemini-pet-dock .gp-slash-item:hover {
+  background: var(--pet-accent-soft);
+}
+#ag-gemini-pet-dock .gp-slash-cmd {
   font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pet-accent);
+  flex-shrink: 0;
+}
+#ag-gemini-pet-dock .gp-slash-desc {
   font-size: 11px;
-  line-height: 1.3;
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.07);
-  color: rgba(226, 232, 248, 0.82);
+  color: rgba(226, 232, 248, 0.58);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #ag-gemini-pet-dock .gp-chat-form {
   display: flex;
@@ -2268,6 +2383,48 @@
   opacity: 0.45;
   cursor: default;
   transform: none;
+}
+#ag-gemini-pet-dock .gp-chat-fab {
+  position: absolute;
+  right: 84px;
+  bottom: 10px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(22, 24, 36, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(238, 240, 248, 0.9);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.16s ease, transform 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+#ag-gemini-pet-dock:hover .gp-chat-fab:not(.is-always) {
+  opacity: 0.94;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+#ag-gemini-pet-dock .gp-chat-fab.is-always {
+  opacity: 0.88;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+#ag-gemini-pet-dock .gp-chat-fab:hover {
+  opacity: 1;
+  border-color: var(--pet-accent-ring, rgba(143, 162, 255, 0.45));
+  color: #FFFFFF;
 }
 #ag-gemini-pet-dock .gp-stack {
   display: flex;
@@ -3853,7 +4010,7 @@
   <script>
     const FULL_FILES = ["approval-wave.webp","asking.webp","celebrate-confetti.webp","chibi/f0.webp","chibi/f1.webp","chibi/f10.webp","chibi/f11.webp","chibi/f12.webp","chibi/f13.webp","chibi/f14.webp","chibi/f15.webp","chibi/f16.webp","chibi/f17.webp","chibi/f18.webp","chibi/f19.webp","chibi/f2.webp","chibi/f3.webp","chibi/f4.webp","chibi/f5.webp","chibi/f6.webp","chibi/f7.webp","chibi/f8.webp","chibi/f9.webp","coaxed.webp","compact.webp","dangle-1.webp","dangle-2.webp","delegating.webp","dizzy.webp","drink.webp","edge_left_peek.webp","edge_right_peek.webp","float.webp","forgiven.webp","grab-nape-squint.webp","grab-nape.webp","happy.webp","hum.webp","idle-2.webp","idle-3.webp","idle.webp","listening.webp","live-bangs.webp","live-body-blank.webp","live-body.webp","live-ear-l.webp","live-ear-r.webp","live-expr-blink.webp","live-expr-happy.webp","live-expr-sleeping.webp","live-expr-squint.webp","live-expr-surprised.webp","live-expr-thinking.webp","live-tail.webp","loaf.webp","mini.webp","oops.webp","pat.webp","pomodoro-tea.webp","proud.webp","puffed.webp","reading.webp","redhot.webp","rig-body-squint.webp","rig-body.webp","rig-leg-l.webp","rig-leg-r.webp","rig-tail.webp","running.webp","searching.webp","sleeping.webp","stretch.webp","sulk.webp","surprised.webp","thinking.webp","tired.webp","typing-bongo-sheet.webp","typing-bongo.webp","vision-peek.webp","writing.webp","yawn.webp"];
     const COMPACT_SET = new Set(["approval-wave.webp","asking.webp","celebrate-confetti.webp","chibi/f0.webp","chibi/f1.webp","chibi/f10.webp","chibi/f11.webp","chibi/f12.webp","chibi/f13.webp","chibi/f14.webp","chibi/f15.webp","chibi/f16.webp","chibi/f17.webp","chibi/f18.webp","chibi/f19.webp","chibi/f2.webp","chibi/f3.webp","chibi/f4.webp","chibi/f5.webp","chibi/f6.webp","chibi/f7.webp","chibi/f8.webp","chibi/f9.webp","coaxed.webp","compact.webp","dangle-1.webp","dangle-2.webp","delegating.webp","dizzy.webp","drink.webp","edge_right_peek.webp","float.webp","forgiven.webp","grab-nape-squint.webp","grab-nape.webp","happy.webp","hum.webp","idle-2.webp","idle-3.webp","idle.webp","listening.webp","live-bangs.webp","live-body-blank.webp","live-body.webp","live-ear-l.webp","live-ear-r.webp","live-expr-blink.webp","live-expr-happy.webp","live-expr-sleeping.webp","live-expr-squint.webp","live-expr-surprised.webp","live-expr-thinking.webp","live-tail.webp","loaf.webp","oops.webp","pat.webp","pomodoro-tea.webp","proud.webp","puffed.webp","reading.webp","redhot.webp","rig-body-squint.webp","rig-body.webp","rig-leg-l.webp","rig-leg-r.webp","rig-tail.webp","running.webp","searching.webp","sleeping.webp","stretch.webp","sulk.webp","surprised.webp","thinking.webp","tired.webp","typing-bongo.webp","vision-peek.webp","writing.webp","yawn.webp"]);
-    const FILE_ACTIONS = {"idle.webp":["idle","desk:idle"],"hum.webp":["bored","desk:bored"],"sleeping.webp":["sleeping","desk:sleeping"],"thinking.webp":["thinking","desk:thinking"],"reading.webp":["reading","desk:reading"],"typing-bongo.webp":["writing"],"running.webp":["terminal","desk:terminal"],"searching.webp":["searching","browser","desk:searching","desk:browser"],"delegating.webp":["delegating","desk:delegating"],"celebrate-confetti.webp":["celebrating","desk:celebrating"],"happy.webp":["praising","happy","desk:praising","desk:happy"],"asking.webp":["waiting","desk:waiting"],"approval-wave.webp":["waiting_approval","desk:waiting_approval"],"oops.webp":["error","desk:error"],"vision-peek.webp":["vision","desk:vision"],"pomodoro-tea.webp":["pomodoro","desk:pomodoro"],"loaf.webp":["loaf","desk:loaf"],"float.webp":["floating","desk:floating"],"dizzy.webp":["dizzy","desk:dizzy"],"redhot.webp":["redhot","desk:redhot"],"coaxed.webp":["coaxed","desk:coaxed"],"forgiven.webp":["forgiven","desk:forgiven"],"puffed.webp":["puffed","desk:puffed"],"sulk.webp":["sulk","desk:sulk"],"yawn.webp":["yawn","desk:yawn"],"drink.webp":["drink","desk:drink"],"stretch.webp":["stretch","desk:stretch"],"listening.webp":["listening","desk:listening"],"surprised.webp":["surprised","desk:surprised"],"tired.webp":["tired","desk:tired"],"dangle-1.webp":["dangle1","desk:dangle1"],"dangle-2.webp":["dangle2","desk:dangle2"],"proud.webp":["proud","desk:proud"],"pat.webp":["pat","desk:pat"],"writing.webp":["desk:writing","desk:coding","desk:working"],"compact.webp":["desk:compact"],"chibi/f0.webp":["chibi:idle","chibi:waiting"],"chibi/f1.webp":["chibi:celebrating"],"chibi/f16.webp":["chibi:praised"],"chibi/f2.webp":["chibi:sleeping"],"chibi/f4.webp":["chibi:terminal"],"chibi/f7.webp":["chibi:reading"],"chibi/f8.webp":["chibi:thinking"],"chibi/f10.webp":["chibi:writing"],"chibi/f11.webp":["chibi:delegating"],"chibi/f13.webp":["chibi:searching","chibi:browser"],"chibi/f15.webp":["chibi:error"],"chibi/f19.webp":["chibi:loaf"],"idle-2.webp":["idle轮播"],"idle-3.webp":["idle轮播"],"edge_right_peek.webp":["peek"],"rig-body.webp":["drag-rig"],"rig-body-squint.webp":["drag-rig-squint"],"rig-tail.webp":["drag-rig"],"rig-leg-l.webp":["drag-rig"],"rig-leg-r.webp":["drag-rig"]};
+    const FILE_ACTIONS = {"idle.webp":["idle","desk:idle"],"hum.webp":["bored","desk:bored"],"sleeping.webp":["sleeping","desk:sleeping"],"thinking.webp":["thinking","desk:thinking"],"reading.webp":["reading","desk:reading"],"typing-bongo.webp":["writing"],"running.webp":["terminal","desk:terminal"],"searching.webp":["searching","browser","desk:searching","desk:browser"],"delegating.webp":["delegating","desk:delegating"],"celebrate-confetti.webp":["celebrating","desk:celebrating"],"happy.webp":["praising","happy","desk:praising","desk:happy"],"asking.webp":["waiting","desk:waiting"],"approval-wave.webp":["waiting_approval","desk:waiting_approval"],"oops.webp":["error","desk:error"],"vision-peek.webp":["vision","desk:vision"],"pomodoro-tea.webp":["pomodoro","desk:pomodoro"],"loaf.webp":["loaf","desk:loaf"],"float.webp":["floating","desk:floating"],"dizzy.webp":["dizzy","desk:dizzy"],"redhot.webp":["redhot","desk:redhot"],"coaxed.webp":["coaxed","desk:coaxed"],"forgiven.webp":["forgiven","desk:forgiven"],"puffed.webp":["puffed","desk:puffed"],"sulk.webp":["sulk","desk:sulk"],"yawn.webp":["yawn","desk:yawn"],"drink.webp":["drink","desk:drink"],"stretch.webp":["stretch","desk:stretch"],"listening.webp":["listening","desk:listening"],"surprised.webp":["surprised","desk:surprised"],"tired.webp":["tired","desk:tired"],"dangle-1.webp":["dangle1","desk:dangle1"],"dangle-2.webp":["dangle2","desk:dangle2"],"proud.webp":["proud","desk:proud"],"pat.webp":["pat","desk:pat"],"writing.webp":["desk:writing","desk:coding","desk:working"],"compact.webp":["desk:compact"],"grab-nape-squint.webp":["desk:grab_nape"],"chibi/f0.webp":["chibi:idle","chibi:waiting"],"chibi/f1.webp":["chibi:celebrating"],"chibi/f16.webp":["chibi:praised"],"chibi/f2.webp":["chibi:sleeping"],"chibi/f4.webp":["chibi:terminal"],"chibi/f7.webp":["chibi:reading"],"chibi/f8.webp":["chibi:thinking"],"chibi/f10.webp":["chibi:writing"],"chibi/f11.webp":["chibi:delegating"],"chibi/f13.webp":["chibi:searching","chibi:browser"],"chibi/f15.webp":["chibi:error"],"chibi/f19.webp":["chibi:loaf"],"idle-2.webp":["idle轮播"],"idle-3.webp":["idle轮播"],"edge_right_peek.webp":["peek"],"rig-body.webp":["drag-rig"],"rig-body-squint.webp":["drag-rig-squint"],"rig-tail.webp":["drag-rig"],"rig-leg-l.webp":["drag-rig"],"rig-leg-r.webp":["drag-rig"]};
     const ORPHAN_SET = new Set(["compact.webp","edge_left_peek.webp","mini.webp","writing.webp","chibi/f3.webp","chibi/f5.webp","chibi/f6.webp","chibi/f9.webp","chibi/f12.webp","chibi/f14.webp"]);
     const ACTIONS = [{"id":"idle","label":"待机摸鱼","sprite":"idle.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"bored","label":"无聊晃悠","sprite":"hum.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"sleeping","label":"打盹休眠","sprite":"sleeping.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"thinking","label":"思考规划","sprite":"thinking.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"reading","label":"阅读资料","sprite":"reading.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"writing","label":"编写代码","sprite":"typing-bongo.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"terminal","label":"运行终端","sprite":"running.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"searching","label":"联网检索","sprite":"searching.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"browser","label":"操控网页","sprite":"searching.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"delegating","label":"指挥子代理","sprite":"delegating.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"celebrating","label":"庆祝胜利","sprite":"celebrate-confetti.webp","cls":"gp-happy","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"praising","label":"摸头夸夸","sprite":"happy.webp","cls":"gp-praising","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"waiting","label":"等你回应","sprite":"asking.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"waiting_approval","label":"等待审批","sprite":"approval-wave.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"error","label":"遇到异常","sprite":"oops.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"vision","label":"看屏幕中","sprite":"vision-peek.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"pomodoro","label":"喝茶休息","sprite":"pomodoro-tea.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"loaf","label":"趴着小憩","sprite":"loaf.webp","cls":"gp-loaf","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"floating","label":"反重力浮空","sprite":"float.webp","cls":"gp-floating","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"dizzy","label":"晕头转向","sprite":"dizzy.webp","cls":"gp-dizzy","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"redhot","label":"炸毛红温","sprite":"redhot.webp","cls":"gp-dizzy","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"coaxed","label":"顺毛哄好","sprite":"coaxed.webp","cls":"gp-happy","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"forgiven","label":"勉强原谅","sprite":"forgiven.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":true},{"id":"puffed","label":"鼓脸傲娇","sprite":"puffed.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"sulk","label":"委屈撇嘴","sprite":"sulk.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":true},{"id":"yawn","label":"犯困打哈欠","sprite":"yawn.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"drink","label":"喝水充能","sprite":"drink.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"stretch","label":"伸懒腰中","sprite":"stretch.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"listening","label":"认真聆听","sprite":"listening.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"surprised","label":"吓了一跳","sprite":"surprised.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"tired","label":"电量告急","sprite":"tired.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"dangle1","label":"dangle1","sprite":"dangle-1.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":true},{"id":"dangle2","label":"dangle2","sprite":"dangle-2.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":true},{"id":"happy","label":"开心雀跃","sprite":"happy.webp","cls":"gp-happy","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"proud","label":"得意洋洋","sprite":"proud.webp","cls":"","pat":false,"inDesktopMap":true,"noTrigger":false},{"id":"pat","label":"pat","sprite":"pat.webp","cls":"gp-happy","pat":true,"inDesktopMap":true,"noTrigger":false},{"id":"walking","label":"巡逻散步 (walk)","sprite":"running.webp","cls":"gp-walking","walk":true,"inDesktopMap":true,"noTrigger":false},{"id":"land","label":"落地回弹 (land)","sprite":"idle.webp","cls":"gp-land","forceLoop":true,"inDesktopMap":true,"noTrigger":false},{"id":"rig-drag","label":"拖拽分体骨骼","sprite":"rig-body.webp","cls":"gp-dragged","isRig":true,"inDesktopMap":true,"noTrigger":false},{"id":"peeking","label":"贴边偷看 (peek)","sprite":"edge_right_peek.webp","cls":"","inDesktopMap":true,"noTrigger":false},{"id":"writing-raw","label":"孤立资源 writing.webp","sprite":"writing.webp","cls":"","inDesktopMap":false,"noTrigger":true}];
 

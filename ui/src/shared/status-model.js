@@ -87,6 +87,7 @@ export const MAIN_SPRITE_MAP = {
   pomodoro: 'pomodoro-tea.webp',
   pat: 'pat.webp',
   compact: 'compact.webp',
+  grab_nape: 'grab-nape-squint.webp',
   dangle1: 'dangle-1.webp',
   dangle2: 'dangle-2.webp',
 };

@@ -118,6 +118,7 @@ const DEFAULT_SETTINGS = {
   alertSound: true,      // 跨对话待确认提示音
   approvalRemindSec: 120, // 审批未处理二次轻催间隔秒数 (0=不重催)
   ambientAiEnabled: true, // 零输入伴随式真 AI 主动搭话总开关
+  quickChatPill: false, // 输入框旁常驻极简「随手聊」胶囊入口
   ambientCooldown: 'normal', // 主动搭话冷却档位 ('quiet' | 'normal' | 'lively')
   ambientDailyCap: 80,   // 每日主动 LLM 调用上限 (0=不限)
   sceneAwareness: true,  // Windows 前台场景与 AFK 回归感知
@@ -1333,6 +1334,9 @@ async function applySettingsPatch(body = {}) {
   if (typeof body.ambientAiEnabled === 'boolean') {
     settings.ambientAiEnabled = body.ambientAiEnabled;
   }
+  if (typeof body.quickChatPill === 'boolean') {
+    settings.quickChatPill = body.quickChatPill;
+  }
   if (['quiet', 'normal', 'lively'].includes(body.ambientCooldown)) {
     settings.ambientCooldown = body.ambientCooldown;
   }
@@ -1906,6 +1910,40 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
         } else if (cmd.type === 'clearConversations') {
           chatBrain.store.clearAll();
           broadcastState();
+        } else if (cmd.type === 'chatHistory') {
+          let session = cmd.sessionId ? chatBrain.store.get(cmd.sessionId) : null;
+          if (!session) {
+            const list = chatBrain.store.list();
+            if (list.length) session = chatBrain.store.get(list[0].id);
+          }
+          const messages = Array.isArray(session?.messages)
+            ? session.messages.slice(-6).map((m) => ({
+                role: m.role === 'user' ? 'user' : 'model',
+                text: String(m.text || ''),
+                mood: m.mood || '',
+                ts: m.ts || 0,
+              }))
+            : [];
+          try {
+            composerBridge?.pushChatEvent({
+              type: 'chatHistory',
+              sessionId: session?.id || '',
+              messages,
+            });
+          } catch {}
+        } else if (cmd.type === 'chatReset') {
+          const prev = activeChatControllers.get('cdp');
+          if (prev) { try { prev.abort(); } catch {} activeChatControllers.delete('cdp'); }
+          const fresh = chatBrain.store.create();
+          broadcastState();
+          try {
+            composerBridge?.pushChatEvent({
+              type: 'chatHistory',
+              sessionId: fresh.id,
+              messages: [],
+              reset: true,
+            });
+          } catch {}
         } else if (cmd.type === 'chatAbort') {
           const prev = activeChatControllers.get('cdp');
           if (prev) { try { prev.abort(); } catch {} activeChatControllers.delete('cdp'); }

@@ -1262,20 +1262,20 @@ ${BUBBLE_THEME_CSS}
   --pet-accent-ring: rgba(143, 162, 255, 0.45);
   --pet-accent-fg: #0f172a;
   position: relative;
-  width: 296px;
+  width: 308px;
   box-sizing: border-box;
-  background: rgba(22, 24, 36, 0.92);
+  background: rgba(22, 24, 36, 0.94);
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   color: #EEF0F8;
   border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 16px;
-  padding: 12px 14px;
+  border-radius: 15px;
+  padding: 11px 12px 12px;
   margin-bottom: 6px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 28px -8px rgba(0, 0, 0, 0.55);
   pointer-events: auto;
   font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
-  z-index: 2;
+  z-index: 4;
 }
 #ag-gemini-pet-dock .gp-chat-head {
   display: flex;
@@ -1310,7 +1310,13 @@ ${BUBBLE_THEME_CSS}
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#ag-gemini-pet-dock .gp-chat-close {
+#ag-gemini-pet-dock .gp-chat-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+#ag-gemini-pet-dock .gp-chat-icon-btn {
   width: 22px;
   height: 22px;
   display: inline-flex;
@@ -1321,48 +1327,157 @@ ${BUBBLE_THEME_CSS}
   color: #EEF0F8;
   border-radius: 999px;
   padding: 0;
-  font-size: 14px;
   line-height: 1;
-  opacity: 0.45;
+  opacity: 0.48;
   cursor: pointer;
   flex-shrink: 0;
-  transition: opacity 0.15s ease, background 0.15s ease;
+  transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
-#ag-gemini-pet-dock .gp-chat-close:hover {
-  opacity: 0.95;
-  background: rgba(255, 255, 255, 0.08);
+#ag-gemini-pet-dock .gp-chat-icon-btn:hover {
+  opacity: 0.96;
+  background: rgba(255, 255, 255, 0.09);
 }
-#ag-gemini-pet-dock .gp-chat-body {
-  max-height: 136px;
+#ag-gemini-pet-dock .gp-chat-pin.is-pinned {
+  opacity: 1;
+  color: var(--pet-accent);
+  background: var(--pet-accent-soft);
+}
+#ag-gemini-pet-dock .gp-chat-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 184px;
   overflow-y: auto;
-  font-size: 13px;
-  line-height: 1.55;
-  color: #EEF0F8;
-  margin: 10px 0 12px;
+  margin: 9px 0 10px;
+  padding-right: 2px;
   user-select: text;
+}
+#ag-gemini-pet-dock .gp-chat-msg {
+  font-size: 12.5px;
+  line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
 }
-#ag-gemini-pet-dock .gp-chat-q {
+#ag-gemini-pet-dock .gp-chat-msg.is-user {
+  align-self: flex-end;
+  max-width: 84%;
+  padding: 5px 9px;
+  border-radius: 10px 10px 3px 10px;
+  background: var(--pet-accent-soft);
+  border: 1px solid var(--pet-accent-ring);
+  color: #F2F4FB;
   font-size: 12px;
-  color: rgba(226, 232, 248, 0.72);
-  margin-bottom: 6px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
-#ag-gemini-pet-dock .gp-chat-a {
+#ag-gemini-pet-dock .gp-chat-msg.is-model {
+  align-self: flex-start;
+  max-width: 94%;
+  padding: 5px 9px;
+  border-radius: 10px 10px 10px 3px;
+  background: rgba(255, 255, 255, 0.055);
   color: #EEF0F8;
 }
-#ag-gemini-pet-dock .gp-cmd {
-  display: inline-block;
+#ag-gemini-pet-dock .gp-chat-msg.is-seed {
+  align-self: flex-start;
+  max-width: 94%;
+  padding: 5px 9px;
+  border-radius: 9px;
+  border-left: 2px solid var(--pet-accent);
+  background: rgba(255, 255, 255, 0.035);
+  color: rgba(226, 232, 248, 0.86);
+  font-size: 12px;
+}
+#ag-gemini-pet-dock .gp-chat-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  margin: 9px 0 9px;
+}
+#ag-gemini-pet-dock .gp-chat-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(236, 240, 252, 0.86);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-family: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+#ag-gemini-pet-dock .gp-chat-chip:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
+}
+#ag-gemini-pet-dock .gp-chat-chip.is-ctx {
+  flex: 1.35 1 0;
+  background: var(--pet-accent-soft);
+  border-color: var(--pet-accent-ring);
+  color: #F4F6FF;
+}
+#ag-gemini-pet-dock .gp-chat-input-wrap {
+  position: relative;
+}
+#ag-gemini-pet-dock .gp-slash-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  max-height: 176px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 11px;
+  background: rgba(18, 20, 31, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#ag-gemini-pet-dock .gp-slash-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: #EEF0F8;
+  font-size: 12px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+#ag-gemini-pet-dock .gp-slash-item.is-active,
+#ag-gemini-pet-dock .gp-slash-item:hover {
+  background: var(--pet-accent-soft);
+}
+#ag-gemini-pet-dock .gp-slash-cmd {
   font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pet-accent);
+  flex-shrink: 0;
+}
+#ag-gemini-pet-dock .gp-slash-desc {
   font-size: 11px;
-  line-height: 1.3;
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.07);
-  color: rgba(226, 232, 248, 0.82);
+  color: rgba(226, 232, 248, 0.58);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #ag-gemini-pet-dock .gp-chat-form {
   display: flex;
@@ -1422,6 +1537,48 @@ ${BUBBLE_THEME_CSS}
   opacity: 0.45;
   cursor: default;
   transform: none;
+}
+#ag-gemini-pet-dock .gp-chat-fab {
+  position: absolute;
+  right: 84px;
+  bottom: 10px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(22, 24, 36, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(238, 240, 248, 0.9);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.16s ease, transform 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+#ag-gemini-pet-dock:hover .gp-chat-fab:not(.is-always) {
+  opacity: 0.94;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+#ag-gemini-pet-dock .gp-chat-fab.is-always {
+  opacity: 0.88;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+#ag-gemini-pet-dock .gp-chat-fab:hover {
+  opacity: 1;
+  border-color: var(--pet-accent-ring, rgba(143, 162, 255, 0.45));
+  color: #FFFFFF;
 }
 #ag-gemini-pet-dock .gp-stack {
   display: flex;

@@ -247,7 +247,17 @@ async function verifyCdp9000(expectedVersion) {
     const dockEls = document.querySelectorAll('#ag-gemini-pet-dock');
     const liveDockEls = document.querySelectorAll('#ag-gemini-pet-dock[data-gp-live="1"]');
     const cssEls = document.querySelectorAll('#ag-gemini-pet-composer-css');
+    const dock = dockEls[0] || null;
     const mainImg = document.querySelector('#ag-gemini-pet-dock .gp-main > img');
+    let liveRenderErr = null;
+    try {
+      if (pet && typeof pet.setPose === 'function') {
+        pet.setPose(dbg?.manualPose || '');
+      }
+    } catch (e) {
+      liveRenderErr = String(e && e.stack ? e.stack : e);
+    }
+    const postDbg = pet?.getDebugState?.() || dbg || null;
     const rigNodes = ['.gp-rig', '.gp-rig-tail', '.gp-rig-legl', '.gp-rig-legr', '.gp-rig-body']
       .map((sel) => {
         const el = document.querySelector('#ag-gemini-pet-dock ' + sel);
@@ -258,10 +268,16 @@ async function verifyCdp9000(expectedVersion) {
     return {
       title: document.title || '',
       hasPet: Boolean(pet),
-      version: dbg?.version ?? null,
+      version: postDbg?.version ?? null,
+      renderCount: postDbg?.renderCount ?? null,
+      lastRenderError: postDbg?.lastRenderError ?? null,
+      mavatarError: postDbg?.mavatarError ?? null,
+      liveRenderErr,
+      dockRight: dock ? dock.style.right : '',
+      dockBottom: dock ? dock.style.bottom : '',
       dockCount: dockEls.length,
       liveDockCount: liveDockEls.length,
-      debugDockCount: dbg?.dockCount ?? null,
+      debugDockCount: postDbg?.dockCount ?? null,
       cssCount: cssEls.length,
       mainImgOrigin: mainImg ? getComputedStyle(mainImg).transformOrigin : null,
       rigNodes,
@@ -287,6 +303,31 @@ async function verifyCdp9000(expectedVersion) {
     if (probe.cssCount !== 1) {
       throw new Error(
         `Style tag count mismatch on "${probe.title}": #ag-gemini-pet-composer-css count=${probe.cssCount} (expected 1)`
+      );
+    }
+    if (Number(probe.renderCount) < 1) {
+      throw new Error(
+        `Pet never rendered cleanly on "${probe.title}": renderCount=${JSON.stringify(probe.renderCount)}`
+      );
+    }
+    if (probe.lastRenderError) {
+      throw new Error(
+        `Pet reported lastRenderError on "${probe.title}": ${probe.lastRenderError}`
+      );
+    }
+    if (probe.liveRenderErr) {
+      throw new Error(
+        `Pet live render probe threw on "${probe.title}": ${probe.liveRenderErr}`
+      );
+    }
+    if (probe.mavatarError) {
+      throw new Error(
+        `Pet reported mavatarError on "${probe.title}": ${probe.mavatarError}`
+      );
+    }
+    if (!probe.dockRight || !probe.dockBottom) {
+      throw new Error(
+        `Pet dock positioning styles missing on "${probe.title}": right=${JSON.stringify(probe.dockRight)}, bottom=${JSON.stringify(probe.dockBottom)}`
       );
     }
 
@@ -324,6 +365,7 @@ function printSummary({ expectedVersion, health, cdpResults, elapsedMs, passed, 
   console.log(`| desktopRunning    | ${health ? health.desktopRunning : 'N/A'}`);
   console.log(`| attachedPages     | ${health ? health.composerBridge?.attachedPages : 'N/A'}`);
   console.log(`| dockCount / css   | ${first.dockCount ?? 'N/A'} / ${first.cssCount ?? 'N/A'} (targets=${cdpResults.length})`);
+  console.log(`| renderHealth      | count=${first.renderCount ?? 'N/A'}, err=${first.lastRenderError ?? 'null'}, mavatarErr=${first.mavatarError ?? 'null'}`);
   console.log(`| rigOriginStatus   | ${first.rigStatus ?? 'N/A'}`);
   console.log(`| Elapsed           | ${elapsedMs} ms`);
   console.log(`| Verdict           | ${passed ? 'PASS' : 'FAIL'}`);

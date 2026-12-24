@@ -375,7 +375,14 @@ export function createRigPhysics({
       } else {
         render(true);
       }
-    } catch {}
+    } catch (err) {
+      try { console.error('[gemini-pet] rig-physics onUp render failed:', err); } catch {}
+      const fallbackSrc = resolveSprite('idle.webp');
+      if (fallbackSrc) mainImgEl.src = fallbackSrc;
+      dock.classList.remove('gp-no-trans');
+      dock.style.transform = '';
+      dock.style.transition = '';
+    }
 
     if (releasedLift !== 0) {
       const dropMs = Math.round(Math.min(440, Math.max(170, 140 + Math.abs(releasedLift) * 1.3)));

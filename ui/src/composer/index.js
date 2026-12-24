@@ -13,6 +13,7 @@ import { createPixelProps } from './pixel-props.js';
 import { createRigPhysics } from './rig-physics.js';
 import { createSettingsPanel } from './settings-panel.js';
 import { createMeterPanel } from './meter-panel.js';
+import { createChatPopover } from './chat-popover.js';
 import { createMountSentinel } from './mount-sentinel.js';
 import { createHeadAccessoryOverlay } from '../shared/head-accessory-overlay.js';
 import {
@@ -224,50 +225,46 @@ export function mountComposerPet(spritesMap, initialState) {
     stackEl.className = 'gp-stack';
     stackEl.style.display = 'none';
 
-    const SEND_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 13V3.5M8 3.5L3.8 7.7M8 3.5L12.2 7.7" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
-    const chatPopEl = document.createElement('div');
-    chatPopEl.className = 'gp-chat-pop';
-    chatPopEl.style.display = 'none';
-    chatPopEl.innerHTML =
-      '<div class="gp-chat-head">' +
-        '<span class="gp-chat-title"><span class="gp-chat-dot"></span><span class="gp-chat-name">原版猫娘</span><span class="gp-chat-aff"></span></span>' +
-        '<button type="button" class="gp-chat-close" title="收起 (Esc)" aria-label="收起">×</button>' +
-      '</div>' +
-      '<div class="gp-chat-body">点我聊聊近况，或直接输入 <code class="gp-cmd">/pat</code> <code class="gp-cmd">/loaf</code> <code class="gp-cmd">/sleep</code></div>' +
-      '<form class="gp-chat-form">' +
-        '<input class="gp-chat-input" type="text" placeholder="跟 Gemini 娘说点啥..." />' +
-        '<button class="gp-chat-send" type="submit" title="发送" aria-label="发送">' + SEND_ICON_SVG + '</button>' +
-      '</form>';
-    const chatPopNameEl = chatPopEl.querySelector('.gp-chat-name');
-    const chatPopAffEl = chatPopEl.querySelector('.gp-chat-aff');
-    const chatPopBodyEl = chatPopEl.querySelector('.gp-chat-body');
-    const chatPopInputEl = chatPopEl.querySelector('.gp-chat-input');
-    const chatPopFormEl = chatPopEl.querySelector('.gp-chat-form');
-    const chatPopSendEl = chatPopEl.querySelector('.gp-chat-send');
-    for (const evName of ['mousedown', 'click', 'dblclick', 'contextmenu']) {
-      chatPopEl.addEventListener(evName, (e) => { e.stopPropagation(); });
-    }
-    chatPopEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !e.isComposing && chatPopOpen) {
-        e.preventDefault();
-        e.stopPropagation();
-        setChatPopOpen(false);
-      }
+    let currentState = initialState;
+    const chatPop = createChatPopover({
+      getState: () => currentState,
+      sendCmd: (cmd) => sendCmd(cmd),
+      isAlive,
+      ignoreOutsideEls: [toastEl],
+      onOpenChange(isOpen) {
+        if (isOpen) {
+          sound.unlock();
+          syncChatPopAccent();
+        } else if (!chatPop.isWaiting()) {
+          setAiMoodState('', '', 0);
+        }
+        render(true);
+      },
+      onBeforeSend() {
+        sound.unlock();
+        if (walkingDir !== 0) {
+          if (walkStepTimer) { clearInterval(walkStepTimer); walkStepTimer = null; }
+          if (walkFinishTimer) { clearTimeout(walkFinishTimer); walkFinishTimer = null; }
+          walkingDir = 0;
+          dock.style.transition = '';
+          dock.style.transform = '';
+        }
+        if (aiMoodTimer) { clearTimeout(aiMoodTimer); aiMoodTimer = null; }
+        aiMood = '';
+        aiMoodText = '';
+        aiMoodUntil = 0;
+      },
+      onMoodState: (mood, text, ms) => setAiMoodState(mood, text, ms),
+      onSound: (name) => sound.play(name),
+      onRender: (f) => render(f),
     });
 
     function syncChatPopAccent() {
       const sk = currentState?.settings?.skin || 'default';
-      const tok = applySkinTokens(chatPopEl, sk, false);
+      const tok = chatPop.syncAccent(sk);
       dock.style.setProperty('--pet-accent', tok.accent);
       toastEl.style.setProperty('--pet-accent', tok.accent);
     }
-    function syncSendReady() {
-      if (!chatPopSendEl) return;
-      const ready = Boolean(String(chatPopInputEl?.value || '').trim()) && !chatWaiting;
-      chatPopSendEl.classList.toggle('is-ready', ready);
-    }
-    chatPopInputEl?.addEventListener('input', syncSendReady);
 
     const fxEl = document.createElement('span');
     fxEl.className = 'gp-fx';
@@ -382,7 +379,8 @@ export function mountComposerPet(spritesMap, initialState) {
     stageEl.appendChild(mainEl);
     dock.appendChild(sentinelEl);
     dock.appendChild(stackEl);
-    dock.appendChild(chatPopEl);
+    dock.appendChild(chatPop.el);
+    dock.appendChild(chatPop.fabEl);
     dock.appendChild(toastEl);
     dock.appendChild(stageEl);
 
@@ -433,13 +431,7 @@ export function mountComposerPet(spritesMap, initialState) {
     });
     const seenConfs = new Map();
     const approvalGuardState = createApprovalClickGuardState();
-    let currentState = initialState;
     const sound = createSoundSynth({ isEnabled: () => currentState?.settings?.soundEnabled !== false });
-    let chatPopOpen = false;
-    let chatSessionId = '';
-    let chatReqId = '';
-    let chatWaiting = false;
-    let chatStreamBuf = '';
     let lastAmbient = { lastLine: '', lastPose: '' };
     let headpatUntil = 0;
     let headpatTimer = null;
@@ -464,6 +456,8 @@ export function mountComposerPet(spritesMap, initialState) {
     let seenOnlineGreeting = false;
     let flipLeft = false;
     let lastRenderSig = '';
+    let renderCount = 0;
+    let lastRenderError = null;
     let currentAnchor = null;
     let boundInputBox = null;
     let keyBurstTimes = [];
@@ -501,7 +495,7 @@ export function mountComposerPet(spritesMap, initialState) {
     }
 
     function isAiBusyNow(now = Date.now()) {
-      return Boolean(chatWaiting || (aiMood && now < aiMoodUntil));
+      return Boolean(chatPop.isWaiting() || (aiMood && now < aiMoodUntil));
     }
 
     function setAiMoodState(mood, text, durationMs = 6500) {
@@ -624,24 +618,6 @@ export function mountComposerPet(spritesMap, initialState) {
       }
     }
 
-    function setChatPopOpen(nextOpen) {
-      chatPopOpen = Boolean(nextOpen);
-      chatPopEl.style.display = chatPopOpen ? '' : 'none';
-      if (chatPopOpen) {
-        sound.unlock();
-        syncChatPopAccent();
-        const aff = currentState?.affinity?.label || '';
-        const preset = (currentState?.tonePresets || []).find((p) => p.id === (currentState?.settings?.tonePreset || 'catgirl'));
-        if (chatPopNameEl) chatPopNameEl.textContent = preset?.label || 'Gemini 娘';
-        if (chatPopAffEl) chatPopAffEl.textContent = aff;
-        syncSendReady();
-        setTimeout(() => { try { chatPopInputEl?.focus(); } catch {} }, 20);
-      } else if (!chatWaiting) {
-        setAiMoodState('', '', 0);
-      }
-      render(true);
-    }
-
     let toastDownPt = null;
     toastEl.addEventListener('mousedown', (e) => {
       e.stopPropagation();
@@ -659,44 +635,9 @@ export function mountComposerPet(spritesMap, initialState) {
         celebrationCtrl.dismiss();
         return;
       }
-      setChatPopOpen(!chatPopOpen);
-    });
-    chatPopEl.addEventListener('mousedown', (e) => e.stopPropagation());
-    chatPopEl.addEventListener('click', (e) => e.stopPropagation());
-    chatPopEl.querySelector('.gp-chat-close')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setChatPopOpen(false);
-    });
-    chatPopFormEl?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const val = String(chatPopInputEl?.value || '').trim();
-      if (!val || chatWaiting) return;
-      sound.unlock();
-      chatWaiting = true;
-      chatStreamBuf = '';
-      if (walkingDir !== 0) {
-        if (walkStepTimer) { clearInterval(walkStepTimer); walkStepTimer = null; }
-        if (walkFinishTimer) { clearTimeout(walkFinishTimer); walkFinishTimer = null; }
-        walkingDir = 0;
-        dock.style.transition = '';
-        dock.style.transform = '';
-      }
-      if (aiMoodTimer) { clearTimeout(aiMoodTimer); aiMoodTimer = null; }
-      aiMood = '';
-      aiMoodText = '';
-      aiMoodUntil = 0;
-      if (chatPopSendEl) chatPopSendEl.disabled = true;
-      if (chatPopBodyEl) {
-        chatPopBodyEl.innerHTML =
-          '<div class="gp-chat-q">我: ' + esc(val) + '</div>' +
-          '<div class="gp-chat-a" data-gp-stream="1">…</div>';
-        chatPopBodyEl.scrollTop = chatPopBodyEl.scrollHeight;
-      }
-      if (chatPopInputEl) chatPopInputEl.value = '';
-      syncSendReady();
-      render(true);
-      sendCmd({ type: 'chatSend', sessionId: chatSessionId || undefined, message: val });
+      const seedLine = String(toastTxtEl.getAttribute('data-raw-msg') || '').trim();
+      if (chatPop.isOpen()) chatPop.close();
+      else chatPop.open({ seedLine });
     });
 
     rigPhysics = createRigPhysics({
@@ -942,6 +883,7 @@ export function mountComposerPet(spritesMap, initialState) {
 
     function render(force) {
       if (!ensureMounted() || !currentState) return;
+      try {
       const cfg = currentState.settings || {};
       const shouldShow = cfg.displayMode !== 'desktop';
       dock.setAttribute('data-hidden', shouldShow ? '0' : '1');
@@ -966,7 +908,7 @@ export function mountComposerPet(spritesMap, initialState) {
           setTempReaction('compact', currentState.compactEvent.summary || '上下文已自动压缩瘦身', 3000, '');
         }
       }
-      const activeAmbient = ambRaw && !topApprovalConf && !chatPopOpen && !isAiActive && !isBusyWorking ? ambRaw : null;
+      const activeAmbient = ambRaw && !topApprovalConf && !chatPop.isOpen() && !isAiActive && !isBusyWorking ? ambRaw : null;
       if (activeAmbient && activeAmbient.id !== lastAmbientBubbleId) {
         lastAmbientBubbleId = activeAmbient.id;
         clearTransientTimer();
@@ -1035,7 +977,7 @@ export function mountComposerPet(spritesMap, initialState) {
         displayLine = topApprovalConf.summary || main.actionText || '有后台对话正在等 Allow/Reject 确认喵！';
         fxChar = '⏳';
       } else if (isAiActive) {
-        if (chatWaiting) {
+        if (chatPop.isWaiting()) {
           poseKey = 'thinking';
           displayLine = '认真思考回复中…';
           fxChar = '💭';
@@ -1112,9 +1054,10 @@ export function mountComposerPet(spritesMap, initialState) {
         pp: cfg.pixelProps === true,
         mp: manualPose, dr: dragging && dragMoved, lf: customLiftPx > 28,
         wl: walkingDir, lb: isLanding, pj: pokeJellyUntil > now, fl: flipLeft, ap: animPhase,
-        pc: confKeyList, cpo: chatPopOpen, ab: activeAmbient ? activeAmbient.id : '',
+        pc: confKeyList, cpo: chatPop.isOpen(), ab: activeAmbient ? activeAmbient.id : '',
         cb: celebrateBubble.visible ? `${celebrateBubble.turnId}:${celebrateBubble.text}` : '',
-        cw: chatWaiting, am: aiMood, au: aiMoodUntil > now, sn: sentinelUiSig,
+        cw: chatPop.isWaiting(), am: aiMood, au: aiMoodUntil > now, sn: sentinelUiSig,
+        qc: Boolean(cfg.quickChatPill),
       });
       if (!force && sig === lastRenderSig) return;
       lastRenderSig = sig;
@@ -1386,7 +1329,8 @@ export function mountComposerPet(spritesMap, initialState) {
       const isCelebratingReaction = !dragging && !headpat && !hasTemp && celebrateBubble.visible;
       const isApprovalWait = !dragging && !headpat && !hasTemp && main.status === 'waiting_approval';
       const showAmbient = Boolean(activeAmbient && !dragging && !headpat && !hasTemp && !isApprovalWait && !isCelebratingReaction);
-      const showToast = !chatPopOpen && ((dragging && dragMoved) || headpat || hasTemp || isPraising || isCelebratingReaction || isApprovalWait || showAmbient);
+      chatPop.syncContext(currentState);
+      const showToast = !chatPop.isOpen() && ((dragging && dragMoved) || headpat || hasTemp || isPraising || isCelebratingReaction || isApprovalWait || showAmbient);
       const toastLine = isPraising && !dragging && !headpat && !hasTemp
         ? (main.praiseLine || '辛苦啦～摸摸头夸奖喵✦')
         : isApprovalWait
@@ -1615,12 +1559,18 @@ export function mountComposerPet(spritesMap, initialState) {
         mainEl.style.transform = '';
         mainEl.style.transformOrigin = '';
       }
+      renderCount++;
+      lastRenderError = null;
+      } catch (err) {
+        lastRenderError = String(err && err.stack ? err.stack : err);
+        throw err;
+      }
     }
 
     const exprTicker = setInterval(() => {
       if (!isAlive()) { destroySelf(); return; }
       const cfg = currentState?.settings || {};
-      if (cfg.displayMode === 'desktop' || rigPhysics.isDragging() || isAiBusyNow() || chatPopOpen || headpatUntil > Date.now() || Date.now() < tempUntil || manualPose) return;
+      if (cfg.displayMode === 'desktop' || rigPhysics.isDragging() || isAiBusyNow() || chatPop.isOpen() || headpatUntil > Date.now() || Date.now() < tempUntil || manualPose) return;
       const st = currentState?.main?.status || 'idle';
       if (st === 'idle' || walkingDir !== 0) {
         animPhase++;
@@ -1648,8 +1598,8 @@ export function mountComposerPet(spritesMap, initialState) {
             isDragging: rigPhysics.isDragging(),
             isDropping: landBounceUntil > now,
             isSleeping: main.status === 'sleeping',
-            isChatOpen: chatPopOpen,
-            isWaitingReply: chatWaiting,
+            isChatOpen: chatPop.isOpen(),
+            isWaitingReply: chatPop.isWaiting(),
             isApprovalActive: main.status === 'waiting_approval',
             isAgentBusy: Boolean(main.active && main.status !== 'idle' && main.status !== 'bored'),
             isContextMenuOpen: false,
@@ -1834,6 +1784,7 @@ export function mountComposerPet(spritesMap, initialState) {
       try { if (composerTypingEndTimer) clearTimeout(composerTypingEndTimer); } catch {}
       try { composerBongoCtrl.stop(); } catch {}
       try { composerMeterPanel.destroy(); } catch {}
+      try { chatPop.destroy(); } catch {}
       try { mavatarCtrl.destroy(); } catch {}
       try { celebrationCtrl.dispose(); } catch {}
       try { sentinel.destroy(); } catch {}
@@ -1898,48 +1849,7 @@ export function mountComposerPet(spritesMap, initialState) {
         if (!isAlive() || !ev || typeof ev !== 'object') return;
         if (composerMeterPanel.handleEvent(ev)) return;
         if (settingsPanel?.handleEvent?.(ev)) return;
-        if (ev.type === 'start') {
-          if (!chatSessionId && ev.sessionId) chatSessionId = ev.sessionId;
-          if (ev.requestId) chatReqId = ev.requestId;
-          return;
-        }
-        if (ev.sessionId && chatSessionId && ev.sessionId !== chatSessionId) return;
-        if (ev.requestId && chatReqId && ev.requestId !== chatReqId) return;
-        if (ev.type === 'mood' && ev.mood) {
-          setAiMoodState(ev.mood, chatStreamBuf || '…', 6500);
-          sound.play(ev.mood === 'redhot' || ev.mood === 'puffed' ? 'ANGRY' : 'CHIME');
-        } else if (ev.type === 'delta' && ev.text) {
-          chatStreamBuf += ev.text;
-          if (chatPopBodyEl) {
-            const streamEl = chatPopBodyEl.querySelector('[data-gp-stream="1"]');
-            if (streamEl) streamEl.textContent = chatStreamBuf;
-            else chatPopBodyEl.textContent = chatStreamBuf;
-            chatPopBodyEl.scrollTop = chatPopBodyEl.scrollHeight;
-          }
-        } else if (ev.type === 'done') {
-          chatWaiting = false;
-          if (chatPopSendEl) chatPopSendEl.disabled = false;
-          const finalTxt = String(ev.text || chatStreamBuf || '').trim();
-          if (chatPopBodyEl && finalTxt) {
-            const streamEl = chatPopBodyEl.querySelector('[data-gp-stream="1"]');
-            if (streamEl) streamEl.textContent = finalTxt;
-            else chatPopBodyEl.textContent = finalTxt;
-            chatPopBodyEl.scrollTop = chatPopBodyEl.scrollHeight;
-          }
-          if (ev.mood && finalTxt) setAiMoodState(ev.mood, finalTxt, 5600);
-          else render(true);
-          sound.play('SPARKLE');
-        } else if (ev.type === 'error') {
-          chatWaiting = false;
-          if (chatPopSendEl) chatPopSendEl.disabled = false;
-          if (chatPopBodyEl) {
-            const streamEl = chatPopBodyEl.querySelector('[data-gp-stream="1"]');
-            if (streamEl) streamEl.textContent = '刚刚走神了一下，再说一遍好不好喵~';
-            else chatPopBodyEl.textContent = '刚刚走神了一下，再说一遍好不好喵~';
-            chatPopBodyEl.scrollTop = chatPopBodyEl.scrollHeight;
-          }
-          setAiMoodState('', '', 0);
-        }
+        chatPop.handleEvent(ev);
       },
       getTelemetry() {
         return probePageConfirmationTelemetry();
@@ -1961,6 +1871,8 @@ export function mountComposerPet(spritesMap, initialState) {
           tempMood,
           shakeScore: rigPhysics.getShakeScore(),
           dragging: rigPhysics.isDragging(),
+          renderCount,
+          lastRenderError,
           mavatarReady: mavatarCtrl.isReady(),
           mavatarError: mavatarCtrl.getLastError(),
           quotaInfo,
@@ -1976,6 +1888,7 @@ export function mountComposerPet(spritesMap, initialState) {
     if (isSettingsDialogOpen()) settingsPanel.ensureSettingsMounted();
     return 'mounted';
   } catch (err) {
+    try { destroySelf(); } catch {}
     return 'err:' + String(err && err.stack ? err.stack : err);
   }
 }

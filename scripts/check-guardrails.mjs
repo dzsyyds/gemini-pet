@@ -302,6 +302,29 @@ function checkPowerShellAndWindowsSafety(errors) {
   }
 }
 
+function checkComposerRuntimeSafety(errors) {
+  const indexPath = path.join(PLUGIN_ROOT, 'ui', 'src', 'composer', 'index.js');
+  if (!fs.existsSync(indexPath)) {
+    errors.push('Missing ui/src/composer/index.js.');
+    return;
+  }
+  const indexSrc = fs.readFileSync(indexPath, 'utf8');
+  const staleRefRe = /\b(?:chatWaiting|chatPopEl|chatPopOpen|chatPopBodyEl|chatPopInputEl|chatPopSendEl|chatSessionId|chatReqId|chatStreamBuf|setChatPopOpen)\b/g;
+  let m;
+  while ((m = staleRefRe.exec(indexSrc)) !== null) {
+    const ln = lineNumberAt(indexSrc, m.index);
+    errors.push(
+      `Stale removed inline-chat identifier "${m[0]}" at ui/src/composer/index.js:${ln}. Use chatPop.* API instead.`
+    );
+  }
+  if (!/catch\s*\([^)]*\)\s*\{\s*try\s*\{\s*destroySelf\(\)\s*;?\s*\}\s*catch/.test(indexSrc)) {
+    errors.push('ui/src/composer/index.js mountComposerPet catch block must call destroySelf() to prevent zombie mounts.');
+  }
+  if (!/\brenderCount\b/.test(indexSrc) || !/\blastRenderError\b/.test(indexSrc)) {
+    errors.push('ui/src/composer/index.js must expose renderCount and lastRenderError in getDebugState().');
+  }
+}
+
 async function main() {
   const errors = [];
   const expectedVersion = await checkSingleSourceComposerVersion(errors);
@@ -309,6 +332,7 @@ async function main() {
   checkStyleHotReload(errors);
   checkPlaywrightSseNetworkIdle(errors);
   checkPowerShellAndWindowsSafety(errors);
+  checkComposerRuntimeSafety(errors);
 
   if (errors.length > 0) {
     fail(errors);
