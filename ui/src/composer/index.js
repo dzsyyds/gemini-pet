@@ -1897,6 +1897,7 @@ export function mountComposerPet(spritesMap, initialState) {
       onChatEvent(ev) {
         if (!isAlive() || !ev || typeof ev !== 'object') return;
         if (composerMeterPanel.handleEvent(ev)) return;
+        if (settingsPanel?.handleEvent?.(ev)) return;
         if (ev.type === 'start') {
           if (!chatSessionId && ev.sessionId) chatSessionId = ev.sessionId;
           if (ev.requestId) chatReqId = ev.requestId;

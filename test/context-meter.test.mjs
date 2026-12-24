@@ -313,4 +313,131 @@ describe('integrated context meter, headless LS bridge, notes, and search', () =
     assert.equal(await meter.maybeAutoCompact(convEnabled), false);
     assert.equal(callCount, 2);
   });
+
+  it('supports global default auto-compact policy with per-chat opt-out override', async () => {
+    const tmp = makeTempDir('gp-meter-default-');
+    const inheritedConv = '11111111-aaaa-bbbb-cccc-111111111111';
+    const optedOutConv = '22222222-aaaa-bbbb-cccc-222222222222';
+    const explicitOnConv = '33333333-aaaa-bbbb-cccc-333333333333';
+
+    const meter = createContextMeter({
+      appDataDir: tmp,
+      storePath: path.join(tmp, 'meter.json'),
+      legacySettingsPath: path.join(tmp, 'none.json'),
+    });
+
+    const defRes = meter.updateDefaultConfig({ autoCompactEnabled: true, autoCompactThreshold: 180000 });
+    assert.equal(defRes.ok, true);
+    assert.deepEqual(meter.getDefaultConfig(), { autoCompactEnabled: true, autoCompactThreshold: 180000 });
+
+    const inheritedCfg = meter.getChatConfig(inheritedConv);
+    assert.equal(inheritedCfg.autoCompactEnabled, true);
+    assert.equal(inheritedCfg.autoCompactThreshold, 180000);
+    assert.equal(inheritedCfg.isOverride, false);
+
+    meter.updateChatConfig(optedOutConv, { autoCompactEnabled: false, autoCompactThreshold: 250000 });
+    meter.updateChatConfig(explicitOnConv, { autoCompactEnabled: true, autoCompactThreshold: 120000 });
+
+    const optedOutCfg = meter.getChatConfig(optedOutConv);
+    assert.equal(optedOutCfg.autoCompactEnabled, false);
+    assert.equal(optedOutCfg.isOverride, true);
+
+    const candidates = meter.getAutoCompactCandidates([inheritedConv, optedOutConv, explicitOnConv]);
+    assert.ok(candidates.includes(explicitOnConv));
+    assert.ok(candidates.includes(inheritedConv));
+    assert.ok(!candidates.includes(optedOutConv));
+  });
+
+  it('tracks model name, cache hit %, TTFT/TPS, compaction history, and auto-compact error clearing', async () => {
+    const tmp = makeTempDir('gp-meter-v2-');
+    const convId = '44444444-aaaa-bbbb-cccc-444444444444';
+    const logDir = path.join(tmp, 'brain', convId, '.system_generated', 'logs');
+    fs.mkdirSync(logDir, { recursive: true });
+    const tp = path.join(logDir, 'transcript.jsonl');
+    fs.writeFileSync(tp, [
+      JSON.stringify({
+        stepIndex: 1,
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: '2026-12-24T10:00:00Z',
+        content: '<USER_REQUEST>analyze codebase</USER_REQUEST>',
+      }),
+      JSON.stringify({
+        stepIndex: 2,
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: '2026-12-24T10:00:05Z',
+        model: 'gemini-4-neon-high',
+        input_tokens: 40000,
+        cache_read_tokens: 160000,
+        output_tokens: 500,
+      }),
+      JSON.stringify({
+        stepIndex: 3,
+        type: 'CHECKPOINT',
+        status: 'DONE',
+        created_at: '2026-12-24T10:00:10Z',
+        output_tokens: 24000,
+      }),
+      JSON.stringify({
+        stepIndex: 4,
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: '2026-12-24T10:01:00Z',
+        content: '<USER_REQUEST>continue</USER_REQUEST>',
+      }),
+      JSON.stringify({
+        stepIndex: 5,
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: '2026-12-24T10:01:04Z',
+        model: 'gemini-4-neon-high',
+        input_tokens: 50000,
+        cache_read_tokens: 150000,
+        output_tokens: 400,
+      }),
+    ].join('\n') + '\n', 'utf8');
+
+    let nowMs = 2_000_000;
+    let shouldFail = true;
+    const mockLs = {
+      isConnected: () => true,
+      getLiveStatus: async () => ({ known: true, isRunning: false, hasBgTask: false }),
+      triggerCompact: async () => (shouldFail ? { ok: false, error: 'rpc timeout' } : { ok: true }),
+      triggerUndoCompact: async () => ({ ok: true }),
+    };
+
+    const meter = createContextMeter({
+      appDataDir: tmp,
+      storePath: path.join(tmp, 'meter.json'),
+      legacySettingsPath: path.join(tmp, 'none.json'),
+      lsClient: mockLs,
+      now: () => nowMs,
+    });
+    meter.updateChatConfig(convId, { autoCompactEnabled: true, autoCompactThreshold: 150000 });
+
+    const ctx = await meter.getContext(convId);
+    assert.equal(ctx.modelName, 'gemini-4-neon-high');
+    assert.equal(ctx.cacheHitPct, 75);
+    assert.equal(ctx.lastTurnTtftMs, 4000);
+    assert.equal(ctx.lastTurnTps, 100);
+    assert.equal(ctx.compactions.length, 1);
+    assert.equal(ctx.compactions[0].beforeTokens, 200000);
+    assert.equal(ctx.compactions[0].afterTokens, 24000);
+    assert.equal(ctx.compactions[0].savedTokens, 176000);
+    assert.equal(ctx.totalSavedTokens, 176000);
+
+    // Failed auto-compact surfaces error
+    assert.equal(await meter.maybeAutoCompact(convId), false);
+    const errCtx = await meter.getContext(convId);
+    assert.ok(errCtx.lastAutoCompactError);
+    assert.equal(errCtx.lastAutoCompactError.error, 'rpc timeout');
+
+    // After backoff, successful retry clears error
+    nowMs += 20000;
+    shouldFail = false;
+    assert.equal(await meter.maybeAutoCompact(convId), true);
+    const clearedCtx = await meter.getContext(convId);
+    assert.equal(clearedCtx.lastAutoCompactError, null);
+  });
 });

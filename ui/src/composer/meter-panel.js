@@ -15,6 +15,7 @@ const SVG_SEARCH = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" 
 const SVG_CLOSE = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>';
 const SVG_INFO = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.8"/><path d="M8 7.3v3.5"/><circle cx="8" cy="5.2" r="0.7" fill="currentColor" stroke="none"/></svg>';
 const SVG_PLUS = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>';
+const SVG_ALERT = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l6 11H2l6-11z"/><path d="M8 6.4v3.2"/><circle cx="8" cy="11.3" r="0.65" fill="currentColor" stroke="none"/></svg>';
 
 const BD_COLORS = {
   tools: '#8ab4f8',
@@ -49,6 +50,34 @@ function fmtResetTime(iso) {
   if (h < 24) return m ? `${h}h ${m}m 后重置` : `${h}h 后重置`;
   const d = Math.floor(h / 24);
   return `${d}d ${h % 24}h 后重置`;
+}
+
+function fmtResetShort(iso) {
+  if (!iso) return '';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '';
+  const diffMin = Math.max(0, Math.round((ts - Date.now()) / 60000));
+  if (diffMin < 60) return `${diffMin}m`;
+  const h = Math.floor(diffMin / 60);
+  const m = diffMin % 60;
+  if (h < 24) return m ? `${h}h${m}m` : `${h}h`;
+  const d = Math.floor(h / 24);
+  return `${d}d${h % 24}h`;
+}
+
+function fmtModelName(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  return s
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b([a-z])/g, (m) => m.toUpperCase());
+}
+
+function fmtDurationShort(ms) {
+  const v = Number(ms);
+  if (!Number.isFinite(v) || v <= 0) return '';
+  if (v < 1000) return `${Math.round(v)}ms`;
+  return `${(v / 1000).toFixed(1)}s`;
 }
 
 function meterZoneColor(pct) {
@@ -228,7 +257,7 @@ export const METER_PANEL_CSS = `
   bottom: calc(100% + 10px);
   width: 344px;
   max-width: min(344px, calc(100vw - 24px));
-  max-height: 430px;
+  max-height: min(500px, calc(100vh - 120px));
   display: none;
   flex-direction: column;
   border-radius: 16px;
@@ -472,23 +501,198 @@ export const METER_PANEL_CSS = `
 }
 .gp-mp-qrings {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  align-items: center;
+  flex-direction: column;
+  gap: 5px;
 }
 .gp-mp-qring {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 6px;
   font-size: 11.5px;
   font-weight: 500;
   color: var(--gp-mp-fg);
   font-variant-numeric: tabular-nums;
 }
+.gp-mp-qring-l {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.gp-mp-qreset {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--gp-mp-fg-subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .gp-mp-qlbl {
   color: var(--gp-mp-fg-muted);
   font-weight: 500;
   margin-right: 1px;
+}
+.gp-mp-telemetry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: var(--gp-mp-surface-2);
+  margin-bottom: 11px;
+  font-size: 10.5px;
+  color: var(--gp-mp-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.gp-mp-tel-model {
+  color: var(--gp-mp-fg);
+  font-weight: 600;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gp-mp-tel-sep {
+  opacity: 0.35;
+}
+.gp-mp-tel-item {
+  white-space: nowrap;
+}
+.gp-mp-tel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.gp-mp-tel-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.gp-mp-tel-val {
+  color: var(--gp-mp-fg);
+  font-weight: 500;
+}
+.gp-mp-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(242, 139, 130, 0.12);
+  border: 1px solid rgba(242, 139, 130, 0.34);
+  color: #f28b82;
+  font-size: 11.5px;
+  line-height: 1.4;
+  margin-bottom: 11px;
+}
+.gp-mp-alert-l {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.gp-mp-alert-l svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.gp-mp-alert-txt {
+  word-break: break-word;
+}
+.gp-mp-alert-btn {
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 139, 130, 0.45);
+  background: rgba(242, 139, 130, 0.14);
+  color: inherit;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gp-mp-alert-btn:hover {
+  background: rgba(242, 139, 130, 0.24);
+}
+.gp-mp-history {
+  border-radius: 10px;
+  background: var(--gp-mp-surface-2);
+  margin-bottom: 11px;
+  font-size: 11.5px;
+}
+.gp-mp-history > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  cursor: pointer;
+  color: var(--gp-mp-fg-muted);
+  user-select: none;
+}
+.gp-mp-history > summary::-webkit-details-marker {
+  display: none;
+}
+.gp-mp-history-sum {
+  color: var(--gp-mp-fg);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.gp-mp-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 10px 8px;
+  border-top: 1px solid var(--gp-mp-border-soft);
+  padding-top: 6px;
+}
+.gp-mp-hrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--gp-mp-fg-muted);
+}
+.gp-mp-hsaved {
+  color: #81c995;
+  font-weight: 500;
+}
+.gp-mp-default-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--gp-mp-border-soft);
+  font-size: 11.5px;
+  color: var(--gp-mp-fg-muted);
+}
+.gp-mp-def-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.gp-mp-def-btn {
+  border: 1px solid var(--gp-mp-border);
+  background: transparent;
+  color: var(--gp-mp-primary);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gp-mp-def-btn:hover {
+  background: var(--gp-mp-primary-tonal);
 }
 
 .gp-mp-hint {
@@ -833,10 +1037,20 @@ export function createMeterPanel({ dock, sendCmd, esc, getConversationId }) {
     hasData: false,
     breakdown: { system: 0, summary: 0, tools: 0, replies: 0, user: 0 },
     activeQuotaGroup: '',
+    modelName: '',
+    cacheHitPct: null,
+    lastTurnTtftMs: null,
+    lastTurnTps: null,
+    checkpointCount: 0,
+    compactions: [],
+    totalSavedTokens: 0,
     canUndo: false,
     lsConnected: false,
     autoCompactEnabled: false,
     autoCompactThreshold: 200000,
+    defaultAutoCompactEnabled: false,
+    defaultAutoCompactThreshold: 200000,
+    lastAutoCompactError: null,
     quota: { available: false, gemini: null, other: null },
   };
   let notesCards = [];
@@ -946,10 +1160,12 @@ export function createMeterPanel({ dock, sendCmd, esc, getConversationId }) {
     }
     const items = [];
     if (group.fiveHour) {
-      items.push(`<span class="gp-mp-qring" title="5小时额度 · ${esc(fmtResetTime(group.fiveHour.resetTime))}">${renderProgressRingSvg(group.fiveHour.pct, quotaRingColor(group.fiveHour.pct), 18, 2.2)}<span><span class="gp-mp-qlbl">5h</span> ${group.fiveHour.pct}%</span></span>`);
+      const rShort = fmtResetShort(group.fiveHour.resetTime);
+      items.push(`<span class="gp-mp-qring" title="5小时额度 · ${esc(fmtResetTime(group.fiveHour.resetTime))}"><span class="gp-mp-qring-l">${renderProgressRingSvg(group.fiveHour.pct, quotaRingColor(group.fiveHour.pct), 16, 2.2)}<span><span class="gp-mp-qlbl">5h</span> ${group.fiveHour.pct}%</span></span>${rShort ? `<span class="gp-mp-qreset">${esc(rShort)}</span>` : ''}</span>`);
     }
     if (group.weekly) {
-      items.push(`<span class="gp-mp-qring" title="周额度 · ${esc(fmtResetTime(group.weekly.resetTime))}">${renderProgressRingSvg(group.weekly.pct, quotaRingColor(group.weekly.pct), 18, 2.2)}<span><span class="gp-mp-qlbl">W</span> ${group.weekly.pct}%</span></span>`);
+      const rShort = fmtResetShort(group.weekly.resetTime);
+      items.push(`<span class="gp-mp-qring" title="周额度 · ${esc(fmtResetTime(group.weekly.resetTime))}"><span class="gp-mp-qring-l">${renderProgressRingSvg(group.weekly.pct, quotaRingColor(group.weekly.pct), 16, 2.2)}<span><span class="gp-mp-qlbl">W</span> ${group.weekly.pct}%</span></span>${rShort ? `<span class="gp-mp-qreset">${esc(rShort)}</span>` : ''}</span>`);
     }
     return `<div class="gp-mp-qcard${isActive ? ' is-active' : ''}"><div class="gp-mp-qtitle"><span>${esc(label)}</span>${isActive ? '<span class="gp-mp-qbadge">当前</span>' : ''}</div><div class="gp-mp-qrings">${items.join('')}</div></div>`;
   }
@@ -982,6 +1198,37 @@ export function createMeterPanel({ dock, sendCmd, esc, getConversationId }) {
       barSegsHtml = `<div class="gp-mp-bar-seg" style="width:${pct}%;background:${col}"></div>`;
     }
 
+    const modelLabel = fmtModelName(meter.modelName);
+    const metricParts = [];
+    if (typeof meter.cacheHitPct === 'number' && Number.isFinite(meter.cacheHitPct)) {
+      metricParts.push(`<span class="gp-mp-tel-item">缓存 <span class="gp-mp-tel-val">${meter.cacheHitPct}%</span></span>`);
+    }
+    const ttftStr = fmtDurationShort(meter.lastTurnTtftMs);
+    if (ttftStr) {
+      metricParts.push(`<span class="gp-mp-tel-item">首字 <span class="gp-mp-tel-val">${ttftStr}</span></span>`);
+    }
+    if (typeof meter.lastTurnTps === 'number' && Number.isFinite(meter.lastTurnTps) && meter.lastTurnTps > 0) {
+      metricParts.push(`<span class="gp-mp-tel-item gp-mp-tel-val">${meter.lastTurnTps} tok/s</span>`);
+    }
+    const telemetryHtml = (modelLabel || metricParts.length)
+      ? `<div class="gp-mp-telemetry"><div class="gp-mp-tel-row">${modelLabel ? `<span class="gp-mp-tel-model" title="${esc(meter.modelName)}">${esc(modelLabel)}</span>` : '<span></span>'}${metricParts.length ? `<span class="gp-mp-tel-metrics">${metricParts.join('')}</span>` : ''}</div></div>`
+      : '';
+
+    const errInfo = meter.lastAutoCompactError;
+    const errorHtml = errInfo && errInfo.error
+      ? `<div class="gp-mp-alert"><span class="gp-mp-alert-l">${SVG_ALERT}<span class="gp-mp-alert-txt">自动压缩失败：${esc(errInfo.error)}</span></span><button type="button" class="gp-mp-alert-btn" data-mp-retry-compact ${meter.lsConnected ? '' : 'disabled'}>重试</button></div>`
+      : '';
+
+    const compList = Array.isArray(meter.compactions) ? meter.compactions : [];
+    const totalSaved = Number(meter.totalSavedTokens) || 0;
+    const historyHtml = compList.length
+      ? `<details class="gp-mp-history"><summary><span>压缩记录 (${compList.length})</span><span class="gp-mp-history-sum">累计省 ${fmtTok(totalSaved)}</span></summary><div class="gp-mp-history-list">${compList.slice(0, 5).map((c) => `<div class="gp-mp-hrow"><span>${fmtTok(c.beforeTokens)} → ${fmtTok(c.afterTokens)}</span><span class="gp-mp-hsaved">省 ${fmtTok(c.savedTokens)}</span></div>`).join('')}</div></details>`
+      : '';
+
+    const defEnabled = Boolean(meter.defaultAutoCompactEnabled);
+    const defTh = Number(meter.defaultAutoCompactThreshold) || 200000;
+    const showSetDefBtn = defEnabled && th !== defTh;
+
     const lsNote = !meter.lsConnected
       ? `<div class="gp-mp-hint">${SVG_INFO}<span>重启一次 Antigravity 后将激活实时模型额度环与一键压缩 / 撤销。</span></div>`
       : '';
@@ -1001,6 +1248,7 @@ export function createMeterPanel({ dock, sendCmd, esc, getConversationId }) {
         ${barSegsHtml}
         ${meter.autoCompactEnabled ? `<div class="gp-mp-bar-pin" style="left:${pinPct}%" title="自动压缩阈值 ${fmtTok(th)}"></div>` : ''}
       </div>
+      ${telemetryHtml}
       <div class="gp-mp-legend">
         <div class="gp-mp-leg-item"><span class="gp-mp-leg-l"><span class="gp-mp-leg-dot" style="background:${BD_COLORS.tools}"></span>工具与文件</span><span class="gp-mp-leg-v">${fmtTok(bd.tools)}</span></div>
         <div class="gp-mp-leg-item"><span class="gp-mp-leg-l"><span class="gp-mp-leg-dot" style="background:${BD_COLORS.replies}"></span>模型回复</span><span class="gp-mp-leg-v">${fmtTok(bd.replies)}</span></div>
@@ -1009,7 +1257,9 @@ export function createMeterPanel({ dock, sendCmd, esc, getConversationId }) {
         <div class="gp-mp-leg-item"><span class="gp-mp-leg-l"><span class="gp-mp-leg-dot" style="background:${BD_COLORS.user}"></span>用户输入</span><span class="gp-mp-leg-v">${fmtTok(bd.user)}</span></div>
         <div class="gp-mp-leg-item"><span class="gp-mp-leg-l"><span class="gp-mp-leg-dot" style="background:var(--gp-mp-fg-subtle)"></span>已压缩次数</span><span class="gp-mp-leg-v">${Number(meter.checkpointCount) || 0}</span></div>
       </div>
+      ${errorHtml}
       ${lsNote}
+      ${historyHtml}
       ${q.available ? `<div class="gp-mp-quota">${renderQuotaCard('Gemini', q.gemini, meter.activeQuotaGroup === 'gemini')}${renderQuotaCard('Other', q.other, meter.activeQuotaGroup === 'other')}</div>` : ''}
       <div class="gp-mp-actions">
         <button type="button" class="gp-mp-btn" data-mp-compact ${meter.lsConnected ? '' : 'disabled'}>${SVG_COMPACT}<span>立即压缩</span></button>
@@ -1030,6 +1280,16 @@ export function createMeterPanel({ dock, sendCmd, esc, getConversationId }) {
           <input class="gp-mp-range" type="range" min="10000" max="500000" step="10000" value="${th}" data-mp-th-range aria-label="自动压缩阈值"/>
           <span class="gp-mp-th-val" data-mp-th-val>${fmtTok(th)}</span>
         </div>
+        <div class="gp-mp-default-row">
+          <span class="gp-mp-def-left">
+            <span>新对话默认开启${defEnabled ? ` (${fmtTok(defTh)})` : ''}</span>
+            ${showSetDefBtn ? `<button type="button" class="gp-mp-def-btn" data-mp-set-default-th>设为默认</button>` : ''}
+          </span>
+          <label class="gp-mp-switch" aria-label="新对话默认开启自动压缩">
+            <input type="checkbox" data-mp-default-auto-chk ${defEnabled ? 'checked' : ''}/>
+            <span class="gp-mp-switch-track"></span>
+          </label>
+        </div>
       </div>
       ${statusToast ? `<div class="gp-mp-toast" data-mp-toast>${esc(statusToast)}</div>` : '<div class="gp-mp-toast" data-mp-toast style="display:none"></div>'}
     `;
@@ -1040,6 +1300,12 @@ export function createMeterPanel({ dock, sendCmd, esc, getConversationId }) {
       setStatus('正在发送压缩指令...');
       sendCmd({ type: 'meterCompact', conversationId: currentConvId() });
     });
+    bodyEl.querySelector('[data-mp-retry-compact]')?.addEventListener('click', () => {
+      const el = bodyEl.querySelector('[data-mp-toast]');
+      if (el) el.style.display = '';
+      setStatus('正在重试压缩...');
+      sendCmd({ type: 'meterCompact', conversationId: currentConvId() });
+    });
     bodyEl.querySelector('[data-mp-undo]')?.addEventListener('click', () => {
       const el = bodyEl.querySelector('[data-mp-toast]');
       if (el) el.style.display = '';
@@ -1047,6 +1313,7 @@ export function createMeterPanel({ dock, sendCmd, esc, getConversationId }) {
       sendCmd({ type: 'meterUndoCompact', conversationId: currentConvId() });
     });
     const autoChk = bodyEl.querySelector('[data-mp-auto-chk]');
+    const defAutoChk = bodyEl.querySelector('[data-mp-default-auto-chk]');
     const thRange = bodyEl.querySelector('[data-mp-th-range]');
     const thVal = bodyEl.querySelector('[data-mp-th-val]');
     autoChk?.addEventListener('change', () => {
@@ -1055,6 +1322,31 @@ export function createMeterPanel({ dock, sendCmd, esc, getConversationId }) {
         type: 'meterConfig',
         conversationId: currentConvId(),
         autoCompactEnabled: meter.autoCompactEnabled,
+        autoCompactThreshold: meter.autoCompactThreshold,
+      });
+      renderMeterTab();
+    });
+    defAutoChk?.addEventListener('change', () => {
+      const next = Boolean(defAutoChk.checked);
+      meter.defaultAutoCompactEnabled = next;
+      if (next) meter.defaultAutoCompactThreshold = meter.autoCompactThreshold;
+      sendCmd({
+        type: 'meterConfig',
+        scope: 'default',
+        conversationId: currentConvId(),
+        autoCompactEnabled: next,
+        autoCompactThreshold: meter.autoCompactThreshold,
+      });
+      renderMeterTab();
+    });
+    bodyEl.querySelector('[data-mp-set-default-th]')?.addEventListener('click', () => {
+      meter.defaultAutoCompactEnabled = true;
+      meter.defaultAutoCompactThreshold = meter.autoCompactThreshold;
+      sendCmd({
+        type: 'meterConfig',
+        scope: 'default',
+        conversationId: currentConvId(),
+        autoCompactEnabled: true,
         autoCompactThreshold: meter.autoCompactThreshold,
       });
       renderMeterTab();

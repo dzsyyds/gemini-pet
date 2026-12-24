@@ -39,6 +39,7 @@ import { createLsClient, savePersistedLsCreds } from './ls-bridge.mjs';
 import { createContextMeter, CONTEXT_MAX_TOKENS } from './context-meter.mjs';
 import { createChatNotesStore } from './chat-notes.mjs';
 import { createChatSearcher } from './chat-search.mjs';
+import { sendWebhookMessage } from './webhook.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
@@ -121,7 +122,9 @@ const DEFAULT_SETTINGS = {
   ambientDailyCap: 80,   // 每日主动 LLM 调用上限 (0=不限)
   sceneAwareness: true,  // Windows 前台场景与 AFK 回归感知
   subagentDialogue: true, // Orchestrator 主宠-分身双簧短对白
-  awayWebhookUrl: '',    // 可选离座 Webhook URL (Bark/ntfy 兼容)
+  awayWebhookUrl: '',    // 可选离座 Webhook URL (Bark/ntfy/飞书/钉钉/Telegram/通用)
+  webhookOnAutoCompact: true, // 自动压缩完成时推送 Webhook
+  webhookOnQuotaAlert: true,  // 低额度告急时推送 Webhook
   chatProvider: {
     protocol: 'gemini',  // 'gemini' | 'openai'
     baseUrl: '',
@@ -1067,6 +1070,13 @@ const contextMeter = createContextMeter({
       summary: `上下文达 ${Math.round(tokens / 1000)}K（阈值 ${Math.round(threshold / 1000)}K），已自动压缩`,
       hint: '可在仪表盘一键撤销压缩',
     });
+    if (settings.webhookOnAutoCompact !== false) {
+      notifyAwayWebhook(
+        '上下文已自动压缩',
+        `会话上下文达 ${Math.round(tokens / 1000)}K（阈值 ${Math.round(threshold / 1000)}K），已触发自动压缩。`,
+        { force: true, eventType: 'auto_compact' },
+      );
+    }
   },
   onAutoCompactError: ({ conversationId, tokens, threshold, error }) => {
     console.warn(
@@ -1075,6 +1085,7 @@ const contextMeter = createContextMeter({
       `${Math.round(tokens / 1000)}K/${Math.round(threshold / 1000)}K`,
       error,
     );
+    void refreshMeterSnapshot({ convId: conversationId });
   },
 });
 const chatNotesStore = createChatNotesStore();
@@ -1090,11 +1101,25 @@ let cachedMeterSnapshot = {
   hasData: false,
   breakdown: { system: 0, summary: 0, tools: 0, replies: 0, user: 0 },
   activeQuotaGroup: '',
+  modelName: '',
+  cacheHitPct: null,
+  lastInputTokens: 0,
+  lastCacheReadTokens: 0,
+  lastOutputTokens: 0,
+  lastTurnTtftMs: null,
+  lastTurnTps: null,
+  checkpointCount: 0,
+  compactions: [],
+  totalSavedTokens: 0,
   canUndo: false,
   justCompressed: false,
   lsConnected: lsClient.isConnected(),
   autoCompactEnabled: false,
   autoCompactThreshold: 200000,
+  autoCompactIsOverride: false,
+  defaultAutoCompactEnabled: false,
+  defaultAutoCompactThreshold: 200000,
+  lastAutoCompactError: null,
   quota: { available: false, gemini: null, other: null },
 };
 
@@ -1131,6 +1156,9 @@ function evaluateRealQuotaAlert(quota) {
     if (!lastQuotaAlert.active || lastQuotaAlert.message !== msg) {
       lastQuotaAlert = { active: true, message: msg, updatedAt: Date.now() };
       emitBridgeEvent('quota_alert', { ts: lastQuotaAlert.updatedAt, active: true, message: msg });
+      if (settings.webhookOnQuotaAlert !== false) {
+        notifyAwayWebhook('模型额度告急', msg, { force: true, eventType: 'quota_alert' });
+      }
     }
   }
 }
@@ -1159,7 +1187,7 @@ async function refreshMeterSnapshot({ forceQuota = false, convId = '' } = {}) {
     if (activeId && ctx.autoCompactEnabled && !ctx.isBusy && ctx.turnFinished && !ctx.justCompressed && ctx.tokens >= ctx.autoCompactThreshold) {
       void contextMeter.maybeAutoCompact(activeId);
     }
-    const candidates = contextMeter.getAutoCompactCandidates();
+    const candidates = contextMeter.getAutoCompactCandidates([...conversations.keys()]);
     for (const cid of candidates) {
       if (cid === activeId) continue;
       const bgCtx = await contextMeter.getContext(cid, { includeLive: false });
@@ -1326,6 +1354,12 @@ async function applySettingsPatch(body = {}) {
   if (typeof body.awayWebhookUrl === 'string') {
     const rawUrl = body.awayWebhookUrl.trim().slice(0, 512);
     settings.awayWebhookUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+  }
+  if (typeof body.webhookOnAutoCompact === 'boolean') {
+    settings.webhookOnAutoCompact = body.webhookOnAutoCompact;
+  }
+  if (typeof body.webhookOnQuotaAlert === 'boolean') {
+    settings.webhookOnQuotaAlert = body.webhookOnQuotaAlert;
   }
   if (body.chatProvider && typeof body.chatProvider === 'object') {
     const cp = body.chatProvider;
@@ -1551,17 +1585,15 @@ function resolveTargetApprovals(targetId, primarySessionId, kind = 'approval') {
   }
 }
 
-function notifyAwayWebhook(title, bodyText) {
+function notifyAwayWebhook(title, bodyText, { force = false, eventType = 'away' } = {}) {
   const hookUrl = String(settings.awayWebhookUrl || '').trim();
-  if (!hookUrl || !/^https?:\/\//i.test(hookUrl) || !userPresence.away) return;
-  try {
-    fetch(hookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Title: String(title || 'gemini-pet') },
-      body: JSON.stringify({ title: String(title || 'gemini-pet'), body: String(bodyText || ''), ts: Date.now() }),
-      signal: AbortSignal.timeout(4000),
-    }).catch(() => {});
-  } catch {}
+  if (!hookUrl || !/^https?:\/\//i.test(hookUrl)) return;
+  if (!force && !userPresence.away) return;
+  void sendWebhookMessage(hookUrl, {
+    title: String(title || 'gemini-pet'),
+    body: String(bodyText || ''),
+    eventType,
+  });
 }
 
 async function handleConfirmationAction(id, decision, source = 'desktop') {
@@ -1914,8 +1946,18 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
         } else if (cmd.type === 'meterConfig') {
           setFocusedMeterConvId(cmd.conversationId || '');
           const cid = resolveActiveConvId(cmd.conversationId || '');
-          const res = contextMeter.updateChatConfig(cid, cmd);
+          const res = cmd.scope === 'default'
+            ? contextMeter.updateDefaultConfig(cmd)
+            : contextMeter.updateChatConfig(cid, cmd);
           if (res.ok) await refreshMeterSnapshot({ convId: cid });
+        } else if (cmd.type === 'webhookTest') {
+          const targetUrl = String(cmd.url || settings.awayWebhookUrl || '').trim();
+          const res = await sendWebhookMessage(targetUrl, {
+            title: 'Gemini 娘桌宠 · 测试推送',
+            body: 'Webhook 通知通道已连通。',
+            eventType: 'test',
+          });
+          try { composerBridge?.pushChatEvent({ type: 'webhookTestResult', ...res }); } catch {}
         } else if (cmd.type === 'meterCompact') {
           setFocusedMeterConvId(cmd.conversationId || '');
           const cid = resolveActiveConvId(cmd.conversationId || '');
@@ -2570,10 +2612,25 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && urlPath === '/meter/config') {
     const body = await readBody(req);
     const convId = resolveActiveConvId(body.conversationId || '');
-    const result = contextMeter.updateChatConfig(convId, body);
+    const result = body.scope === 'default'
+      ? contextMeter.updateDefaultConfig(body)
+      : contextMeter.updateChatConfig(convId, body);
     if (result.ok) {
       await refreshMeterSnapshot({ convId });
     }
+    res.writeHead(result.ok ? 200 : 400, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(result));
+    return;
+  }
+
+  if (req.method === 'POST' && urlPath === '/webhook/test') {
+    const body = await readBody(req).catch(() => ({}));
+    const targetUrl = String(body.url || settings.awayWebhookUrl || '').trim();
+    const result = await sendWebhookMessage(targetUrl, {
+      title: 'Gemini 娘桌宠 · 测试推送',
+      body: 'Webhook 通知通道已连通。',
+      eventType: 'test',
+    });
     res.writeHead(result.ok ? 200 : 400, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(result));
     return;

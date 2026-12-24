@@ -58,7 +58,8 @@ irm https://raw.githubusercontent.com/dzsyyds/gemini-pet/main/scripts/install.ps
 
 ### 4. 原生集成上下文仪表盘、额度环、笔记与跨对话搜索（零额外侧边栏）
 - **Google Material 3 悬浮仪表盘**：停靠于输入框左上缘外侧（与右侧桌宠对称呼应），实时展示当前会话的真实 API 上下文用量（`cache_read_tokens + input_tokens`）、5 维彩色分段构成条（工具/回复/系统/摘要/用户）与本轮增量，严格锁定当前标签页路由 `/c/<conversationId>` 防止后台多对话串台。
-- **无头 LS 桥 Sidecar & 智能自动压缩**：通过无 UI Sidecar（`has_web_ui: false`）对接本地 Language Server RPC，实时展示 Gemini / Other 5h 与周额度环，支持一键 `/compact` 压缩、安全撤销压缩，以及按会话独立的智能自动压缩阈值（`10K–500K`，等待本轮回复结束后自动触发）。
+- **无头 LS 桥 Sidecar & 智能自动压缩 v2**：通过无 UI Sidecar（`has_web_ui: false`）对接本地 Language Server RPC，实时展示 Gemini / Other 5h 与周额度环及重置倒计时、当前模型名、前缀缓存命中率、TTFT / TPS 速率与压缩节省历史；支持一键 `/compact` 压缩、安全撤销压缩、失败原因展示与一键重试，以及全局默认 + 按会话独立覆写的智能自动压缩阈值（`10K–500K`，等待本轮回复结束后自动触发）。
+- **多平台远程通知 Webhook**：设置页「提醒」分页内置 Webhook 折叠区（支持 Bark / ntfy / 飞书 / 钉钉 / Telegram / 通用 JSON，含模板快捷填充与一键测试推送），自动走系统代理，可按需推送自动压缩、低额度告急与离座待审批提醒。
 - **会话笔记 & 跨对话即时搜索**：同一弹出面板内集成按会话自动保存的置顶卡片笔记，以及跨最多 500 个历史会话与全部笔记的即时全文检索（含「压缩前」历史标记）。
 
 ### 5. 热插拔皮肤 & 本地安全加固
@@ -74,7 +75,7 @@ git clone https://github.com/dzsyyds/gemini-pet.git "$env:USERPROFILE\.gemini\co
 cd "$env:USERPROFILE\.gemini\config\plugins\gemini-pet"
 npm install
 npm run build   # 构建 ui/app.html、ui/desktop.html 与 ui/composer-bundle.js
-npm test        # 运行 node --test 单元测试（25 套件 / 114 用例）
+npm test        # 运行 node --test 单元测试（26 套件 / 123 用例）
 ```
 
 编译 Windows 桌面悬浮桌宠（需 [.NET 8 SDK](https://dotnet.microsoft.com/download) 与 WebView2 Runtime）：
@@ -118,7 +119,8 @@ dotnet build win32/GeminiPet.csproj -c Release
 | `hub/cdp-composer.mjs` | 多窗口 CDP 注入宿主桥（热更新前端包与页面审批 DOM 遥测） |
 | `hub/transcript-parser.mjs` | `transcript.jsonl` 只读增量解析、Token 汇报与方案待审阅识别 |
 | `hub/ls-bridge.mjs` | 无头 Language Server 桥接客户端（严格回环校验、额度查询、一键压缩/撤销） |
-| `hub/context-meter.mjs` | 实时上下文 Token 计量、5 维构成拆分与按会话智能自动压缩 |
+| `hub/context-meter.mjs` | 实时上下文 Token 计量、5 维构成拆分、模型/缓存/速率遥测、压缩节省历史与全局默认/按会话智能自动压缩 |
+| `hub/webhook.mjs` | 多平台远程通知 Webhook 格式化与代理发送（Bark / ntfy / 飞书 / 钉钉 / Telegram / 通用 JSON） |
 | `hub/chat-notes.mjs` / `chat-search.mjs` | 按会话卡片笔记持久化与跨 500 会话/笔记即时检索 |
 | `sidecars/ls-bridge/` | 无独立侧边栏 UI 的 Headless Sidecar 清单（`has_web_ui: false`） |
 | `ui/src/` | 模块化前端源码（`composer/*`、`shared/*`、`desktop.js`、`avatar.js`、`companion.js`、`sound.js`、`build.mjs`） |

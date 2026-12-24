@@ -99,7 +99,9 @@ export function parseTranscriptLineMetrics(line) {
     : (typeof obj.text === 'string' ? obj.text : (typeof obj.message === 'string' ? obj.message : ''));
   const toolCalls = Array.isArray(obj.toolCalls || obj.tool_calls) ? (obj.toolCalls || obj.tool_calls) : [];
   const hasToolCalls = toolCalls.length > 0;
-  const model = String(obj.model || obj.modelName || obj.metadata?.model || '');
+  const model = String(obj.model || obj.modelName || obj.metadata?.model || '').trim();
+  const parsedCreatedAt = createdAt ? Date.parse(createdAt) : NaN;
+  const createdAtMs = Number.isFinite(parsedCreatedAt) && parsedCreatedAt > 0 ? parsedCreatedAt : 0;
   const usage = extractUsageTokens(obj);
 
   let kind = 'generic';
@@ -121,10 +123,12 @@ export function parseTranscriptLineMetrics(line) {
     status,
     failed: status === 'failed',
     createdAt,
+    createdAtMs,
     contentBytes: Buffer.byteLength(content || '', 'utf8'),
     hasContent: Boolean(content && content.trim().length > 0),
     hasToolCalls,
     isCompactCmd: kind === 'user' && isCompactCmdText(content),
+    model,
     modelGroup: detectModelGroup(model),
     ...usage,
   };
@@ -154,6 +158,18 @@ function createEmptyScan() {
     pendingToolBytes: 0,
     pendingSystemBytes: 0,
     activeQuotaGroup: '',
+    activeModel: '',
+    lastInputTokens: 0,
+    lastCacheReadTokens: 0,
+    lastOutputTokens: 0,
+    cacheHitPct: null,
+    turnStartedAtMs: 0,
+    lastStepAtMs: 0,
+    turnFirstPlannerAtMs: 0,
+    lastTurnTtftMs: null,
+    lastTurnTps: null,
+    compactions: [],
+    totalSavedTokens: 0,
     userMessages: 0,
     modelMessages: 0,
     turnFinished: false,
@@ -185,6 +201,7 @@ function scaleBreakdown(b, targetTotal) {
 export function applyStepMetrics(scan, m) {
   const isUser = m.kind === 'user' && !m.isCompactCmd;
   const isModelReply = m.kind === 'planner' && m.hasContent && !m.hasToolCalls;
+  const prevStepAtMs = scan.lastStepAtMs || 0;
 
   if (m.stepIndex > scan.latestStepIndex) scan.latestStepIndex = m.stepIndex;
 
@@ -199,6 +216,8 @@ export function applyStepMetrics(scan, m) {
     scan.deltaTokens = 0;
     scan.hasDelta = true;
     scan.justCompressed = false;
+    scan.turnStartedAtMs = m.createdAtMs || 0;
+    scan.turnFirstPlannerAtMs = 0;
   } else {
     if (m.failed || m.kind === 'error') scan.compactInFlight = false;
     if (isModelReply) scan.modelMessages += 1;
@@ -217,6 +236,16 @@ export function applyStepMetrics(scan, m) {
 
   if (m.kind === 'checkpoint') {
     const prevTokens = scan.hasContextData ? scan.contextTokens : 0;
+    const savedTokens = Math.max(0, prevTokens - m.outputTokens);
+    scan.totalSavedTokens += savedTokens;
+    scan.compactions.push({
+      stepIndex: m.stepIndex,
+      beforeTokens: prevTokens,
+      afterTokens: m.outputTokens,
+      savedTokens,
+      createdAt: m.createdAt || '',
+    });
+    if (scan.compactions.length > 8) scan.compactions.shift();
     scan.checkpointCount += 1;
     if (m.stepIndex >= scan.lastCheckpointStep) scan.lastCheckpointStep = m.stepIndex;
     scan.undoStepIndex = scan.lastNonCompactStep;
@@ -236,6 +265,10 @@ export function applyStepMetrics(scan, m) {
   } else if (m.kind === 'planner' && m.hasTokens) {
     const total = m.cacheReadTokens + m.inputTokens;
     if (total > 0) {
+      scan.lastInputTokens = m.inputTokens;
+      scan.lastCacheReadTokens = m.cacheReadTokens;
+      scan.lastOutputTokens = m.outputTokens;
+      scan.cacheHitPct = Math.round((m.cacheReadTokens / total) * 100);
       if (scan.sessionBaselineTokens === null) {
         scan.sessionBaselineTokens = scan.hasContextData ? scan.contextTokens : 0;
       }
@@ -287,13 +320,28 @@ export function applyStepMetrics(scan, m) {
       scan.pendingToolBytes = 0;
       scan.pendingSystemBytes = 0;
     }
+    if (scan.turnStartedAtMs > 0 && !scan.turnFirstPlannerAtMs && m.createdAtMs >= scan.turnStartedAtMs) {
+      const ttft = m.createdAtMs - scan.turnStartedAtMs;
+      if (ttft <= 300000) {
+        scan.turnFirstPlannerAtMs = m.createdAtMs;
+        scan.lastTurnTtftMs = ttft;
+      }
+    }
+    if (m.outputTokens >= 20 && prevStepAtMs > 0 && m.createdAtMs > prevStepAtMs) {
+      const durSec = (m.createdAtMs - prevStepAtMs) / 1000;
+      if (durSec >= 1 && durSec <= 600) {
+        scan.lastTurnTps = Math.round((m.outputTokens / durSec) * 10) / 10;
+      }
+    }
   }
 
+  if (m.model) scan.activeModel = m.model;
   if (m.modelGroup) scan.activeQuotaGroup = m.modelGroup;
   if (m.createdAt) {
     if (!scan.firstMessageAt && (isUser || isModelReply)) scan.firstMessageAt = m.createdAt;
     if (isUser || isModelReply || !scan.lastMessageAt) scan.lastMessageAt = m.createdAt;
   }
+  if (m.createdAtMs > 0) scan.lastStepAtMs = m.createdAtMs;
 
   scan.turnFinished = m.kind === 'planner' && m.status === 'done' && !m.hasToolCalls && !m.failed;
   scan.isBusy = !m.failed && (
@@ -317,8 +365,14 @@ export function createContextMeter({
   const scans = new Map();
   const autoCompactLastTriggered = new Map();
   const autoCompactLastFailed = new Map();
+  const autoCompactLastError = new Map();
   const autoCompactInFlight = new Set();
-  let store = { chats: {}, cutoffs: {}, migratedLegacy: false };
+  let store = {
+    defaults: { autoCompactEnabled: false, autoCompactThreshold: DEFAULT_AUTO_COMPACT_THRESHOLD },
+    chats: {},
+    cutoffs: {},
+    migratedLegacy: false,
+  };
 
   function saveStore() {
     try {
@@ -335,7 +389,12 @@ export function createContextMeter({
       if (fs.existsSync(storePath)) {
         const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8'));
         if (parsed && typeof parsed === 'object') {
+          const rawDefaults = parsed.defaults && typeof parsed.defaults === 'object' ? parsed.defaults : {};
           store = {
+            defaults: {
+              autoCompactEnabled: Boolean(rawDefaults.autoCompactEnabled ?? rawDefaults.auto_compact_enabled),
+              autoCompactThreshold: clampThreshold(rawDefaults.autoCompactThreshold ?? rawDefaults.auto_compact_threshold ?? DEFAULT_AUTO_COMPACT_THRESHOLD),
+            },
             chats: parsed.chats && typeof parsed.chats === 'object' ? parsed.chats : {},
             cutoffs: parsed.cutoffs && typeof parsed.cutoffs === 'object' ? parsed.cutoffs : {},
             migratedLegacy: Boolean(parsed.migratedLegacy),
@@ -381,11 +440,41 @@ export function createContextMeter({
     return path.join(appDataDir, 'brain', convId, '.system_generated', 'logs', 'transcript.jsonl');
   }
 
+  function getDefaultConfig() {
+    const raw = store.defaults && typeof store.defaults === 'object' ? store.defaults : {};
+    return {
+      autoCompactEnabled: Boolean(raw.autoCompactEnabled),
+      autoCompactThreshold: clampThreshold(raw.autoCompactThreshold ?? DEFAULT_AUTO_COMPACT_THRESHOLD),
+    };
+  }
+
+  function updateDefaultConfig(patch = {}) {
+    const cur = getDefaultConfig();
+    const next = {
+      autoCompactEnabled: typeof patch.autoCompactEnabled === 'boolean'
+        ? patch.autoCompactEnabled
+        : (typeof patch.auto_compact_enabled === 'boolean' ? patch.auto_compact_enabled : cur.autoCompactEnabled),
+      autoCompactThreshold: patch.autoCompactThreshold !== undefined
+        ? clampThreshold(patch.autoCompactThreshold)
+        : (patch.auto_compact_threshold !== undefined ? clampThreshold(patch.auto_compact_threshold) : cur.autoCompactThreshold),
+    };
+    store.defaults = next;
+    saveStore();
+    return { ok: true, defaults: next };
+  }
+
   function getChatConfig(convId) {
     const raw = isValidConvId(convId) ? store.chats[convId] : null;
+    if (raw && typeof raw === 'object') {
+      return {
+        autoCompactEnabled: Boolean(raw.autoCompactEnabled),
+        autoCompactThreshold: clampThreshold(raw.autoCompactThreshold ?? DEFAULT_AUTO_COMPACT_THRESHOLD),
+        isOverride: true,
+      };
+    }
     return {
-      autoCompactEnabled: Boolean(raw?.autoCompactEnabled),
-      autoCompactThreshold: clampThreshold(raw?.autoCompactThreshold ?? DEFAULT_AUTO_COMPACT_THRESHOLD),
+      ...getDefaultConfig(),
+      isOverride: false,
     };
   }
 
@@ -461,6 +550,7 @@ export function createContextMeter({
   }
 
   async function getContext(convId, { includeLive = true } = {}) {
+    const defCfg = getDefaultConfig();
     const cfg = getChatConfig(convId);
     const scan = scanConversation(convId);
     let isBusy = scan.isBusy;
@@ -471,6 +561,18 @@ export function createContextMeter({
           isBusy = live.isRunning || live.hasBgTask;
         }
       } catch {}
+    }
+
+    let activeErr = null;
+    if (isValidConvId(convId)) {
+      const errRec = autoCompactLastError.get(convId);
+      if (errRec) {
+        if (scan.justCompressed || now() - errRec.ts > 30 * 60 * 1000) {
+          autoCompactLastError.delete(convId);
+        } else {
+          activeErr = { ...errRec };
+        }
+      }
     }
 
     const pct = Math.min(100, Math.round((scan.contextTokens / CONTEXT_MAX_TOKENS) * 100));
@@ -484,7 +586,16 @@ export function createContextMeter({
       hasData: scan.hasContextData,
       breakdown: { ...scan.breakdown },
       activeQuotaGroup: scan.activeQuotaGroup,
+      modelName: scan.activeModel,
+      cacheHitPct: scan.cacheHitPct,
+      lastInputTokens: scan.lastInputTokens,
+      lastCacheReadTokens: scan.lastCacheReadTokens,
+      lastOutputTokens: scan.lastOutputTokens,
+      lastTurnTtftMs: scan.lastTurnTtftMs,
+      lastTurnTps: scan.lastTurnTps,
       checkpointCount: scan.checkpointCount,
+      compactions: [...scan.compactions].reverse(),
+      totalSavedTokens: scan.totalSavedTokens,
       justCompressed: scan.justCompressed,
       canUndo: scan.undoStepIndex !== null && !isBusy,
       undoStepIndex: scan.undoStepIndex,
@@ -495,6 +606,10 @@ export function createContextMeter({
       lsConnected: Boolean(lsClient && lsClient.isConnected()),
       autoCompactEnabled: cfg.autoCompactEnabled,
       autoCompactThreshold: cfg.autoCompactThreshold,
+      autoCompactIsOverride: Boolean(cfg.isOverride),
+      defaultAutoCompactEnabled: defCfg.autoCompactEnabled,
+      defaultAutoCompactThreshold: defCfg.autoCompactThreshold,
+      lastAutoCompactError: activeErr,
     };
   }
 
@@ -508,6 +623,7 @@ export function createContextMeter({
     const res = await lsClient.triggerCompact(convId);
     if (!res.ok) return res;
     autoCompactLastTriggered.set(convId, now());
+    autoCompactLastError.delete(convId);
     return { ok: true };
   }
 
@@ -532,10 +648,20 @@ export function createContextMeter({
     return { ok: true, context: await getContext(convId, { includeLive: false }) };
   }
 
-  function getAutoCompactCandidates() {
+  function getAutoCompactCandidates(extraConvIds = []) {
+    const seen = new Set();
     const out = [];
     for (const [cid, cfg] of Object.entries(store.chats)) {
       if (isValidConvId(cid) && Boolean(cfg?.autoCompactEnabled)) {
+        seen.add(cid);
+        out.push(cid);
+      }
+    }
+    if (getDefaultConfig().autoCompactEnabled && Array.isArray(extraConvIds)) {
+      for (const cid of extraConvIds) {
+        if (!isValidConvId(cid) || seen.has(cid)) continue;
+        if (store.chats[cid] && typeof store.chats[cid] === 'object') continue;
+        seen.add(cid);
         out.push(cid);
       }
     }
@@ -564,13 +690,21 @@ export function createContextMeter({
       if (res.ok) {
         autoCompactLastTriggered.set(convId, now());
         autoCompactLastFailed.delete(convId);
+        autoCompactLastError.delete(convId);
         if (typeof onAutoCompact === 'function') {
           onAutoCompact({ conversationId: convId, tokens: ctx.tokens, threshold: cfg.autoCompactThreshold });
         }
         return true;
       }
-      autoCompactLastFailed.set(convId, now());
+      const failTs = now();
       const errMsg = res.error || 'unknown';
+      autoCompactLastFailed.set(convId, failTs);
+      autoCompactLastError.set(convId, {
+        error: errMsg,
+        ts: failTs,
+        tokens: ctx.tokens,
+        threshold: cfg.autoCompactThreshold,
+      });
       if (typeof onAutoCompactError === 'function') {
         onAutoCompactError({
           conversationId: convId,
@@ -589,6 +723,8 @@ export function createContextMeter({
 
   return {
     getContext,
+    getDefaultConfig,
+    updateDefaultConfig,
     getChatConfig,
     updateChatConfig,
     getAutoCompactCandidates,

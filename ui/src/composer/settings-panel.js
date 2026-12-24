@@ -48,6 +48,25 @@ function formatCompactQuota(quotaInfo) {
 
 const COLLAPSE_STORAGE_KEY = 'gp_settings_collapsed_v1';
 
+const WEBHOOK_TEMPLATE_LIST = [
+  { id: 'bark', label: 'Bark', url: 'https://api.day.app/<KEY>/' },
+  { id: 'ntfy', label: 'ntfy', url: 'https://ntfy.sh/<TOPIC>' },
+  { id: 'feishu', label: '飞书', url: 'https://open.feishu.cn/open-apis/bot/v2/hook/<TOKEN>' },
+  { id: 'dingtalk', label: '钉钉', url: 'https://oapi.dingtalk.com/robot/send?access_token=<TOKEN>' },
+  { id: 'telegram', label: 'Telegram', url: 'https://api.telegram.org/bot<BOT_TOKEN>/sendMessage?chat_id=<CHAT_ID>' },
+];
+
+function detectWebhookLabel(url) {
+  const s = String(url || '').trim().toLowerCase();
+  if (!s) return '未配置';
+  if (s.includes('feishu.cn') || s.includes('larksuite.com')) return '已配置 · 飞书';
+  if (s.includes('dingtalk.com')) return '已配置 · 钉钉';
+  if (s.includes('api.telegram.org')) return '已配置 · Telegram';
+  if (s.includes('api.day.app') || s.includes('/push')) return '已配置 · Bark';
+  if (s.includes('ntfy.')) return '已配置 · ntfy';
+  return '已配置 · 自定义';
+}
+
 function loadCollapsedPref() {
   try {
     const raw = globalThis.localStorage?.getItem?.(COLLAPSE_STORAGE_KEY);
@@ -78,6 +97,9 @@ export function createSettingsPanel({
   let activeTab = 'appearance';
   let isCollapsed = loadCollapsedPref();
   let promptFoldOpen = false;
+  let webhookFoldOpen = false;
+  let webhookTestStatus = '';
+  let webhookTesting = false;
   let modelFoldOpen = false;
   let reportFoldOpen = false;
   let dataFoldOpen = false;
@@ -204,6 +226,13 @@ export function createSettingsPanel({
     const ambCap = Number(cfg.ambientDailyCap ?? 80);
     const sceneOn = cfg.sceneAwareness !== false;
     const subDlgOn = cfg.subagentDialogue !== false;
+    const awayWebhookUrl = cfg.awayWebhookUrl || '';
+    const whAutoCompact = cfg.webhookOnAutoCompact !== false;
+    const whQuota = cfg.webhookOnQuotaAlert !== false;
+    const webhookSummary = detectWebhookLabel(awayWebhookUrl);
+    const webhookTplBtnsHtml = WEBHOOK_TEMPLATE_LIST.map((t) => (
+      '<button type="button" class="gps-ghost-btn" data-gps-wh-tpl="' + esc(t.url) + '" title="填入 ' + esc(t.label) + ' 模板">' + esc(t.label) + '</button>'
+    )).join('');
     const ambStats = currentState?.ambientStats || {};
     const ambToday = Number(ambStats.todayCalls || 0);
     const proto = cp.protocol === 'openai' ? 'openai' : 'gemini';
@@ -233,7 +262,8 @@ export function createSettingsPanel({
     const sig = JSON.stringify({
       tab: activeTab,
       col: isCollapsed,
-      pf: promptFoldOpen, mf: modelFoldOpen, rf: reportFoldOpen, df: dataFoldOpen,
+      pf: promptFoldOpen, wf: webhookFoldOpen, mf: modelFoldOpen, rf: reportFoldOpen, df: dataFoldOpen,
+      whu: awayWebhookUrl, whc: whAutoCompact, whq: whQuota, wht: webhookTestStatus, whg: webhookTesting,
       dm, pm, qa: qaOn, tr: trOn, cmp: cmpOn, stf: staticOn, lt: isLightTheme,
       at: atOn, ts: tsOn, pmo: pomo, sk, ha: headAcc,
       skins: availableSkins.map((x) => x.id + ':' + x.name),
@@ -425,6 +455,30 @@ export function createSettingsPanel({
             '<button type="button" class="gps-btn ' + (pomo === 45 ? 'active' : '') + '" data-gps-pomo="45">45m</button>' +
             '<button type="button" class="gps-btn ' + (pomo === 60 ? 'active' : '') + '" data-gps-pomo="60">60m</button>' +
           '</div>' +
+        '</div>' +
+        '<div class="gps-row">' +
+          '<details class="gps-fold" data-gps-webhook-fold="1"' + (webhookFoldOpen ? ' open' : '') + '>' +
+            '<summary>' +
+              '<span class="gps-label-row"><span class="gps-label">远程通知 Webhook</span>' + helpBadgeHtml('支持 Bark / ntfy / 飞书 / 钉钉 / Telegram / 通用 JSON；自动走系统代理') + '</span>' +
+              '<span class="gps-fold-meta">' + esc(webhookSummary) + '</span>' +
+            '</summary>' +
+            '<div class="gps-fold-body">' +
+              '<div class="gps-inline">' +
+                '<input class="gps-input" style="flex:1;min-width:160px" data-gps-webhook-url="1" placeholder="https://api.day.app/<KEY>/ 或机器人 Webhook URL" value="' + esc(awayWebhookUrl) + '" />' +
+                '<button type="button" class="gps-ghost-btn is-primary" data-gps-save-webhook="1">保存</button>' +
+                '<button type="button" class="gps-ghost-btn" data-gps-test-webhook="1"' + (webhookTesting ? ' disabled' : '') + '>' + (webhookTesting ? '发送中…' : '测试推送') + '</button>' +
+              '</div>' +
+              '<div class="gps-inline" style="flex-wrap:wrap;gap:4px">' + webhookTplBtnsHtml + '</div>' +
+              '<div class="gps-subrow">' +
+                '<span class="gps-label">触发事件</span>' +
+                '<div class="gps-toggle-pair">' +
+                  '<span class="gps-toggle-item"><span>自动压缩</span>' + toggleBtnHtml('data-gps-wh-compact-toggle', whAutoCompact, '自动压缩推送') + '</span>' +
+                  '<span class="gps-toggle-item"><span>低额度</span>' + toggleBtnHtml('data-gps-wh-quota-toggle', whQuota, '低额度预警推送') + '</span>' +
+                '</div>' +
+              '</div>' +
+              '<div class="gps-empty-note" data-gps-webhook-status="1"' + (webhookTestStatus ? '' : ' style="display:none"') + '>' + esc(webhookTestStatus) + '</div>' +
+            '</div>' +
+          '</details>' +
         '</div>';
     } else {
       tabBodyHtml =
@@ -756,6 +810,65 @@ export function createSettingsPanel({
         patchSetting('remind', { pomodoroMin: Number(btn.getAttribute('data-gps-pomo') || 45) });
       });
     });
+    const whFoldEl = sec.querySelector('[data-gps-webhook-fold]');
+    if (whFoldEl) {
+      whFoldEl.addEventListener('toggle', () => {
+        webhookFoldOpen = whFoldEl.open;
+      });
+    }
+    sec.querySelectorAll('[data-gps-wh-tpl]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        webhookFoldOpen = true;
+        const tplUrl = btn.getAttribute('data-gps-wh-tpl') || '';
+        const inp = sec.querySelector('[data-gps-webhook-url]');
+        if (inp) {
+          inp.value = tplUrl;
+          inp.focus();
+        }
+      });
+    });
+    sec.querySelector('[data-gps-save-webhook]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      webhookFoldOpen = true;
+      const val = (sec.querySelector('[data-gps-webhook-url]')?.value || '').trim();
+      if (val && !/^https?:\/\//i.test(val)) {
+        webhookTestStatus = 'URL 需以 http:// 或 https:// 开头';
+        const st = sec.querySelector('[data-gps-webhook-status]');
+        if (st) { st.style.display = ''; st.textContent = webhookTestStatus; }
+        return;
+      }
+      webhookTestStatus = val ? '已保存 Webhook 地址' : '已清除 Webhook 地址';
+      patchSetting('remind', { awayWebhookUrl: val });
+    });
+    sec.querySelector('[data-gps-test-webhook]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      webhookFoldOpen = true;
+      const val = (sec.querySelector('[data-gps-webhook-url]')?.value || '').trim();
+      if (!val || !/^https?:\/\//i.test(val)) {
+        webhookTestStatus = '请先填写有效的 http(s):// Webhook URL';
+        const st = sec.querySelector('[data-gps-webhook-status]');
+        if (st) { st.style.display = ''; st.textContent = webhookTestStatus; }
+        return;
+      }
+      webhookTesting = true;
+      webhookTestStatus = '正在发送测试推送...';
+      sendCmd({ type: 'webhookTest', url: val });
+      const st = sec.querySelector('[data-gps-webhook-status]');
+      if (st) { st.style.display = ''; st.textContent = webhookTestStatus; }
+      const tbtn = sec.querySelector('[data-gps-test-webhook]');
+      if (tbtn) { tbtn.disabled = true; tbtn.textContent = '发送中…'; }
+    });
+    sec.querySelector('[data-gps-wh-compact-toggle]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      webhookFoldOpen = true;
+      patchSetting('remind', { webhookOnAutoCompact: !whAutoCompact });
+    });
+    sec.querySelector('[data-gps-wh-quota-toggle]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      webhookFoldOpen = true;
+      patchSetting('remind', { webhookOnQuotaAlert: !whQuota });
+    });
 
     /* Tab 4: 高级 */
     const foldEl = sec.querySelector('[data-gps-model-fold]');
@@ -869,5 +982,28 @@ export function createSettingsPanel({
     return true;
   }
 
-  return { ensureSettingsMounted };
+  function handleEvent(ev) {
+    if (!ev || ev.type !== 'webhookTestResult') return false;
+    webhookTesting = false;
+    const prov = ev.provider ? String(ev.provider) : 'webhook';
+    webhookTestStatus = ev.ok
+      ? `测试成功 (${prov}${ev.status ? ` · HTTP ${ev.status}` : ''})`
+      : `测试失败 (${prov}): ${ev.error || '未知错误'}`;
+    const sec = document.getElementById(SETTINGS_SEC_ID);
+    if (sec) {
+      const st = sec.querySelector('[data-gps-webhook-status]');
+      if (st) {
+        st.style.display = '';
+        st.textContent = webhookTestStatus;
+      }
+      const tbtn = sec.querySelector('[data-gps-test-webhook]');
+      if (tbtn) {
+        tbtn.disabled = false;
+        tbtn.textContent = '测试推送';
+      }
+    }
+    return true;
+  }
+
+  return { ensureSettingsMounted, handleEvent };
 }
