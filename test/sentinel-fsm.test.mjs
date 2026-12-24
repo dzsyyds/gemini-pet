@@ -8,6 +8,7 @@ import {
 } from '../hub/sentinel/loop-guard.mjs';
 import {
   createContextSense,
+  createContextSenseRegistry,
   CONTEXT_STATES,
 } from '../hub/sentinel/context-sense.mjs';
 
@@ -130,4 +131,67 @@ test('Sentinel digest remains identical across idle reads for 0-broadcast dedupe
   now += 500;
   const d2 = `${lg.getSnapshot(now).digest}|${cs.getSnapshot(now).digest}`;
   assert.equal(d1, d2);
+});
+
+test('ContextSenseRegistry isolates state across conversations and enforces LRU eviction', () => {
+  let now = 30000;
+  const reg = createContextSenseRegistry({ maxSessions: 2, nowMs: () => now });
+
+  const convA = reg.get('conv-a');
+  convA.recordTool({ filePath: 'a1.js', outputBytes: 512000 });
+  convA.recordCompaction({ now: now += 5000, fingerprint: 'a-1' });
+  convA.recordCompaction({ now: now += 5000, fingerprint: 'a-2' });
+  convA.recordCompaction({ now: now += 5000, fingerprint: 'a-3' });
+  now += 3000;
+  assert.equal(convA.getSnapshot(now).state, CONTEXT_STATES.FATIGUED);
+  assert.deepEqual(convA.getSnapshot(now).anchors, ['a1.js']);
+
+  // conv-b must be completely fresh with zero leaked anchors or pressure
+  const convB = reg.get('conv-b');
+  const snapB = convB.getSnapshot(now);
+  assert.equal(snapB.state, CONTEXT_STATES.FRESH);
+  assert.equal(snapB.pressure, 0);
+  assert.equal(snapB.compactionCount, 0);
+  assert.deepEqual(snapB.anchors, []);
+
+  // Touch conv-a so conv-b is LRU, then add conv-c -> evicts conv-b
+  assert.equal(reg.get('conv-a').getSnapshot(now).state, CONTEXT_STATES.FATIGUED);
+  reg.get('conv-c');
+  assert.equal(reg.size(), 2);
+  assert.equal(reg.get('conv-a').getSnapshot(now).compactionCount, 3);
+});
+
+test('ContextSense syncExactTokens overrides heuristic pressure and clears stale FATIGUED', () => {
+  let now = 40000;
+  const cs = createContextSense({ nowMs: () => now });
+
+  // Build up heavy heuristic + 3 compactions
+  for (let i = 0; i < 40; i++) {
+    cs.recordTurn();
+    cs.recordTool({ filePath: `file-${i}.js`, outputBytes: 20480 });
+  }
+  cs.recordCompaction({ now: now += 5000, fingerprint: 'c-1' });
+  cs.recordCompaction({ now: now += 5000, fingerprint: 'c-2' });
+  cs.recordCompaction({ now: now += 5000, fingerprint: 'c-3' });
+  now += 3000;
+  assert.equal(cs.getSnapshot(now).state, CONTEXT_STATES.FATIGUED);
+
+  // Sync real meter reading (23%) past the 10s amnesia window -> clears FATIGUED/HEAVY back to FRESH
+  now += 10000;
+  const syncedLow = cs.syncExactTokens({ contextTokens: 119000, contextWindow: 512000 });
+  assert.equal(syncedLow.state, CONTEXT_STATES.FRESH);
+  assert.equal(syncedLow.pressure, 0.232);
+
+  // Real reading >= 78% with >= 3 compactions -> FATIGUED
+  const syncedHigh = cs.syncExactTokens({ contextTokens: 410000, contextWindow: 512000 });
+  assert.equal(syncedHigh.state, CONTEXT_STATES.FATIGUED);
+  assert.equal(syncedHigh.pressure, 0.801);
+
+  // Fresh conversation synced with 0 / 512000 stays FRESH with pressure 0
+  const fresh = createContextSense({ nowMs: () => now });
+  fresh.recordTurn();
+  fresh.recordTool({ filePath: 'x.js', outputBytes: 40960 });
+  const syncedZero = fresh.syncExactTokens({ contextTokens: 0, contextWindow: 512000 });
+  assert.equal(syncedZero.state, CONTEXT_STATES.FRESH);
+  assert.equal(syncedZero.pressure, 0);
 });

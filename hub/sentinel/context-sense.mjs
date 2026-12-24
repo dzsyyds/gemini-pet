@@ -20,6 +20,7 @@ export function createContextSense({
   const recentFiles = [];
   let exactTokens = 0;
   let maxTokens = 0;
+  let hasExactTokens = false;
   let compactionCount = 0;
   let turnsSinceCompaction = -1;
   let compactingUntil = 0;
@@ -37,16 +38,27 @@ export function createContextSense({
   }
 
   function computePressure() {
-    if (exactTokens > 0 && maxTokens > 0) {
+    if (hasExactTokens && maxTokens > 0) {
       return Math.max(0, Math.min(0.95, Number((exactTokens / maxTokens).toFixed(3))));
     }
     const heuristic = turns * 0.025 + toolOutputKB * 0.004 + uniqueFiles.size * 0.015;
     return Math.max(0, Math.min(0.95, Number(heuristic.toFixed(3))));
   }
 
+  function syncExactTokens({ contextTokens = 0, contextWindow = 0 } = {}) {
+    const win = Number(contextWindow) || 0;
+    if (win > 0) {
+      hasExactTokens = true;
+      exactTokens = Math.max(0, Number(contextTokens) || 0);
+      maxTokens = win;
+    }
+    return getSnapshot();
+  }
+
   function recordTurn({ contextTokens = 0, contextWindow = 0 } = {}) {
     turns += 1;
     if (contextTokens > 0 && contextWindow > 0) {
+      hasExactTokens = true;
       exactTokens = contextTokens;
       maxTokens = contextWindow;
     }
@@ -81,9 +93,11 @@ export function createContextSense({
     lastCompactionAt = now;
     compactingUntil = now + 2500;
     if (contextTokens > 0 && contextWindow > 0) {
+      hasExactTokens = true;
       exactTokens = contextTokens;
       maxTokens = contextWindow;
     } else {
+      hasExactTokens = false;
       exactTokens = 0;
       turns = Math.max(0, Math.floor(turns * 0.35));
       toolOutputKB = Math.max(0, toolOutputKB * 0.3);
@@ -98,6 +112,7 @@ export function createContextSense({
     recentFiles.length = 0;
     exactTokens = 0;
     maxTokens = 0;
+    hasExactTokens = false;
     compactionCount = 0;
     turnsSinceCompaction = -1;
     compactingUntil = 0;
@@ -114,7 +129,7 @@ export function createContextSense({
     let state = CONTEXT_STATES.FRESH;
     if (compactingUntil > now) {
       state = CONTEXT_STATES.COMPACTING;
-    } else if (compactionCount >= 3) {
+    } else if (compactionCount >= 3 && (!hasExactTokens || pressure >= 0.78)) {
       state = CONTEXT_STATES.FATIGUED;
     } else if (amnesiaActive) {
       state = CONTEXT_STATES.AMNESIA_WINDOW;
@@ -140,10 +155,61 @@ export function createContextSense({
   }
 
   return {
+    syncExactTokens,
     recordTurn,
     recordTool,
     recordCompaction,
     resetSession,
     getSnapshot,
+  };
+}
+
+export function createContextSenseRegistry({ maxSessions = 64, ...senseOpts } = {}) {
+  /** @type {Map<string, ReturnType<typeof createContextSense>>} */
+  const sessions = new Map();
+  const fallback = createContextSense(senseOpts);
+
+  function get(convId = '') {
+    const key = String(convId || '').trim();
+    if (!key) return fallback;
+    if (sessions.has(key)) {
+      const existing = sessions.get(key);
+      sessions.delete(key);
+      sessions.set(key, existing);
+      return existing;
+    }
+    const created = createContextSense(senseOpts);
+    sessions.set(key, created);
+    if (sessions.size > maxSessions) {
+      const oldestKey = sessions.keys().next().value;
+      if (oldestKey !== undefined) sessions.delete(oldestKey);
+    }
+    return created;
+  }
+
+  function reset(convId = '') {
+    const key = String(convId || '').trim();
+    if (!key) {
+      fallback.resetSession();
+      return;
+    }
+    const existing = sessions.get(key);
+    if (existing) existing.resetSession();
+  }
+
+  function clear() {
+    sessions.clear();
+    fallback.resetSession();
+  }
+
+  function size() {
+    return sessions.size;
+  }
+
+  return {
+    get,
+    reset,
+    clear,
+    size,
   };
 }

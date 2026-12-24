@@ -15,7 +15,7 @@ import { createAdapterRegistry } from './adapters/registry.mjs';
 import { createAntigravityAdapter } from './adapters/antigravity-adapter.mjs';
 import { createBridgeSseHub } from './bridge-sse.mjs';
 import { createLoopGuard } from './sentinel/loop-guard.mjs';
-import { createContextSense } from './sentinel/context-sense.mjs';
+import { createContextSenseRegistry } from './sentinel/context-sense.mjs';
 import { createAfkHandover } from './duty/afk-handover.mjs';
 import { runMockScenario } from './adapters/mock.mjs';
 import {
@@ -36,7 +36,7 @@ import {
 import { proxyFetch } from './proxy-fetch.mjs';
 import { extractTurnReaction, makeTurnId } from '../ui/src/shared/reaction-extractor.js';
 import { createLsClient, savePersistedLsCreds } from './ls-bridge.mjs';
-import { createContextMeter } from './context-meter.mjs';
+import { createContextMeter, CONTEXT_MAX_TOKENS } from './context-meter.mjs';
 import { createChatNotesStore } from './chat-notes.mjs';
 import { createChatSearcher } from './chat-search.mjs';
 
@@ -261,7 +261,11 @@ const conversations = new Map();
 const sseClients = new Set();
 const bridgeSseHub = createBridgeSseHub({ maxBuffer: 64, ttlMs: 120000, maxClients: 16 });
 const loopGuard = createLoopGuard();
-const contextSense = createContextSense();
+const contextSenseRegistry = createContextSenseRegistry();
+function getContextSense(convId = '') {
+  const cid = String(convId || '').trim() || resolveActiveConvId();
+  return contextSenseRegistry.get(cid);
+}
 const afkHandover = createAfkHandover();
 let lastSentinelDigest = '';
 let lastDutyDigest = '';
@@ -271,6 +275,7 @@ const recentlyResolvedConfs = new Map();
 let lastBridgeConfSig = '';
 let lastBridgeAgentSig = '';
 let activeMainId = null;
+let focusedMeterConvId = '';
 let desktopProcess = null;
 let desktopRunningCached = false;
 let lastHookDebug = null;
@@ -494,7 +499,7 @@ function recordCompactEvent(conv, info = {}) {
   if (compactHistory.length > 10) compactHistory.length = 10;
   lastCompactEvent = item;
   const compactFp = `${conv?.id || 'global'}:${summary}:${hint}:${Math.floor(now / 5000)}`;
-  contextSense.recordCompaction({ now, fingerprint: compactFp });
+  getContextSense(conv?.id).recordCompaction({ now, fingerprint: compactFp });
   afkHandover.recordEvent('compaction', summary || '上下文压缩', now);
   broadcastState();
 }
@@ -531,9 +536,13 @@ function parseTranscriptIncremental(conv) {
       syncConfirmationContext();
     },
     onTurnDone: (c) => {
-      contextSense.recordTurn({
-        contextTokens: Number(c.turnInputTokens || 0) + Number(c.turnOutputTokens || 0),
-        contextWindow: 0,
+      const meterMax = Number(cachedMeterSnapshot?.maxTokens || 0) || CONTEXT_MAX_TOKENS;
+      const turnExact = (cachedMeterSnapshot?.conversationId === c.id && cachedMeterSnapshot?.hasData)
+        ? Number(cachedMeterSnapshot.tokens || 0)
+        : (Number(c.turnCacheReadTokens || 0) + Number(c.turnInputTokens || 0));
+      getContextSense(c.id).recordTurn({
+        contextTokens: turnExact,
+        contextWindow: turnExact > 0 ? meterMax : 0,
       });
       afkHandover.recordEvent('task_done', c.lastWorkSummary || c.actionText || '完成一轮任务');
       confirmationStore.upsert({
@@ -622,6 +631,7 @@ function handleHookEvent(payload) {
     conv.reactionTurnStartedAt = now;
     conv.lastCommand = '';
     if (!conv.parentId) {
+      contextSenseRegistry.reset(conv.id);
       activeMainId = conv.id;
       conv.status = 'thinking';
       conv.actionText = '新会话开启！Gemini 娘已就位~';
@@ -695,7 +705,7 @@ function handleHookEvent(payload) {
       const toolArgs = tc.args || {};
       const toolFile = String(toolArgs.TargetFile || toolArgs.AbsolutePath || toolArgs.Path || toolArgs.path || '');
       const toolCmd = String(toolArgs.CommandLine || toolArgs.command || '');
-      contextSense.recordTool({
+      getContextSense(conv.id).recordTool({
         filePath: toolFile,
         outputBytes: Number(payload.outputBytes || 0),
       });
@@ -901,7 +911,7 @@ function buildSnapshot() {
 
   const confSnap = confirmationStore.getSnapshot(now);
   const loopSnap = loopGuard.getSnapshot(now);
-  const ctxSnap = contextSense.getSnapshot(now);
+  const ctxSnap = getContextSense(resolveActiveConvId()).getSnapshot(now);
   const sentinelDigest = `${loopSnap.digest}|${ctxSnap.digest}`;
 
   return {
@@ -1064,8 +1074,6 @@ let cachedMeterSnapshot = {
   quota: { available: false, gemini: null, other: null },
 };
 
-let focusedMeterConvId = '';
-
 function setFocusedMeterConvId(id = '') {
   const clean = typeof id === 'string' ? id.trim() : '';
   if (clean && /^[a-zA-Z0-9_-]{8,96}$/.test(clean)) {
@@ -1106,10 +1114,18 @@ function evaluateRealQuotaAlert(quota) {
 async function refreshMeterSnapshot({ forceQuota = false, convId = '' } = {}) {
   try {
     const activeId = resolveActiveConvId(convId);
+    const prevCtxDigest = activeId ? getContextSense(activeId).getSnapshot().digest : '';
     const [ctx, quota] = await Promise.all([
       contextMeter.getContext(activeId, { includeLive: false }),
       lsClient.isConnected() ? lsClient.getQuota({ force: forceQuota }) : Promise.resolve({ available: false, gemini: null, other: null }),
     ]);
+    if (activeId) {
+      getContextSense(activeId).syncExactTokens({
+        contextTokens: ctx.hasData || ctx.tokens > 0 ? Number(ctx.tokens || 0) : 0,
+        contextWindow: Number(ctx.maxTokens || CONTEXT_MAX_TOKENS),
+      });
+    }
+    const nextCtxDigest = activeId ? getContextSense(activeId).getSnapshot().digest : '';
     evaluateRealQuotaAlert(quota);
     const prevSig = JSON.stringify(cachedMeterSnapshot);
     cachedMeterSnapshot = {
@@ -1119,7 +1135,7 @@ async function refreshMeterSnapshot({ forceQuota = false, convId = '' } = {}) {
     if (activeId && ctx.autoCompactEnabled && !ctx.isBusy && ctx.turnFinished && ctx.tokens >= ctx.autoCompactThreshold) {
       void contextMeter.maybeAutoCompact(activeId);
     }
-    if (JSON.stringify(cachedMeterSnapshot) !== prevSig) {
+    if (JSON.stringify(cachedMeterSnapshot) !== prevSig || nextCtxDigest !== prevCtxDigest) {
       broadcastState();
     }
   } catch {}
@@ -1784,7 +1800,7 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
           afkHandover.ackDebrief();
           broadcastState();
         } else if (cmd.type === 'demoScenario' && cmd.scenario) {
-          runMockScenario(String(cmd.scenario), { loopGuard, contextSense, afkHandover });
+          runMockScenario(String(cmd.scenario), { loopGuard, contextSense: getContextSense(), afkHandover });
           broadcastState();
         } else if (cmd.type === 'confirmationDismiss' && cmd.id) {
           confirmationStore.dismiss(cmd.id);
@@ -2297,7 +2313,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && urlPath === '/demo') {
     const body = await readBody(req).catch(() => ({}));
     if (body && body.scenario) {
-      const result = runMockScenario(String(body.scenario), { loopGuard, contextSense, afkHandover });
+      const result = runMockScenario(String(body.scenario), { loopGuard, contextSense: getContextSense(), afkHandover });
       if (!result.ok) {
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(result));
