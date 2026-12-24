@@ -334,10 +334,17 @@ export function createLsClient({
         2 * 1024 * 1024,
       );
       const tasks = Array.isArray(bgRes.json?.tasks) ? bgRes.json.tasks : [];
-      for (const task of tasks) {
-        const cid = String(task?.cascadeId || task?.conversationId || '').trim();
-        const st = String(task?.status || '').toUpperCase();
-        if (cid && (!st || st.includes('RUNNING') || st.includes('PENDING'))) {
+      for (const entry of tasks) {
+        const inner = entry?.task && typeof entry.task === 'object' ? entry.task : entry;
+        const cid = String(
+          entry?.cascadeId || entry?.conversationId || inner?.cascadeId || inner?.conversationId || '',
+        ).trim();
+        if (!cid) continue;
+        const isDaemon = Boolean(entry?.isDaemon || inner?.isDaemon || entry?.is_daemon || inner?.is_daemon);
+        const toolName = String(inner?.toolName || inner?.tool_name || entry?.toolName || '').toLowerCase();
+        if (isDaemon || toolName === 'schedule') continue;
+        const st = String(entry?.status || inner?.status || '').toUpperCase();
+        if (!st || st.includes('RUNNING') || st.includes('PENDING')) {
           bgConvs.add(cid);
         }
       }
@@ -361,8 +368,12 @@ export function createLsClient({
       3000,
     );
     const cmds = Array.isArray(slashRes.json?.commands) ? slashRes.json.commands : [];
-    const found = cmds.find((c) => String(c?.name || '').toLowerCase() === 'compact');
-    if (found && typeof found === 'object') compactInfo = found;
+    const found = cmds.find(
+      (c) => String(c?.info?.name || c?.name || c?.title || '').trim().toLowerCase() === 'compact',
+    );
+    if (found && typeof found === 'object') {
+      compactInfo = (found.info && typeof found.info === 'object') ? found.info : found;
+    }
 
     const sendEndpoint = '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage';
     const first = await callRpc(sendEndpoint, {

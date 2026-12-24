@@ -175,4 +175,142 @@ describe('integrated context meter, headless LS bridge, notes, and search', () =
     assert.ok(res.results.some((r) => r.source === 'note' && r.snippet.includes('lunar shader')));
     assert.ok(res.results.some((r) => r.source === 'chat' && r.beforeCompact === true));
   });
+
+  it('ignores daemon and schedule tasks in getLiveStatus and extracts nested slashCommand info', async () => {
+    const daemonConv = 'aaaaaaaa-1111-2222-3333-444444444444';
+    const schedConv = 'bbbbbbbb-1111-2222-3333-444444444444';
+    const realBgConv = 'cccccccc-1111-2222-3333-444444444444';
+    const nestedCompactInfo = { name: 'compact', type: 'SLASH_COMMAND_TYPE_SYSTEM', icon: 'collapse_all' };
+    const sentBodies = [];
+
+    const client = createLsClient({
+      stateFile: path.join(makeTempDir('gp-ls-bg-'), 'none.json'),
+      postLsJson: async ({ endpoint, body }) => {
+        if (endpoint.includes('GetAllCascadeTrajectories')) {
+          return {
+            status: 200,
+            text: JSON.stringify({
+              trajectorySummaries: {
+                [daemonConv]: { summary: 'daemon', status: 'CASCADE_RUN_STATUS_IDLE' },
+                [schedConv]: { summary: 'sched', status: 'CASCADE_RUN_STATUS_IDLE' },
+                [realBgConv]: { summary: 'build', status: 'CASCADE_RUN_STATUS_IDLE' },
+              },
+            }),
+          };
+        }
+        if (endpoint.includes('ListBackgroundTasks')) {
+          return {
+            status: 200,
+            text: JSON.stringify({
+              tasks: [
+                { conversationId: daemonConv, task: { toolName: 'run_command', isDaemon: true } },
+                { conversationId: schedConv, task: { toolName: 'schedule', isDaemon: false } },
+                { conversationId: realBgConv, task: { toolName: 'run_command', isDaemon: false, status: 'RUNNING' } },
+              ],
+            }),
+          };
+        }
+        if (endpoint.includes('GetSlashCommands')) {
+          return {
+            status: 200,
+            text: JSON.stringify({
+              commands: [
+                { info: { name: 'goal', type: 'SLASH_COMMAND_TYPE_SYSTEM' }, title: 'goal' },
+                { info: nestedCompactInfo, title: 'compact', description: 'Compact the conversation now' },
+              ],
+            }),
+          };
+        }
+        if (endpoint.includes('SendUserCascadeMessage')) {
+          sentBodies.push(body);
+          return { status: 200, text: '{}' };
+        }
+        return { status: 200, text: '{}' };
+      },
+    });
+    assert.equal(client.setCreds({ lsAddress: '127.0.0.1:51234', csrfToken: 'tok123' }), true);
+
+    assert.equal((await client.getLiveStatus(daemonConv)).hasBgTask, false);
+    assert.equal((await client.getLiveStatus(schedConv)).hasBgTask, false);
+    assert.equal((await client.getLiveStatus(realBgConv)).hasBgTask, true);
+
+    const comp = await client.triggerCompact(daemonConv);
+    assert.equal(comp.ok, true);
+    assert.equal(sentBodies.length, 1);
+    assert.deepEqual(sentBodies[0].items[0].item.slashCommand.info, nestedCompactInfo);
+  });
+
+  it('lists auto-compact candidates, dedupes in-flight calls, and applies 15s failure backoff', async () => {
+    const tmp = makeTempDir('gp-meter-retry-');
+    const convEnabled = 'dddddddd-1111-2222-3333-444444444444';
+    const convDisabled = 'eeeeeeee-1111-2222-3333-444444444444';
+    const logDir = path.join(tmp, 'brain', convEnabled, '.system_generated', 'logs');
+    fs.mkdirSync(logDir, { recursive: true });
+    fs.writeFileSync(path.join(logDir, 'transcript.jsonl'), [
+      JSON.stringify({ stepIndex: 1, type: 'USER_INPUT', status: 'DONE', content: 'hi' }),
+      JSON.stringify({ stepIndex: 2, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'ok', usage: { inputTokens: 120000, cacheReadTokens: 100000, outputTokens: 500 } }),
+    ].join('\n') + '\n', 'utf8');
+
+    let nowMs = 1_000_000;
+    let callCount = 0;
+    let releaseFirst = null;
+    const errors = [];
+    let shouldFail = true;
+
+    const mockLs = {
+      isConnected: () => true,
+      getLiveStatus: async () => ({ known: true, isRunning: false, hasBgTask: false }),
+      triggerCompact: () => {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Promise((resolve) => {
+            releaseFirst = () => resolve({ ok: false, error: 'temp rpc failure' });
+          });
+        }
+        return Promise.resolve(shouldFail ? { ok: false, error: 'still failing' } : { ok: true });
+      },
+      triggerUndoCompact: async () => ({ ok: true }),
+    };
+
+    const meter = createContextMeter({
+      appDataDir: tmp,
+      storePath: path.join(tmp, 'meter.json'),
+      legacySettingsPath: path.join(tmp, 'none.json'),
+      lsClient: mockLs,
+      onAutoCompactError: (ev) => errors.push(ev),
+      now: () => nowMs,
+    });
+
+    meter.updateChatConfig(convEnabled, { autoCompactEnabled: true, autoCompactThreshold: 150000 });
+    meter.updateChatConfig(convDisabled, { autoCompactEnabled: false, autoCompactThreshold: 150000 });
+    assert.deepEqual(meter.getAutoCompactCandidates(), [convEnabled]);
+
+    // Concurrent calls should dedupe while first RPC is in flight
+    const p1 = meter.maybeAutoCompact(convEnabled);
+    await new Promise((r) => setImmediate(r));
+    const p2 = meter.maybeAutoCompact(convEnabled);
+    assert.equal(await p2, false);
+    assert.equal(callCount, 1);
+
+    releaseFirst();
+    assert.equal(await p1, false);
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].error, 'temp rpc failure');
+
+    // Within 15s failure backoff -> suppressed
+    nowMs += 10000;
+    assert.equal(await meter.maybeAutoCompact(convEnabled), false);
+    assert.equal(callCount, 1);
+
+    // After 15s failure backoff (still < 45s) -> retries and succeeds
+    nowMs += 6000;
+    shouldFail = false;
+    assert.equal(await meter.maybeAutoCompact(convEnabled), true);
+    assert.equal(callCount, 2);
+
+    // Within 45s success cooldown -> suppressed
+    nowMs += 20000;
+    assert.equal(await meter.maybeAutoCompact(convEnabled), false);
+    assert.equal(callCount, 2);
+  });
 });

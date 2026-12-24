@@ -311,10 +311,13 @@ export function createContextMeter({
   legacySettingsPath = LEGACY_ANTIMETRO_SETTINGS,
   lsClient = null,
   onAutoCompact = null,
+  onAutoCompactError = null,
   now = () => Date.now(),
 } = {}) {
   const scans = new Map();
   const autoCompactLastTriggered = new Map();
+  const autoCompactLastFailed = new Map();
+  const autoCompactInFlight = new Set();
   let store = { chats: {}, cutoffs: {}, migratedLegacy: false };
 
   function saveStore() {
@@ -529,30 +532,66 @@ export function createContextMeter({
     return { ok: true, context: await getContext(convId, { includeLive: false }) };
   }
 
+  function getAutoCompactCandidates() {
+    const out = [];
+    for (const [cid, cfg] of Object.entries(store.chats)) {
+      if (isValidConvId(cid) && Boolean(cfg?.autoCompactEnabled)) {
+        out.push(cid);
+      }
+    }
+    return out;
+  }
+
   async function maybeAutoCompact(convId) {
     if (!isValidConvId(convId) || !lsClient || !lsClient.isConnected()) return false;
+    if (autoCompactInFlight.has(convId)) return false;
     const cfg = getChatConfig(convId);
     if (!cfg.autoCompactEnabled) return false;
 
+    const currentNow = now();
     const lastAt = autoCompactLastTriggered.get(convId) || 0;
-    if (now() - lastAt < 45000) return false;
+    if (lastAt && currentNow - lastAt < 45000) return false;
+    const lastFailAt = autoCompactLastFailed.get(convId) || 0;
+    if (lastFailAt && currentNow - lastFailAt < 15000) return false;
 
     const ctx = await getContext(convId, { includeLive: true });
     if (!ctx.hasData || ctx.isBusy || !ctx.turnFinished || ctx.justCompressed) return false;
     if (ctx.tokens < cfg.autoCompactThreshold) return false;
 
-    autoCompactLastTriggered.set(convId, now());
-    const res = await lsClient.triggerCompact(convId);
-    if (res.ok && typeof onAutoCompact === 'function') {
-      onAutoCompact({ conversationId: convId, tokens: ctx.tokens, threshold: cfg.autoCompactThreshold });
+    autoCompactInFlight.add(convId);
+    try {
+      const res = await lsClient.triggerCompact(convId);
+      if (res.ok) {
+        autoCompactLastTriggered.set(convId, now());
+        autoCompactLastFailed.delete(convId);
+        if (typeof onAutoCompact === 'function') {
+          onAutoCompact({ conversationId: convId, tokens: ctx.tokens, threshold: cfg.autoCompactThreshold });
+        }
+        return true;
+      }
+      autoCompactLastFailed.set(convId, now());
+      const errMsg = res.error || 'unknown';
+      if (typeof onAutoCompactError === 'function') {
+        onAutoCompactError({
+          conversationId: convId,
+          tokens: ctx.tokens,
+          threshold: cfg.autoCompactThreshold,
+          error: errMsg,
+        });
+      } else {
+        console.warn('[gemini-pet] auto-compact failed:', convId, errMsg);
+      }
+      return false;
+    } finally {
+      autoCompactInFlight.delete(convId);
     }
-    return res.ok;
   }
 
   return {
     getContext,
     getChatConfig,
     updateChatConfig,
+    getAutoCompactCandidates,
     compactNow,
     undoCompact,
     maybeAutoCompact,

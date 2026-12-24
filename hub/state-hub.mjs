@@ -813,6 +813,9 @@ function handleHookEvent(payload) {
           turnKey: String(conv.turnStartedAt || now),
         });
       }
+      if (contextMeter.getChatConfig(conv.id).autoCompactEnabled) {
+        scheduleAutoCompactCheck(conv.id, 1500);
+      }
     }
     syncConfirmationContext();
     conv.pendingToolName = '';
@@ -1041,6 +1044,19 @@ setInterval(() => {
   bridgeSseHub.ping();
 }, 20000).unref();
 
+const autoCompactStopTimers = new Map();
+function scheduleAutoCompactCheck(convId, delayMs = 1500) {
+  if (!convId) return;
+  const prev = autoCompactStopTimers.get(convId);
+  if (prev) clearTimeout(prev);
+  const timer = setTimeout(() => {
+    autoCompactStopTimers.delete(convId);
+    void contextMeter.maybeAutoCompact(convId);
+  }, delayMs);
+  timer.unref?.();
+  autoCompactStopTimers.set(convId, timer);
+}
+
 const lsClient = createLsClient();
 const contextMeter = createContextMeter({
   lsClient,
@@ -1051,6 +1067,14 @@ const contextMeter = createContextMeter({
       summary: `上下文达 ${Math.round(tokens / 1000)}K（阈值 ${Math.round(threshold / 1000)}K），已自动压缩`,
       hint: '可在仪表盘一键撤销压缩',
     });
+  },
+  onAutoCompactError: ({ conversationId, tokens, threshold, error }) => {
+    console.warn(
+      '[gemini-pet] auto-compact failed:',
+      conversationId,
+      `${Math.round(tokens / 1000)}K/${Math.round(threshold / 1000)}K`,
+      error,
+    );
   },
 });
 const chatNotesStore = createChatNotesStore();
@@ -1132,8 +1156,16 @@ async function refreshMeterSnapshot({ forceQuota = false, convId = '' } = {}) {
       ...ctx,
       quota,
     };
-    if (activeId && ctx.autoCompactEnabled && !ctx.isBusy && ctx.turnFinished && ctx.tokens >= ctx.autoCompactThreshold) {
+    if (activeId && ctx.autoCompactEnabled && !ctx.isBusy && ctx.turnFinished && !ctx.justCompressed && ctx.tokens >= ctx.autoCompactThreshold) {
       void contextMeter.maybeAutoCompact(activeId);
+    }
+    const candidates = contextMeter.getAutoCompactCandidates();
+    for (const cid of candidates) {
+      if (cid === activeId) continue;
+      const bgCtx = await contextMeter.getContext(cid, { includeLive: false });
+      if (bgCtx.hasData && !bgCtx.isBusy && bgCtx.turnFinished && !bgCtx.justCompressed && bgCtx.tokens >= bgCtx.autoCompactThreshold) {
+        void contextMeter.maybeAutoCompact(cid);
+      }
     }
     if (JSON.stringify(cachedMeterSnapshot) !== prevSig || nextCtxDigest !== prevCtxDigest) {
       broadcastState();
