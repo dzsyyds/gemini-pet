@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import {
   HEAD_ACCESSORY_OPTIONS,
   HEAD_ACCESSORY_SPECS,
+  HEAD_ACCESSORY_SKINNED_IDS,
   resolveHeadAccessory,
+  resolveHeadAccessoryUrl,
   getHeadAccessoryTheme,
   createHeadAccessoryOverlay,
 } from '../ui/src/shared/head-accessory-overlay.js';
@@ -16,11 +18,16 @@ import {
 function createMockElement(tag = 'div') {
   const classes = new Set();
   const props = new Map();
+  const listeners = new Map();
+  const children = [];
   return {
     tagName: tag.toUpperCase(),
     className: '',
     dataset: {},
     innerHTML: '',
+    src: '',
+    alt: '',
+    children,
     style: {
       setProperty(k, v) { props.set(k, v); },
       getPropertyValue(k) { return props.get(k) || ''; },
@@ -31,12 +38,19 @@ function createMockElement(tag = 'div') {
       contains(c) { return classes.has(c); },
     },
     setAttribute() {},
+    appendChild(child) { children.push(child); return child; },
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    trigger(type) {
+      const fn = listeners.get(type);
+      if (fn) fn();
+    },
   };
 }
 
 test('head-accessory resolves auto late-night/sleeping sleepcap and explicit 5 accessories', () => {
   assert.equal(HEAD_ACCESSORY_OPTIONS.length, 7);
   assert.equal(Object.keys(HEAD_ACCESSORY_SPECS).length, 5);
+  assert.deepEqual([...HEAD_ACCESSORY_SKINNED_IDS], ['beret', 'sleepcap', 'bow']);
 
   assert.equal(resolveHeadAccessory('off', { status: 'sleeping', hour: 2 }), '');
   assert.equal(resolveHeadAccessory('auto', { status: 'idle', hour: 14 }), '');
@@ -50,18 +64,43 @@ test('head-accessory resolves auto late-night/sleeping sleepcap and explicit 5 a
   assert.notEqual(getHeadAccessoryTheme('sakura').primary, getHeadAccessoryTheme('cyber').primary);
 });
 
-test('head-accessory overlay hides instantly on grab_nape drag and restores cleanly', () => {
+test('head-accessory URL resolution supports per-skin fabric variants and universal fallbacks', () => {
+  assert.equal(resolveHeadAccessoryUrl('beret', 'default', { baseUrl: '/sprites', cacheBust: 'acc-v2' }), '/sprites/acc-beret.webp?v=acc-v2');
+  assert.equal(resolveHeadAccessoryUrl('beret', 'sakura', { baseUrl: '/sprites', cacheBust: 'acc-v2' }), '/sprites/skins/sakura/acc-beret.webp?v=acc-v2');
+  assert.equal(resolveHeadAccessoryUrl('sleepcap', 'cyber', { baseUrl: 'http://127.0.0.1:47921/sprites/', cacheBust: 'acc-v2' }), 'http://127.0.0.1:47921/sprites/skins/cyber/acc-sleepcap.webp?v=acc-v2');
+  assert.equal(resolveHeadAccessoryUrl('bow', 'moonlight', { baseUrl: '/sprites', cacheBust: '' }), '/sprites/skins/moonlight/acc-bow.webp');
+  assert.equal(resolveHeadAccessoryUrl('crown', 'sakura', { baseUrl: '/sprites', cacheBust: 'acc-v2' }), '/sprites/acc-crown.webp?v=acc-v2');
+  assert.equal(resolveHeadAccessoryUrl('sprout', 'cyber', { baseUrl: '/sprites', cacheBust: 'acc-v2' }), '/sprites/acc-sprout.webp?v=acc-v2');
+  assert.equal(resolveHeadAccessoryUrl('off', 'default'), '');
+});
+
+test('head-accessory overlay renders painterly WebP, updates skin src, falls back to SVG, and hides on drag', () => {
   const prevDoc = globalThis.document;
   globalThis.document = { createElement: createMockElement };
   try {
-    const overlay = createHeadAccessoryOverlay({ surface: 'desktop' });
-    const shown = overlay.update({ setting: 'crown', status: 'idle', skin: 'moonlight', instantHide: false });
-    assert.equal(shown, 'crown');
+    const overlay = createHeadAccessoryOverlay({ surface: 'desktop', baseUrl: '/sprites', cacheBust: 'acc-v2' });
+    const shown = overlay.update({ setting: 'beret', status: 'idle', skin: 'default', instantHide: false });
+    assert.equal(shown, 'beret');
     assert.equal(overlay.getState().visible, true);
     assert.equal(overlay.getState().instantHide, false);
+    assert.equal(overlay.getState().src, '/sprites/acc-beret.webp?v=acc-v2');
+    assert.equal(overlay.el.children.length, 1);
+    assert.equal(overlay.el.children[0].className, 'gp-head-acc-img');
+    assert.equal(overlay.el.children[0].src, '/sprites/acc-beret.webp?v=acc-v2');
+
+    // Switching skin updates the WebP URL for skinned accessories
+    overlay.update({ setting: 'beret', status: 'idle', skin: 'sakura', instantHide: false });
+    assert.equal(overlay.getState().src, '/sprites/skins/sakura/acc-beret.webp?v=acc-v2');
+    const lastImg = overlay.el.children[overlay.el.children.length - 1];
+    assert.equal(lastImg.src, '/sprites/skins/sakura/acc-beret.webp?v=acc-v2');
+
+    // Image load failure gracefully falls back to pure SVG
+    lastImg.trigger('error');
+    assert.equal(overlay.getState().src, '');
     assert.match(overlay.el.innerHTML, /<svg/);
 
-    const hidden = overlay.update({ setting: 'crown', status: 'idle', skin: 'moonlight', instantHide: true });
+    // Instant hide during grab_nape drag
+    const hidden = overlay.update({ setting: 'beret', status: 'idle', skin: 'sakura', instantHide: true });
     assert.equal(hidden, '');
     assert.equal(overlay.getState().visible, false);
     assert.equal(overlay.getState().instantHide, true);

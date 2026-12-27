@@ -7,7 +7,9 @@ import {
   fetchIdeQuotaMetrics,
   probePageConfirmationTelemetry,
   tryClickVisibleApprovalButton,
+  executeConfirmationAction,
   focusConfirmationInPage,
+  focusConfirmationInPageAsync,
 } from './ag-adapter.js';
 import { createPixelProps } from './pixel-props.js';
 import { createRigPhysics } from './rig-physics.js';
@@ -306,7 +308,6 @@ export function mountComposerPet(spritesMap, initialState) {
     composerBongoEl.className = 'gp-bongo-sheet';
     composerBongoEl.setAttribute('aria-hidden', 'true');
     const composerWorkProp = createWorkPropOverlay({ surface: 'composer' });
-    const composerHeadAcc = createHeadAccessoryOverlay({ surface: 'composer' });
     function getPageConversationId() {
       try {
         const p = String(window.location?.pathname || '');
@@ -337,7 +338,6 @@ export function mountComposerPet(spritesMap, initialState) {
     mainEl.appendChild(mavatarGrabCanvasEl);
     mainEl.appendChild(composerBongoEl);
     mainEl.appendChild(composerWorkProp.el);
-    mainEl.appendChild(composerHeadAcc.el);
     mainEl.appendChild(fxEl);
 
     let mavatarOrigin = 'http://127.0.0.1:47921';
@@ -345,6 +345,12 @@ export function mountComposerPet(spritesMap, initialState) {
       const m = String(u || '').match(/^(https?:\/\/127\.0\.0\.1:\d+)\//);
       if (m) { mavatarOrigin = m[1]; break; }
     }
+    const composerHeadAcc = createHeadAccessoryOverlay({
+      surface: 'composer',
+      baseUrl: mavatarOrigin + '/sprites',
+      cacheBust: 'acc-v2',
+    });
+    mainEl.insertBefore(composerHeadAcc.el, fxEl);
     const decodeMavatarB64 = (archiveKey) => {
       const fallbackKey = String(archiveKey || '').endsWith('-grab-nape') ? '__mavatar/default-grab-nape' : '__mavatar/default';
       const b64 = SPRITES['__mavatar/' + archiveKey] || SPRITES[fallbackKey] || '';
@@ -1847,6 +1853,31 @@ export function mountComposerPet(spritesMap, initialState) {
       },
       onChatEvent(ev) {
         if (!isAlive() || !ev || typeof ev !== 'object') return;
+        if (ev.type === 'confirmationActionResult') {
+          if (ev.acted) {
+            const okMsg = ev.mode === 'composer_reply'
+              ? '已拍板通过，已在对应会话自动发送确认继续执行'
+              : '已拍板通过：点击了「' + (ev.label || '确认') + '」';
+            setTempReaction('happy', okMsg, 3200);
+          } else {
+            try {
+              const idSel = String(ev.id || '').replace(/"/g, '\\"');
+              stackEl.querySelectorAll('[data-gpc-act][data-gpc-id="' + idSel + '"]').forEach((b) => {
+                b.disabled = false;
+              });
+            } catch {}
+            const reasonMap = {
+              editor_not_empty: '该会话输入框有未发草稿，已切过去防覆盖',
+              agent_running: '该会话仍在运行中，已切过去查看',
+              conv_link_not_found: '未在侧边栏找到该会话',
+              switch_timeout: '切换会话超时，请手动查看',
+              needs_feedback: '需要补充拒绝原因，已切到输入框',
+            };
+            const missMsg = reasonMap[ev.reason] || '未命中可点按钮，已切到对应会话供你确认';
+            setTempReaction('asking', missMsg, 3600);
+          }
+          return;
+        }
         if (composerMeterPanel.handleEvent(ev)) return;
         if (settingsPanel?.handleEvent?.(ev)) return;
         chatPop.handleEvent(ev);
@@ -1857,7 +1888,11 @@ export function mountComposerPet(spritesMap, initialState) {
       tryClickApproval(decision, kind = 'approval') {
         return tryClickVisibleApprovalButton(decision, kind);
       },
-      focusConfirmation(kind = 'plan_review') {
+      executeConfirmationAction(decision, kind = 'approval', opts = {}) {
+        return executeConfirmationAction(decision, kind, opts);
+      },
+      focusConfirmation(kind = 'plan_review', opts = {}) {
+        if (opts && opts.sessionId) return focusConfirmationInPageAsync(kind, opts);
         return focusConfirmationInPage(kind);
       },
       getDebugState() {

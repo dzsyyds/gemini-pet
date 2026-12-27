@@ -15,6 +15,7 @@ import {
   findVisibleApprovalButtons,
   findVisiblePlanButtons,
   tryClickVisibleApprovalButton,
+  executeConfirmationAction,
 } from '../ui/src/composer/ag-adapter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -375,6 +376,210 @@ describe('ag-adapter approval button detection & deduplication', () => {
     assert.equal(looksLikePlanOrQuestion('已全部搞定并验证通过！有问题随时告诉我。'), false);
     assert.equal(looksLikePlanOrQuestion('All tests passed cleanly. Let me know if you need any tweaks!'), false);
     assert.equal(looksLikePlanOrQuestion('是否需要我删除本地的 feat/v0.7.0 分支（git branch -d feat/v0.7.0）？'), false);
+  });
+
+  it('allows approval buttons in non-settings [role="dialog"] while ignoring settings dialog', () => {
+    const prevDoc = globalThis.document;
+    const makeDialog = (isSettings) => ({
+      querySelector: (sel) => (isSettings && sel === '#ag-gemini-pet-settings-sec' ? {} : null),
+      querySelectorAll: (sel) => (isSettings && sel === 'h2' ? [{ textContent: '外观' }] : []),
+    });
+    const makeBtn = (text, parentScope, dlg) => ({
+      tagName: 'BUTTON',
+      textContent: text,
+      disabled: false,
+      clicked: 0,
+      parentElement: parentScope,
+      getAttribute: () => '',
+      closest: (sel) => (sel === '[role="dialog"]' ? dlg : null),
+      getBoundingClientRect: () => ({ width: 80, height: 28 }),
+      focus() {},
+      click() { this.clicked += 1; },
+    });
+    try {
+      const settingsBar = { btns: [], contains(el) { return this.btns.includes(el); } };
+      const settingsDlg = makeDialog(true);
+      settingsBar.btns.push(
+        makeBtn('允许', settingsBar, settingsDlg),
+        makeBtn('拒绝', settingsBar, settingsDlg)
+      );
+      globalThis.document = { querySelectorAll: () => settingsBar.btns };
+      assert.equal(findVisibleApprovalButtons().found, false);
+
+      const permBar = { btns: [], contains(el) { return this.btns.includes(el); } };
+      const permDlg = makeDialog(false);
+      const bAllow = makeBtn('允许本次', permBar, permDlg);
+      const bDeny = makeBtn('拒绝', permBar, permDlg);
+      permBar.btns.push(bAllow, bDeny);
+      globalThis.document = { querySelectorAll: () => permBar.btns };
+      const vis = findVisibleApprovalButtons();
+      assert.equal(vis.found, true);
+      assert.equal(vis.unique, true);
+      assert.equal(vis.allowLabel, '允许本次');
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('executeConfirmationAction switches conversation, clicks Proceed or submits Lexical reply safely', async () => {
+    const prevDoc = globalThis.document;
+    const prevLoc = globalThis.location;
+    const prevWin = globalThis.window;
+
+    function createEnv({ activeId, links, buttons = [], editorText = '', running = false }) {
+      let currentPath = '/c/' + activeId;
+      let submitted = 0;
+      let insertedText = editorText;
+      const editor = {
+        tagName: 'DIV',
+        get textContent() { return insertedText; },
+        focus() {},
+        dispatchEvent() {},
+      };
+      const submitBtn = {
+        disabled: false,
+        getAttribute: () => '',
+        click() { submitted += 1; },
+      };
+      const cancelBtn = running
+        ? { disabled: false, getBoundingClientRect: () => ({ width: 28, height: 28 }) }
+        : null;
+      const inputBox = {
+        offsetWidth: 400,
+        offsetHeight: 80,
+        closest: (sel) => (sel === '[data-testid="agent-input-box"]' ? inputBox : null),
+        querySelector: (sel) => {
+          if (sel.includes('input-cancel-button')) return cancelBtn;
+          if (sel.includes('contenteditable')) return editor;
+          if (sel.includes('submit')) return submitBtn;
+          return null;
+        },
+      };
+      const linkEls = links.map((id) => ({
+        getAttribute: (k) => (k === 'href' ? '/c/' + id : ''),
+        click() { currentPath = '/c/' + id; },
+      }));
+      globalThis.location = { get pathname() { return currentPath; } };
+      globalThis.window = { getSelection: () => null };
+      globalThis.document = {
+        execCommand: (cmd, _ui, val) => {
+          if (cmd === 'insertText') {
+            insertedText += String(val || '');
+            return true;
+          }
+          return false;
+        },
+        querySelectorAll: (sel) => {
+          if (sel === 'a[href*="/c/"]') return linkEls;
+          if (sel === '[data-testid="agent-input-box"] .surface-composer-card') return [inputBox];
+          if (sel === '[data-testid="agent-input-box"]') return [inputBox];
+          if (sel === 'button, [role="button"]') return buttons;
+          return [];
+        },
+      };
+      return {
+        getPath: () => currentPath,
+        getText: () => insertedText,
+        getSubmitted: () => submitted,
+      };
+    }
+
+    try {
+      // 1) Switch + submit composer reply on idle empty plan_review
+      const env1 = createEnv({ activeId: 'conv-a', links: ['conv-a', 'conv-b'] });
+      const res1 = await executeConfirmationAction('allow', 'plan_review', { sessionId: 'conv-b' });
+      assert.equal(res1.clicked, true);
+      assert.equal(res1.mode, 'composer_reply');
+      assert.equal(res1.switched, true);
+      assert.equal(env1.getPath(), '/c/conv-b');
+      assert.equal(env1.getText(), '确认，按此方案继续执行');
+      assert.equal(env1.getSubmitted(), 1);
+
+      // 2) Refuse cleanly when editor has unsent user draft
+      const env2 = createEnv({ activeId: 'conv-b', links: ['conv-b'], editorText: '先等一下我想改' });
+      const res2 = await executeConfirmationAction('allow', 'plan_review', { sessionId: 'conv-b' });
+      assert.equal(res2.clicked, false);
+      assert.equal(res2.reason, 'editor_not_empty');
+      assert.equal(env2.getText(), '先等一下我想改');
+      assert.equal(env2.getSubmitted(), 0);
+
+      // 3) Refuse cleanly when agent is still running
+      const env3 = createEnv({ activeId: 'conv-b', links: ['conv-b'], running: true });
+      const res3 = await executeConfirmationAction('allow', 'plan_review', { sessionId: 'conv-b' });
+      assert.equal(res3.clicked, false);
+      assert.equal(res3.reason, 'agent_running');
+      assert.equal(env3.getSubmitted(), 0);
+
+      // 4) Switch + click visible 执行计划 button
+      const execBtn = {
+        tagName: 'BUTTON',
+        textContent: '执行计划',
+        disabled: false,
+        clicked: 0,
+        getAttribute: () => '',
+        closest: () => null,
+        getBoundingClientRect: () => ({ width: 80, height: 28 }),
+        focus() {},
+        click() { this.clicked += 1; },
+      };
+      const env4 = createEnv({ activeId: 'conv-a', links: ['conv-a', 'conv-c'], buttons: [execBtn] });
+      const res4 = await executeConfirmationAction('allow', 'plan_review', { sessionId: 'conv-c' });
+      assert.equal(res4.clicked, true);
+      assert.equal(res4.mode, 'button_click');
+      assert.equal(res4.label, '执行计划');
+      assert.equal(execBtn.clicked, 1);
+      assert.equal(env4.getPath(), '/c/conv-c');
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.location = prevLoc;
+      globalThis.window = prevWin;
+    }
+  });
+
+  it('syncContext marks background conversations accurately using activeConversationId and sidebarConversationIds', () => {
+    let now = 300000;
+    const store = createConfirmationStore({
+      getSettings: () => ({ crossSessionAlert: true, bgPlanAlert: 'approval_and_plan', approvalRemindSec: 60 }),
+      nowMs: () => now,
+    });
+    store.upsert({
+      sessionId: 'conv-fg',
+      kind: 'plan_review',
+      projectName: '12345',
+      summary: 'foreground plan',
+      immediate: true,
+    });
+    store.upsert({
+      sessionId: 'conv-bg',
+      kind: 'plan_review',
+      projectName: '12345',
+      summary: 'background plan',
+      immediate: true,
+    });
+    store.syncContext({
+      foregroundTitle: '12345 - Antigravity',
+      isAntigravityForeground: true,
+      targets: [
+        {
+          targetId: 'T1',
+          title: '12345 - Antigravity',
+          hasFocus: true,
+          activeConversationId: 'conv-fg',
+          sidebarConversationIds: ['conv-fg', 'conv-bg'],
+          visibleApproval: { found: false, unique: false },
+          visiblePlan: { found: false, unique: false },
+        },
+      ],
+      activeMainId: 'conv-fg',
+    });
+    now += 1000;
+    const snap = store.getSnapshot();
+    assert.equal(snap.hiddenForegroundCount, 1);
+    assert.equal(snap.totalPendingCount, 1);
+    assert.equal(snap.items[0].sessionId, 'conv-bg');
+    assert.equal(snap.items[0].isBackground, true);
+    assert.equal(snap.items[0].canQuickAction, true);
+    assert.equal(snap.items[0].quickActionMode, 'reply');
   });
 });
 

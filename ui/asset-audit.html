@@ -111,10 +111,10 @@
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transform: translate3d(-50%, 4px, 0) scale(0.92);
+  transform: translate3d(-50%, 3px, 0) scale(0.94);
   transform-origin: center bottom;
   transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.2s ease;
-  filter: drop-shadow(0 2px 6px var(--ha-glow, rgba(167, 139, 250, 0.45)));
+  filter: drop-shadow(0 2px 3px rgba(18, 12, 36, 0.34)) drop-shadow(0 0 6px var(--ha-glow, rgba(167, 139, 250, 0.28)));
 }
 .gp-head-acc.is-visible {
   opacity: 1;
@@ -128,14 +128,20 @@
   opacity: 0 !important;
   visibility: hidden !important;
 }
+.gp-head-acc-img,
 .gp-head-acc svg {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 @keyframes gpHeadAccFloat {
   0%, 100% { transform: translate3d(-50%, 0px, 0) rotate(var(--ha-tilt, 0deg)); }
-  50% { transform: translate3d(-50%, -1.6px, 0) rotate(calc(var(--ha-tilt, 0deg) + 1.2deg)); }
+  50% { transform: translate3d(-50%, 0.8px, 0) rotate(calc(var(--ha-tilt, 0deg) + 0.8deg)); }
 }
 
 
@@ -791,10 +797,10 @@
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transform: translate3d(-50%, 4px, 0) scale(0.92);
+  transform: translate3d(-50%, 3px, 0) scale(0.94);
   transform-origin: center bottom;
   transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.2s ease;
-  filter: drop-shadow(0 2px 6px var(--ha-glow, rgba(167, 139, 250, 0.45)));
+  filter: drop-shadow(0 2px 3px rgba(18, 12, 36, 0.34)) drop-shadow(0 0 6px var(--ha-glow, rgba(167, 139, 250, 0.28)));
 }
 .gp-head-acc.is-visible {
   opacity: 1;
@@ -808,14 +814,20 @@
   opacity: 0 !important;
   visibility: hidden !important;
 }
+.gp-head-acc-img,
 .gp-head-acc svg {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 @keyframes gpHeadAccFloat {
   0%, 100% { transform: translate3d(-50%, 0px, 0) rotate(var(--ha-tilt, 0deg)); }
-  50% { transform: translate3d(-50%, -1.6px, 0) rotate(calc(var(--ha-tilt, 0deg) + 1.2deg)); }
+  50% { transform: translate3d(-50%, 0.8px, 0) rotate(calc(var(--ha-tilt, 0deg) + 0.8deg)); }
 }
 
 
@@ -3938,7 +3950,7 @@
 
       <div class="controls-row">
         <div class="seg" role="group" aria-label="Sprite Directory">
-          <button type="button" class="seg-btn active" data-dir="gemini">原图 gemini/ (81)</button>
+          <button type="button" class="seg-btn active" data-dir="gemini">原图 gemini/ (86)</button>
           <button type="button" class="seg-btn" data-dir="gemini_compact">紧凑包 gemini_compact/ (78)</button>
         </div>
 
@@ -4008,7 +4020,7 @@
   </div>
 
   <script>
-    const FULL_FILES = ["approval-wave.webp","asking.webp","celebrate-confetti.webp","chibi/f0.webp","chibi/f1.webp","chibi/f10.webp","chibi/f11.webp","chibi/f12.webp","chibi/f13.webp","chibi/f14.webp","chibi/f15.webp","chibi/f16.webp","chibi/f17.webp","chibi/f18.webp","chibi/f19.webp","chibi/f2.webp","chibi/f3.webp","chibi/f4.webp","chibi/f5.webp","chibi/f6.webp","chibi/f7.webp","chibi/f8.webp","chibi/f9.webp","coaxed.webp","compact.webp","dangle-1.webp","dangle-2.webp","delegating.webp","dizzy.webp","drink.webp","edge_left_peek.webp","edge_right_peek.webp","float.webp","forgiven.webp","grab-nape-squint.webp","grab-nape.webp","happy.webp","hum.webp","idle-2.webp","idle-3.webp","idle.webp","listening.webp","live-bangs.webp","live-body-blank.webp","live-body.webp","live-ear-l.webp","live-ear-r.webp","live-expr-blink.webp","live-expr-happy.webp","live-expr-sleeping.webp","live-expr-squint.webp","live-expr-surprised.webp","live-expr-thinking.webp","live-tail.webp","loaf.webp","mini.webp","oops.webp","pat.webp","pomodoro-tea.webp","proud.webp","puffed.webp","reading.webp","redhot.webp","rig-body-squint.webp","rig-body.webp","rig-leg-l.webp","rig-leg-r.webp","rig-tail.webp","running.webp","searching.webp","sleeping.webp","stretch.webp","sulk.webp","surprised.webp","thinking.webp","tired.webp","typing-bongo-sheet.webp","typing-bongo.webp","vision-peek.webp","writing.webp","yawn.webp"];
+    const FULL_FILES = ["acc-beret.webp","acc-bow.webp","acc-crown.webp","acc-sleepcap.webp","acc-sprout.webp","approval-wave.webp","asking.webp","celebrate-confetti.webp","chibi/f0.webp","chibi/f1.webp","chibi/f10.webp","chibi/f11.webp","chibi/f12.webp","chibi/f13.webp","chibi/f14.webp","chibi/f15.webp","chibi/f16.webp","chibi/f17.webp","chibi/f18.webp","chibi/f19.webp","chibi/f2.webp","chibi/f3.webp","chibi/f4.webp","chibi/f5.webp","chibi/f6.webp","chibi/f7.webp","chibi/f8.webp","chibi/f9.webp","coaxed.webp","compact.webp","dangle-1.webp","dangle-2.webp","delegating.webp","dizzy.webp","drink.webp","edge_left_peek.webp","edge_right_peek.webp","float.webp","forgiven.webp","grab-nape-squint.webp","grab-nape.webp","happy.webp","hum.webp","idle-2.webp","idle-3.webp","idle.webp","listening.webp","live-bangs.webp","live-body-blank.webp","live-body.webp","live-ear-l.webp","live-ear-r.webp","live-expr-blink.webp","live-expr-happy.webp","live-expr-sleeping.webp","live-expr-squint.webp","live-expr-surprised.webp","live-expr-thinking.webp","live-tail.webp","loaf.webp","mini.webp","oops.webp","pat.webp","pomodoro-tea.webp","proud.webp","puffed.webp","reading.webp","redhot.webp","rig-body-squint.webp","rig-body.webp","rig-leg-l.webp","rig-leg-r.webp","rig-tail.webp","running.webp","searching.webp","sleeping.webp","stretch.webp","sulk.webp","surprised.webp","thinking.webp","tired.webp","typing-bongo-sheet.webp","typing-bongo.webp","vision-peek.webp","writing.webp","yawn.webp"];
     const COMPACT_SET = new Set(["approval-wave.webp","asking.webp","celebrate-confetti.webp","chibi/f0.webp","chibi/f1.webp","chibi/f10.webp","chibi/f11.webp","chibi/f12.webp","chibi/f13.webp","chibi/f14.webp","chibi/f15.webp","chibi/f16.webp","chibi/f17.webp","chibi/f18.webp","chibi/f19.webp","chibi/f2.webp","chibi/f3.webp","chibi/f4.webp","chibi/f5.webp","chibi/f6.webp","chibi/f7.webp","chibi/f8.webp","chibi/f9.webp","coaxed.webp","compact.webp","dangle-1.webp","dangle-2.webp","delegating.webp","dizzy.webp","drink.webp","edge_right_peek.webp","float.webp","forgiven.webp","grab-nape-squint.webp","grab-nape.webp","happy.webp","hum.webp","idle-2.webp","idle-3.webp","idle.webp","listening.webp","live-bangs.webp","live-body-blank.webp","live-body.webp","live-ear-l.webp","live-ear-r.webp","live-expr-blink.webp","live-expr-happy.webp","live-expr-sleeping.webp","live-expr-squint.webp","live-expr-surprised.webp","live-expr-thinking.webp","live-tail.webp","loaf.webp","oops.webp","pat.webp","pomodoro-tea.webp","proud.webp","puffed.webp","reading.webp","redhot.webp","rig-body-squint.webp","rig-body.webp","rig-leg-l.webp","rig-leg-r.webp","rig-tail.webp","running.webp","searching.webp","sleeping.webp","stretch.webp","sulk.webp","surprised.webp","thinking.webp","tired.webp","typing-bongo.webp","vision-peek.webp","writing.webp","yawn.webp"]);
     const FILE_ACTIONS = {"idle.webp":["idle","desk:idle"],"hum.webp":["bored","desk:bored"],"sleeping.webp":["sleeping","desk:sleeping"],"thinking.webp":["thinking","desk:thinking"],"reading.webp":["reading","desk:reading"],"typing-bongo.webp":["writing"],"running.webp":["terminal","desk:terminal"],"searching.webp":["searching","browser","desk:searching","desk:browser"],"delegating.webp":["delegating","desk:delegating"],"celebrate-confetti.webp":["celebrating","desk:celebrating"],"happy.webp":["praising","happy","desk:praising","desk:happy"],"asking.webp":["waiting","desk:waiting"],"approval-wave.webp":["waiting_approval","desk:waiting_approval"],"oops.webp":["error","desk:error"],"vision-peek.webp":["vision","desk:vision"],"pomodoro-tea.webp":["pomodoro","desk:pomodoro"],"loaf.webp":["loaf","desk:loaf"],"float.webp":["floating","desk:floating"],"dizzy.webp":["dizzy","desk:dizzy"],"redhot.webp":["redhot","desk:redhot"],"coaxed.webp":["coaxed","desk:coaxed"],"forgiven.webp":["forgiven","desk:forgiven"],"puffed.webp":["puffed","desk:puffed"],"sulk.webp":["sulk","desk:sulk"],"yawn.webp":["yawn","desk:yawn"],"drink.webp":["drink","desk:drink"],"stretch.webp":["stretch","desk:stretch"],"listening.webp":["listening","desk:listening"],"surprised.webp":["surprised","desk:surprised"],"tired.webp":["tired","desk:tired"],"dangle-1.webp":["dangle1","desk:dangle1"],"dangle-2.webp":["dangle2","desk:dangle2"],"proud.webp":["proud","desk:proud"],"pat.webp":["pat","desk:pat"],"writing.webp":["desk:writing","desk:coding","desk:working"],"compact.webp":["desk:compact"],"grab-nape-squint.webp":["desk:grab_nape"],"chibi/f0.webp":["chibi:idle","chibi:waiting"],"chibi/f1.webp":["chibi:celebrating"],"chibi/f16.webp":["chibi:praised"],"chibi/f2.webp":["chibi:sleeping"],"chibi/f4.webp":["chibi:terminal"],"chibi/f7.webp":["chibi:reading"],"chibi/f8.webp":["chibi:thinking"],"chibi/f10.webp":["chibi:writing"],"chibi/f11.webp":["chibi:delegating"],"chibi/f13.webp":["chibi:searching","chibi:browser"],"chibi/f15.webp":["chibi:error"],"chibi/f19.webp":["chibi:loaf"],"idle-2.webp":["idle轮播"],"idle-3.webp":["idle轮播"],"edge_right_peek.webp":["peek"],"rig-body.webp":["drag-rig"],"rig-body-squint.webp":["drag-rig-squint"],"rig-tail.webp":["drag-rig"],"rig-leg-l.webp":["drag-rig"],"rig-leg-r.webp":["drag-rig"]};
     const ORPHAN_SET = new Set(["compact.webp","edge_left_peek.webp","mini.webp","writing.webp","chibi/f3.webp","chibi/f5.webp","chibi/f6.webp","chibi/f9.webp","chibi/f12.webp","chibi/f14.webp"]);

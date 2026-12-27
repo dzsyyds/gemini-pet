@@ -264,9 +264,9 @@ class CdpClient {
     });
   }
 
-  evaluate(expression) {
+  evaluate(expression, { awaitPromise = false } = {}) {
     if (!this.ready) return Promise.resolve(null);
-    return this.send('Runtime.evaluate', { expression, returnByValue: true }).catch(() => null);
+    return this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise }).catch(() => null);
   }
 }
 
@@ -290,6 +290,8 @@ export function createComposerBridge({ getSnapshot, onCommand, onTargetsUpdate }
         targetId,
         title: String(payload.title || prev.title || ''),
         hasFocus: Boolean(payload.hasFocus),
+        activeConversationId: String(payload.activeConversationId || ''),
+        sidebarConversationIds: Array.isArray(payload.sidebarConversationIds) ? payload.sidebarConversationIds : [],
         visibleApproval: payload.visibleApproval || { found: false, unique: false },
         visiblePlan: payload.visiblePlan || { found: false, unique: false },
         sidebarPendingCount: Number(payload.sidebarPendingCount || 0),
@@ -367,6 +369,8 @@ export function createComposerBridge({ getSnapshot, onCommand, onTargetsUpdate }
                 targetId: target.id,
                 title: String(tv.title || target.title || ''),
                 hasFocus: Boolean(tv.hasFocus),
+                activeConversationId: String(tv.activeConversationId || ''),
+                sidebarConversationIds: Array.isArray(tv.sidebarConversationIds) ? tv.sidebarConversationIds : [],
                 visibleApproval: tv.visibleApproval || { found: false, unique: false },
                 visiblePlan: tv.visiblePlan || { found: false, unique: false },
                 sidebarPendingCount: Number(tv.sidebarPendingCount || 0),
@@ -409,18 +413,28 @@ export function createComposerBridge({ getSnapshot, onCommand, onTargetsUpdate }
     }
   }
 
-  async function tryClickApproval(targetId, decision, kind = 'approval') {
+  async function tryClickApproval(targetId, decision, kind = 'approval', opts = {}) {
     const client = targetId ? clients.get(targetId) : null;
     if (!client || !client.ready) return { clicked: false, reason: 'target_offline' };
     try {
-      const res = await client.evaluate(`window.__geminiComposerPet?.tryClickApproval?.(${JSON.stringify(decision)}, ${JSON.stringify(kind)})`);
+      const actionOpts = { sessionId: String(opts?.sessionId || ''), replyText: String(opts?.replyText || '') };
+      const res = await client.evaluate(
+        `(async () => {
+          const p = window.__geminiComposerPet;
+          if (typeof p?.executeConfirmationAction === 'function') {
+            return await p.executeConfirmationAction(${JSON.stringify(decision)}, ${JSON.stringify(kind)}, ${JSON.stringify(actionOpts)});
+          }
+          return p?.tryClickApproval?.(${JSON.stringify(decision)}, ${JSON.stringify(kind)}) || { clicked: false, reason: 'no_api' };
+        })()`,
+        { awaitPromise: true }
+      );
       return res?.result?.value || { clicked: false, reason: 'no_result' };
     } catch {
       return { clicked: false, reason: 'eval_error' };
     }
   }
 
-  async function focusTargetConfirmation(targetId, kind = 'plan_review') {
+  async function focusTargetConfirmation(targetId, kind = 'plan_review', opts = {}) {
     const client = targetId ? clients.get(targetId) : clients.values().next().value;
     if (!client || !client.ready) return { brought: false, focused: false, mode: 'offline' };
     let brought = false;
@@ -429,9 +443,13 @@ export function createComposerBridge({ getSnapshot, onCommand, onTargetsUpdate }
       brought = true;
     } catch {}
     try {
-      const res = await client.evaluate(`window.__geminiComposerPet?.focusConfirmation?.(${JSON.stringify(kind)})`);
+      const focusOpts = { sessionId: String(opts?.sessionId || '') };
+      const res = await client.evaluate(
+        `window.__geminiComposerPet?.focusConfirmation?.(${JSON.stringify(kind)}, ${JSON.stringify(focusOpts)})`,
+        { awaitPromise: true }
+      );
       const val = res?.result?.value || {};
-      return { brought, focused: Boolean(val.focused), mode: val.mode || 'none', label: val.label || '' };
+      return { brought, focused: Boolean(val.focused), mode: val.mode || 'none', label: val.label || '', switched: Boolean(val.switched) };
     } catch {
       return { brought, focused: false, mode: 'eval_error' };
     }

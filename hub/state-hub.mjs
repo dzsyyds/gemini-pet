@@ -1543,13 +1543,9 @@ async function handleConfirmationFocus(id) {
   const targetId = resolveActionTargetId(entry);
   let focusRes = { brought: false, focused: false, mode: 'none' };
   if (targetId && composerBridge?.focusTargetConfirmation) {
-    focusRes = await composerBridge.focusTargetConfirmation(targetId, entry.kind);
+    focusRes = await composerBridge.focusTargetConfirmation(targetId, entry.kind, { sessionId: entry.sessionId });
   } else if (entry.targetId && composerBridge?.bringTargetToFront) {
     focusRes.brought = await composerBridge.bringTargetToFront(entry.targetId);
-  }
-  if (entry.kind === 'plan_review' && focusRes.mode === 'input') {
-    confirmationStore.dismiss(entry.id);
-    broadcastState();
   }
   emitFocusIdeEvent(entry.windowTitle || '', entry.projectName || '');
   return {
@@ -1557,7 +1553,8 @@ async function handleConfirmationFocus(id) {
     brought: Boolean(focusRes.brought),
     focused: Boolean(focusRes.focused),
     mode: focusRes.mode || 'none',
-    dismissed: entry.kind === 'plan_review' && focusRes.mode === 'input',
+    switched: Boolean(focusRes.switched),
+    dismissed: false,
     targetId: targetId || entry.targetId,
     windowTitle: entry.windowTitle,
     projectName: entry.projectName,
@@ -1600,7 +1597,7 @@ function notifyAwayWebhook(title, bodyText, { force = false, eventType = 'away' 
   });
 }
 
-async function handleConfirmationAction(id, decision, source = 'desktop') {
+async function handleConfirmationAction(id, decision, source = 'desktop', { replyText = '' } = {}) {
   const prevRes = confirmationStore.getResolution(id);
   if (prevRes) {
     return {
@@ -1625,7 +1622,10 @@ async function handleConfirmationAction(id, decision, source = 'desktop') {
   }
   const targetId = resolveActionTargetId(entry);
   if ((entry.kind === 'approval' || entry.kind === 'plan_review') && targetId && composerBridge?.tryClickApproval) {
-    const res = await composerBridge.tryClickApproval(targetId, cleanDecision, entry.kind);
+    const res = await composerBridge.tryClickApproval(targetId, cleanDecision, entry.kind, {
+      sessionId: entry.sessionId,
+      replyText,
+    });
     if (res?.clicked) {
       if (entry.kind === 'approval') {
         resolveTargetApprovals(targetId, entry.sessionId, entry.kind);
@@ -1636,7 +1636,14 @@ async function handleConfirmationAction(id, decision, source = 'desktop') {
       emitBridgeEvent('remote_resolved', { ts: Date.now(), id: entry.id, sessionId: entry.sessionId, decision: cleanDecision, source, acted: true });
       broadcastState();
       try { composerBridge.syncTargets?.().catch(() => {}); } catch {}
-      return { ok: true, status: 200, acted: true, decision: cleanDecision, label: res.label || '' };
+      return {
+        ok: true,
+        status: 200,
+        acted: true,
+        decision: cleanDecision,
+        mode: res.mode || 'button_click',
+        label: res.label || '',
+      };
     }
     const focusRes = await handleConfirmationFocus(id);
     return { ok: true, status: 200, acted: false, reason: res?.reason || 'not_quick_actionable', fallbackFocused: true, ...focusRes };
@@ -1879,7 +1886,19 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
         } else if (cmd.type === 'confirmationFocus' && cmd.id) {
           await handleConfirmationFocus(cmd.id);
         } else if (cmd.type === 'confirmationAction' && cmd.id) {
-          await handleConfirmationAction(cmd.id, cmd.decision);
+          const replyText = typeof cmd.replyText === 'string' ? cmd.replyText.trim().slice(0, 200) : '';
+          const res = await handleConfirmationAction(cmd.id, cmd.decision, 'in_app', { replyText });
+          try {
+            composerBridge?.pushChatEvent?.({
+              type: 'confirmationActionResult',
+              id: cmd.id,
+              decision: cmd.decision,
+              acted: Boolean(res?.acted),
+              mode: res?.mode || '',
+              label: res?.label || '',
+              reason: res?.reason || '',
+            });
+          } catch {}
         } else if (cmd.type === 'ambientPoke') {
           await ambientBrain.trigger('user_poke', {
             kind: cmd.kind || 'poke',
@@ -2829,7 +2848,8 @@ const server = http.createServer(async (req, res) => {
       }
       if (action === 'action') {
         const body = await readBody(req);
-        const result = await handleConfirmationAction(confId, body.decision, body.source || 'desktop');
+        const replyText = typeof body.replyText === 'string' ? body.replyText.trim().slice(0, 200) : '';
+        const result = await handleConfirmationAction(confId, body.decision, body.source || 'desktop', { replyText });
         res.writeHead(result.status || (result.ok ? 200 : 404), { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(result));
         return;

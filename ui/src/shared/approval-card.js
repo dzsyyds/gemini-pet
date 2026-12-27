@@ -105,7 +105,7 @@ export function renderApprovalStackHtml({ surface = 'desktop', items = [], maxVi
     const isArmed = isHighRisk && (guardState?.armedUntil?.get(c.id) || 0) >= nowMs;
     const allowExtraCls = (isCooling ? ' is-cooling' : '') + (isArmed ? ' is-armed' : '');
     const allowLabel = isArmed ? '再点确认' : '允许';
-    const planAllowLabel = isArmed ? '再点确认' : '同意继续';
+    const planAllowLabel = isArmed ? '再点确认' : '拍板通过';
 
     let actsHtml = '';
     if (isDesktop) {
@@ -113,6 +113,11 @@ export function renderApprovalStackHtml({ surface = 'desktop', items = [], maxVi
         actsHtml = '<div class="conf-actions">' +
           '<button class="conf-act allow' + allowExtraCls + '" data-conf-act="allow" data-conf-id="' + idEsc + '">' + allowLabel + '</button>' +
           '<button class="conf-act reject" data-conf-act="reject" data-conf-id="' + idEsc + '">拒绝</button>' +
+          '<button class="conf-act" data-conf-focus="1" data-conf-id="' + idEsc + '">去查看</button>' +
+          '</div>';
+      } else if (c.kind === 'approval') {
+        actsHtml = '<div class="conf-actions">' +
+          '<button class="conf-act allow" data-conf-focus="1" data-conf-id="' + idEsc + '">去审批</button>' +
           '</div>';
       } else if (c.kind === 'plan_review') {
         actsHtml = '<div class="conf-actions">' +
@@ -120,7 +125,7 @@ export function renderApprovalStackHtml({ surface = 'desktop', items = [], maxVi
             ? '<button class="conf-act allow' + allowExtraCls + '" data-conf-act="allow" data-conf-id="' + idEsc + '">' + planAllowLabel + '</button>' +
               '<button class="conf-act" data-conf-focus="1" data-conf-id="' + idEsc + '">去查看</button>'
             : '<button class="conf-act allow" data-conf-focus="1" data-conf-id="' + idEsc + '">去拍板</button>') +
-          '<button class="conf-act" data-conf-dis="' + idEsc + '">已处理</button>' +
+          '<button class="conf-act" data-conf-dis="' + idEsc + '">忽略</button>' +
           '</div>';
       }
       const riskBadge = isHighRisk ? '<span class="conf-kind risk">高危</span>' : '';
@@ -143,17 +148,22 @@ export function renderApprovalStackHtml({ surface = 'desktop', items = [], maxVi
       actsHtml = '<div class="gp-card-acts">' +
         '<button type="button" class="gp-card-act allow' + allowExtraCls + '" data-gpc-act="allow" data-gpc-id="' + idEsc + '">' + allowLabel + '</button>' +
         '<button type="button" class="gp-card-act reject" data-gpc-act="reject" data-gpc-id="' + idEsc + '">拒绝</button>' +
+        '<button type="button" class="gp-card-act" data-gpc-focus="' + idEsc + '">去查看</button>' +
+        '</div>';
+    } else if (c.kind === 'approval') {
+      actsHtml = '<div class="gp-card-acts">' +
+        '<button type="button" class="gp-card-act" data-gpc-focus="' + idEsc + '">去审批</button>' +
         '</div>';
     } else if (c.kind === 'plan_review') {
       actsHtml = c.canQuickAction
         ? '<div class="gp-card-acts">' +
             '<button type="button" class="gp-card-act allow' + allowExtraCls + '" data-gpc-act="allow" data-gpc-id="' + idEsc + '">' + planAllowLabel + '</button>' +
             '<button type="button" class="gp-card-act" data-gpc-focus="' + idEsc + '">去查看</button>' +
-            '<button type="button" class="gp-card-act" data-gpc-del="' + idEsc + '">已处理</button>' +
+            '<button type="button" class="gp-card-act" data-gpc-del="' + idEsc + '">忽略</button>' +
           '</div>'
         : '<div class="gp-card-acts">' +
             '<button type="button" class="gp-card-act" data-gpc-focus="' + idEsc + '">去拍板</button>' +
-            '<button type="button" class="gp-card-act" data-gpc-del="' + idEsc + '">已处理</button>' +
+            '<button type="button" class="gp-card-act" data-gpc-del="' + idEsc + '">忽略</button>' +
           '</div>';
     }
 

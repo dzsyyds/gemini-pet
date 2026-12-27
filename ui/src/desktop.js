@@ -87,7 +87,7 @@ const desktopBongoEl = document.createElement('div');
 desktopBongoEl.className = 'pet-bongo-sheet';
 desktopBongoEl.setAttribute('aria-hidden', 'true');
 const desktopWorkProp = createWorkPropOverlay({ surface: 'desktop' });
-const desktopHeadAcc = createHeadAccessoryOverlay({ surface: 'desktop' });
+const desktopHeadAcc = createHeadAccessoryOverlay({ surface: 'desktop', baseUrl: '/sprites', cacheBust: 'acc-v2' });
 let lastObservedTonePreset = null;
 let desktopMavatarCtrl = null;
 function ensureDesktopMavatar(skinName) {
@@ -1897,12 +1897,24 @@ function render(state, force = false) {
             .then((res) => {
               if (res?.acted) {
                 sound.play(dec === 'allow' ? 'SPARKLE' : 'CHIME');
+                const okMsg = res.mode === 'composer_reply'
+                  ? '已拍板：已在对应会话自动发送确认继续执行'
+                  : '已拍板：已点击「' + (res.label || '确认') + '」';
+                setDesktopTransient('happy.webp', okMsg, 3200);
                 apiFetch('/state').then((sr) => sr.json()).then((s) => render(s, true)).catch(() => {});
               } else {
                 btn.disabled = false;
                 if (res?.fallbackFocused) {
                   postHost({ type: 'focusIde', windowTitle: wt, projectName: pn });
-                  setDesktopTransient('asking.webp', '未命中可点按钮，已为你拉起编辑器窗口确认喵~', 3200);
+                  const reasonMap = {
+                    editor_not_empty: '该会话输入框有未发草稿，已切过去防覆盖',
+                    agent_running: '该会话仍在运行中，已切过去查看',
+                    conv_link_not_found: '未在侧边栏找到该会话，已拉起编辑器窗口',
+                    switch_timeout: '切换会话超时，已拉起编辑器窗口',
+                    needs_feedback: '需要补充拒绝原因，已切到输入框',
+                  };
+                  const missMsg = reasonMap[res?.reason] || '未命中可点按钮，已切到对应会话供你确认';
+                  setDesktopTransient('asking.webp', missMsg, 3600);
                 }
               }
             })

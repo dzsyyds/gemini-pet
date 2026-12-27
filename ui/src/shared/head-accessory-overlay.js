@@ -1,10 +1,11 @@
 /**
- * Skin-adaptive pure-SVG head accessory overlay shared by Desktop & IDE Composer.
+ * Skin-adaptive painterly WebP head accessory overlay shared by Desktop & IDE Composer.
  *
- * Inspired by Hakimi-Desktop-Pet's normalized brim-anchor accessory architecture:
  *   - 5 switchable head accessories (`sleepcap`, `crown`, `beret`, `bow`, `sprout`) + `auto` + `off`
+ *   - Loads style-locked transparent WebP sprites (`/sprites/acc-<id>.webp`, with per-skin fabric
+ *     harmony under `/sprites/skins/<skin>/acc-<id>.webp` for `beret`, `sleepcap`, `bow`)
+ *   - Automatic pure-SVG fallback if an accessory image fails to load
  *   - `auto` wears `sleepcap` automatically during late-night hours (23:00-05:59) or sleep/tired states
- *   - Skin-adaptive palettes (`default`, `sakura`, `cyber`, `moonlight`)
  *   - Zero persistent timers / zero idle rAF; same-frame `.is-instant-hide` during `grab_nape` / drag
  */
 
@@ -20,17 +21,18 @@ export const HEAD_ACCESSORY_OPTIONS = Object.freeze([
 
 export const HEAD_ACCESSORY_IDS = Object.freeze(HEAD_ACCESSORY_OPTIONS.map((o) => o.id));
 export const RENDERABLE_ACCESSORY_IDS = Object.freeze(['sleepcap', 'crown', 'beret', 'bow', 'sprout']);
+export const HEAD_ACCESSORY_SKINNED_IDS = Object.freeze(['beret', 'sleepcap', 'bow']);
 
 /**
- * Normalized placement specs (brim/base anchored to head crown, with headroom margin
- * so tall accessories never clip against the top edge of the pet container).
+ * Calibrated placement specs (Desktop 175x202 / Composer 72x82), nested snugly
+ * on the hair crown between the cat ears without hovering or clipping.
  */
 export const HEAD_ACCESSORY_SPECS = Object.freeze({
-  sleepcap: Object.freeze({ desktopW: 64, desktopH: 40, desktopTop: -4, desktopLeftPct: 50, composerW: 34, composerH: 22, composerTop: -5, composerLeftPct: 50, tiltDeg: -6 }),
-  crown:    Object.freeze({ desktopW: 44, desktopH: 30, desktopTop: -2, desktopLeftPct: 50, composerW: 24, composerH: 17, composerTop: -4, composerLeftPct: 50, tiltDeg: 0 }),
-  beret:    Object.freeze({ desktopW: 62, desktopH: 34, desktopTop: -2, desktopLeftPct: 51, composerW: 33, composerH: 19, composerTop: -4, composerLeftPct: 51, tiltDeg: -5 }),
-  bow:      Object.freeze({ desktopW: 50, desktopH: 28, desktopTop: 0,  desktopLeftPct: 50, composerW: 27, composerH: 15, composerTop: -2, composerLeftPct: 50, tiltDeg: 2 }),
-  sprout:   Object.freeze({ desktopW: 36, desktopH: 34, desktopTop: -6, desktopLeftPct: 50, composerW: 20, composerH: 19, composerTop: -6, composerLeftPct: 50, tiltDeg: 0 }),
+  sleepcap: Object.freeze({ desktopW: 86, desktopH: 73, desktopTop: -7,  desktopLeftPct: 53, composerW: 36, composerH: 31, composerTop: -3, composerLeftPct: 53, tiltDeg: -2 }),
+  crown:    Object.freeze({ desktopW: 52, desktopH: 37, desktopTop: -1,  desktopLeftPct: 50, composerW: 22, composerH: 16, composerTop: -1, composerLeftPct: 50, tiltDeg: 0 }),
+  beret:    Object.freeze({ desktopW: 78, desktopH: 56, desktopTop: -1,  desktopLeftPct: 49, composerW: 32, composerH: 23, composerTop: 0,  composerLeftPct: 49, tiltDeg: -7 }),
+  bow:      Object.freeze({ desktopW: 58, desktopH: 43, desktopTop: 1,   desktopLeftPct: 50, composerW: 25, composerH: 19, composerTop: 0,  composerLeftPct: 50, tiltDeg: 0 }),
+  sprout:   Object.freeze({ desktopW: 44, desktopH: 29, desktopTop: -10, desktopLeftPct: 50, composerW: 19, composerH: 13, composerTop: -4, composerLeftPct: 50, tiltDeg: 0 }),
 });
 
 export const HEAD_ACCESSORY_SKIN_THEMES = Object.freeze({
@@ -90,6 +92,22 @@ export function resolveHeadAccessory(setting, { status = 'idle', hour = null } =
 export function getHeadAccessoryTheme(skin) {
   const key = String(skin || 'default').toLowerCase();
   return HEAD_ACCESSORY_SKIN_THEMES[key] || HEAD_ACCESSORY_SKIN_THEMES.default;
+}
+
+/**
+ * Resolve the transparent WebP sprite URL for a head accessory & skin.
+ */
+export function resolveHeadAccessoryUrl(accId, skin = 'default', { baseUrl = '/sprites', cacheBust = 'acc-v2' } = {}) {
+  const id = String(accId || '').trim().toLowerCase();
+  if (!RENDERABLE_ACCESSORY_IDS.includes(id)) return '';
+  const sk = String(skin || 'default').trim().toLowerCase() || 'default';
+  const cleanBase = String(baseUrl || '/sprites').replace(/\/+$/, '');
+  const filename = `acc-${id}.webp`;
+  const url = sk !== 'default' && HEAD_ACCESSORY_SKINNED_IDS.includes(id)
+    ? `${cleanBase}/skins/${encodeURIComponent(sk)}/${filename}`
+    : `${cleanBase}/${filename}`;
+  const cb = String(cacheBust || '').trim();
+  return cb ? `${url}?v=${encodeURIComponent(cb)}` : url;
 }
 
 function buildAccessorySvg(kind) {
@@ -159,10 +177,10 @@ export const HEAD_ACCESSORY_CSS = `
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transform: translate3d(-50%, 4px, 0) scale(0.92);
+  transform: translate3d(-50%, 3px, 0) scale(0.94);
   transform-origin: center bottom;
   transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.2s ease;
-  filter: drop-shadow(0 2px 6px var(--ha-glow, rgba(167, 139, 250, 0.45)));
+  filter: drop-shadow(0 2px 3px rgba(18, 12, 36, 0.34)) drop-shadow(0 0 6px var(--ha-glow, rgba(167, 139, 250, 0.28)));
 }
 .gp-head-acc.is-visible {
   opacity: 1;
@@ -176,18 +194,24 @@ export const HEAD_ACCESSORY_CSS = `
   opacity: 0 !important;
   visibility: hidden !important;
 }
+.gp-head-acc-img,
 .gp-head-acc svg {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 @keyframes gpHeadAccFloat {
   0%, 100% { transform: translate3d(-50%, 0px, 0) rotate(var(--ha-tilt, 0deg)); }
-  50% { transform: translate3d(-50%, -1.6px, 0) rotate(calc(var(--ha-tilt, 0deg) + 1.2deg)); }
+  50% { transform: translate3d(-50%, 0.8px, 0) rotate(calc(var(--ha-tilt, 0deg) + 0.8deg)); }
 }
 `;
 
-export function createHeadAccessoryOverlay({ surface = 'desktop' } = {}) {
+export function createHeadAccessoryOverlay({ surface = 'desktop', baseUrl = '/sprites', cacheBust = 'acc-v2' } = {}) {
   const isComposer = surface === 'composer';
   const el = document.createElement('div');
   el.className = 'gp-head-acc';
@@ -198,7 +222,9 @@ export function createHeadAccessoryOverlay({ surface = 'desktop' } = {}) {
 
   let currentAcc = '';
   let currentSkin = '';
+  let currentSrc = '';
   let currentVisible = false;
+  const failedUrls = new Set();
 
   function applyTheme(skin) {
     const key = String(skin || 'default').toLowerCase();
@@ -214,25 +240,63 @@ export function createHeadAccessoryOverlay({ surface = 'desktop' } = {}) {
     el.style.setProperty('--ha-glow', t.glow);
   }
 
-  function applyAccessory(accId) {
-    if (accId === currentAcc) return;
+  function renderVisual(accId, skin) {
+    const src = resolveHeadAccessoryUrl(accId, skin, { baseUrl, cacheBust });
+    if (!src || failedUrls.has(src)) {
+      currentSrc = '';
+      el.innerHTML = buildAccessorySvg(accId);
+      return;
+    }
+    if (currentSrc === src) return;
+    currentSrc = src;
+
+    if (typeof el.appendChild === 'function' && typeof document.createElement === 'function') {
+      const img = document.createElement('img');
+      img.className = 'gp-head-acc-img';
+      img.alt = '';
+      img.setAttribute('draggable', 'false');
+      img.src = src;
+      const onError = () => {
+        failedUrls.add(src);
+        if (currentAcc === accId && currentSrc === src) {
+          currentSrc = '';
+          el.innerHTML = buildAccessorySvg(accId);
+        }
+      };
+      if (typeof img.addEventListener === 'function') {
+        img.addEventListener('error', onError, { once: true });
+      } else {
+        img.onerror = onError;
+      }
+      el.innerHTML = '';
+      el.appendChild(img);
+    } else {
+      el.innerHTML = `<img class="gp-head-acc-img" alt="" draggable="false" src="${src}" />`;
+    }
+  }
+
+  function applyAccessory(accId, skin) {
+    const accChanged = accId !== currentAcc;
     currentAcc = accId;
     el.dataset.accessory = accId;
     if (!accId) {
+      currentSrc = '';
       el.innerHTML = '';
       return;
     }
-    const spec = HEAD_ACCESSORY_SPECS[accId] || HEAD_ACCESSORY_SPECS.sleepcap;
-    const w = isComposer ? spec.composerW : spec.desktopW;
-    const h = isComposer ? spec.composerH : spec.desktopH;
-    const top = isComposer ? spec.composerTop : spec.desktopTop;
-    const leftPct = isComposer ? spec.composerLeftPct : spec.desktopLeftPct;
-    el.style.width = `${w}px`;
-    el.style.height = `${h}px`;
-    el.style.top = `${top}px`;
-    el.style.left = `${leftPct}%`;
-    el.style.setProperty('--ha-tilt', `${spec.tiltDeg || 0}deg`);
-    el.innerHTML = buildAccessorySvg(accId);
+    if (accChanged) {
+      const spec = HEAD_ACCESSORY_SPECS[accId] || HEAD_ACCESSORY_SPECS.sleepcap;
+      const w = isComposer ? spec.composerW : spec.desktopW;
+      const h = isComposer ? spec.composerH : spec.desktopH;
+      const top = isComposer ? spec.composerTop : spec.desktopTop;
+      const leftPct = isComposer ? spec.composerLeftPct : spec.desktopLeftPct;
+      el.style.width = `${w}px`;
+      el.style.height = `${h}px`;
+      el.style.top = `${top}px`;
+      el.style.left = `${leftPct}%`;
+      el.style.setProperty('--ha-tilt', `${spec.tiltDeg || 0}deg`);
+    }
+    renderVisual(accId, skin);
   }
 
   function update({ setting = 'auto', status = 'idle', skin = 'default', instantHide = false, hour = null } = {}) {
@@ -246,7 +310,7 @@ export function createHeadAccessoryOverlay({ surface = 'desktop' } = {}) {
     }
     el.classList.remove('is-instant-hide');
     if (resolved) {
-      applyAccessory(resolved);
+      applyAccessory(resolved, currentSkin);
       if (!currentVisible) {
         el.classList.add('is-visible');
         currentVisible = true;
@@ -267,6 +331,7 @@ export function createHeadAccessoryOverlay({ surface = 'desktop' } = {}) {
       return {
         accessory: currentAcc,
         skin: currentSkin,
+        src: currentSrc,
         visible: currentVisible,
         instantHide: el.classList.contains('is-instant-hide'),
       };

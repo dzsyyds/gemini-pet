@@ -345,12 +345,24 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
         }
       }
 
+      const hasSidebarRoute = Boolean(
+        matched && Array.isArray(matched.sidebarConversationIds) && matched.sidebarConversationIds.includes(entry.sessionId)
+      );
+      const isOnTargetConv = Boolean(
+        matched && matched.activeConversationId && matched.activeConversationId === entry.sessionId
+      );
+
       if (entry.kind === 'approval') {
-        entry.canQuickAction = Boolean(matched?.visibleApproval?.unique);
+        entry.canQuickAction = Boolean(matched?.visibleApproval?.unique || hasSidebarRoute);
+        entry.quickActionMode = matched?.visibleApproval?.unique ? 'button' : (hasSidebarRoute ? 'switch_button' : 'none');
       } else if (entry.kind === 'plan_review') {
-        entry.canQuickAction = Boolean(matched?.visibleApproval?.unique || matched?.visiblePlan?.unique);
+        entry.canQuickAction = Boolean(matched?.visibleApproval?.unique || matched?.visiblePlan?.unique || hasSidebarRoute || isOnTargetConv);
+        entry.quickActionMode = (matched?.visibleApproval?.unique || matched?.visiblePlan?.unique)
+          ? 'button'
+          : ((hasSidebarRoute || isOnTargetConv) ? 'reply' : 'none');
       } else {
         entry.canQuickAction = false;
+        entry.quickActionMode = 'none';
       }
 
       const targetFocused = Boolean(
@@ -364,10 +376,15 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
           fgLow.includes(entry.projectName.toLowerCase())
       );
 
+      const sessionMatchesForeground =
+        matched?.activeConversationId && !entry.sessionId.startsWith('target:')
+          ? entry.sessionId === matched.activeConversationId
+          : (!activeMainId || entry.sessionId === activeMainId || entry.sessionId.startsWith('target:'));
+
       const isActiveForegroundSession =
         (targetFocused || (!matched && windowMatchedByTitle)) &&
         !entry.isSidebarTab &&
-        (!activeMainId || entry.sessionId === activeMainId || entry.sessionId.startsWith('target:'));
+        sessionMatchesForeground;
 
       entry.isBackground = !isActiveForegroundSession;
     }
