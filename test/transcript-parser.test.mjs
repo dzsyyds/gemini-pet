@@ -349,4 +349,90 @@ describe('parseTranscriptIncremental', () => {
     assert.equal(h.compactEvents.length, 1);
     assert.match(h.compactEvents[0].summary, /240k.*32k/);
   });
+
+  it('ignores exit_plan_mode, handles edit_file RequestFeedback, and marks ask_question non-quick-reply', () => {
+    const tmpFile = path.join(os.tmpdir(), `gp-feedback-test-${process.pid}-${Date.now()}.jsonl`);
+    tempFiles.push(tmpFile);
+    fs.writeFileSync(tmpFile, '', 'utf8');
+
+    const now = Date.now();
+    const ts = new Date(now - 500).toISOString();
+    const planCalls = [];
+    const conversations = new Map();
+    const conv = {
+      id: 'fb-conv-1',
+      parentId: null,
+      role: 'Gemini 娘',
+      typeName: 'main',
+      status: 'idle',
+      actionText: '',
+      lastWorkSummary: '',
+      praiseLine: '',
+      lastPrompt: '',
+      modelName: '',
+      transcriptPath: tmpFile,
+      transcriptOffset: 0,
+      pendingSubagentMeta: [],
+      completedByParent: false,
+      turnToolCount: 0,
+      active: false,
+      updatedAt: 0,
+      lastActivityAt: 0,
+    };
+    conversations.set(conv.id, conv);
+
+    const run = () =>
+      parseTranscriptIncremental(conv, {
+        conversations,
+        stats: { toolCalls: 0, subagentsSpawned: 0 },
+        settings: { tokenReport: true },
+        getOrCreateConv: (id) => conversations.get(id),
+        formatSwarmPraise: () => '',
+        onPlanReview: (_c, summary, meta) => planCalls.push({ summary, meta }),
+        nowMs: () => now,
+      });
+
+    fs.appendFileSync(
+      tmpFile,
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: ts,
+        tool_calls: [{ name: 'exit_plan_mode', args: { plan: 'step 1' } }],
+      }) + '\n',
+      'utf8'
+    );
+    run();
+    assert.equal(planCalls.length, 0);
+
+    fs.appendFileSync(
+      tmpFile,
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: ts,
+        tool_calls: [{
+          name: 'edit_file',
+          args: { Path: 'plan.md', ArtifactMetadata: { RequestFeedback: true } },
+        }],
+      }) + '\n',
+      'utf8'
+    );
+    run();
+    assert.equal(planCalls.length, 1);
+    assert.equal(planCalls[0].meta.subtype, 'artifact_plan');
+    assert.equal(planCalls[0].meta.allowQuickReply, true);
+
+    fs.appendFileSync(
+      tmpFile,
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: ts,
+        tool_calls: [{ name: 'ask_question', args: { questions: [] } }],
+      }) + '\n',
+      'utf8'
+    );
+    run();
+    assert.equal(planCalls.length, 2);
+    assert.equal(planCalls[1].meta.subtype, 'question');
+    assert.equal(planCalls[1].meta.allowQuickReply, false);
+  });
 });

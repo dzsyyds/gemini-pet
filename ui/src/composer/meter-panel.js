@@ -103,32 +103,34 @@ function renderProgressRingSvg(pct, color, size = 14, strokeW = 2.1) {
 
 export const METER_PANEL_CSS = `
 .gp-meter-wrap {
-  --gp-mp-surface: #1e202c;
-  --gp-mp-surface-2: rgba(255, 255, 255, 0.045);
+  --gp-mp-surface: #1b1c1f;
+  --gp-mp-surface-2: #24262b;
   --gp-mp-surface-hover: rgba(255, 255, 255, 0.085);
-  --gp-mp-border: rgba(255, 255, 255, 0.09);
-  --gp-mp-border-soft: rgba(255, 255, 255, 0.06);
-  --gp-mp-fg: #e8eaed;
-  --gp-mp-fg-muted: #9aa0a6;
-  --gp-mp-fg-subtle: #7c8496;
+  --gp-mp-border: rgba(255, 255, 255, 0.08);
+  --gp-mp-border-soft: rgba(255, 255, 255, 0.07);
+  --gp-mp-fg: #e3e3e3;
+  --gp-mp-fg-muted: #c4c7c5;
+  --gp-mp-fg-subtle: #9aa0a6;
   --gp-mp-primary: #8ab4f8;
   --gp-mp-primary-fill: #a8c7fa;
   --gp-mp-on-primary: #062e6f;
   --gp-mp-primary-tonal: rgba(138, 180, 248, 0.14);
   --gp-mp-primary-border: rgba(138, 180, 248, 0.36);
-  --gp-mp-track: rgba(169, 177, 214, 0.2);
-  --gp-mp-pill-bg: rgba(30, 32, 44, 0.88);
-  --gp-mp-pill-bg-hover: rgba(38, 41, 56, 0.96);
-  --gp-mp-pill-border: rgba(255, 255, 255, 0.09);
-  --gp-mp-pill-fg: #dadce0;
-  --gp-mp-shadow: 0 16px 40px rgba(0, 0, 0, 0.46), 0 2px 8px rgba(0, 0, 0, 0.24);
-  --gp-mp-input-bg: rgba(13, 15, 22, 0.68);
+  --gp-mp-track: rgba(255, 255, 255, 0.14);
+  --gp-mp-pill-bg: rgba(27, 28, 31, 0.94);
+  --gp-mp-pill-bg-hover: rgba(36, 38, 43, 0.98);
+  --gp-mp-pill-border: rgba(255, 255, 255, 0.08);
+  --gp-mp-pill-fg: #e3e3e3;
+  --gp-mp-shadow: 0 16px 40px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.24);
+  --gp-mp-input-bg: #131314;
+  color-scheme: dark;
+  caret-color: var(--gp-mp-primary);
   position: absolute;
   right: 112px;
   bottom: 4px;
   z-index: 30;
   pointer-events: auto;
-  font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  font-family: "Google Sans Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 .gp-meter-wrap.is-host-top {
@@ -142,32 +144,33 @@ export const METER_PANEL_CSS = `
 }
 :where(html.light, body.vscode-light, [data-theme="light"]) .gp-meter-wrap {
   --gp-mp-surface: #ffffff;
-  --gp-mp-surface-2: #f1f3f4;
-  --gp-mp-surface-hover: #e8eaed;
-  --gp-mp-border: rgba(60, 64, 67, 0.16);
-  --gp-mp-border-soft: rgba(60, 64, 67, 0.1);
+  --gp-mp-surface-2: #f0f4f9;
+  --gp-mp-surface-hover: #e3e8ef;
+  --gp-mp-border: rgba(31, 31, 31, 0.10);
+  --gp-mp-border-soft: rgba(31, 31, 31, 0.08);
   --gp-mp-fg: #1f1f1f;
-  --gp-mp-fg-muted: #5f6368;
-  --gp-mp-fg-subtle: #80868b;
+  --gp-mp-fg-muted: #444746;
+  --gp-mp-fg-subtle: #5f6368;
   --gp-mp-primary: #1a73e8;
   --gp-mp-primary-fill: #1a73e8;
   --gp-mp-on-primary: #ffffff;
   --gp-mp-primary-tonal: rgba(26, 115, 232, 0.1);
   --gp-mp-primary-border: rgba(26, 115, 232, 0.32);
-  --gp-mp-track: rgba(60, 64, 67, 0.16);
-  --gp-mp-pill-bg: rgba(60, 64, 67, 0.05);
-  --gp-mp-pill-bg-hover: rgba(60, 64, 67, 0.1);
-  --gp-mp-pill-border: rgba(60, 64, 67, 0.14);
-  --gp-mp-pill-fg: #3c4043;
-  --gp-mp-shadow: 0 12px 32px rgba(60, 64, 67, 0.2), 0 2px 6px rgba(60, 64, 67, 0.1);
-  --gp-mp-input-bg: #f8f9fa;
+  --gp-mp-track: rgba(31, 31, 31, 0.12);
+  --gp-mp-pill-bg: #ffffff;
+  --gp-mp-pill-bg-hover: #f0f4f9;
+  --gp-mp-pill-border: rgba(31, 31, 31, 0.12);
+  --gp-mp-pill-fg: #1f1f1f;
+  --gp-mp-shadow: 0 12px 32px rgba(31, 31, 31, 0.14), 0 2px 6px rgba(31, 31, 31, 0.06);
+  --gp-mp-input-bg: #f0f4f9;
+  color-scheme: light;
 }
 .gp-meter-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 10px 0 7px;
+  height: 28px;
+  padding: 0 11px 0 8px;
   border-radius: 999px;
   border: 1px solid var(--gp-mp-pill-border);
   background: var(--gp-mp-pill-bg);
@@ -179,9 +182,9 @@ export const METER_PANEL_CSS = `
   letter-spacing: -0.005em;
   font-variant-numeric: tabular-nums;
   backdrop-filter: blur(10px);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1), transform 140ms cubic-bezier(0.2, 0, 0, 1);
   user-select: none;
   white-space: nowrap;
 }
@@ -260,7 +263,7 @@ export const METER_PANEL_CSS = `
   max-height: min(500px, calc(100vh - 120px));
   display: none;
   flex-direction: column;
-  border-radius: 16px;
+  border-radius: 20px;
   border: 1px solid var(--gp-mp-border);
   background: var(--gp-mp-surface) !important;
   color: var(--gp-mp-fg);
@@ -312,7 +315,7 @@ export const METER_PANEL_CSS = `
   padding: 4px 11px;
   border-radius: 999px;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 .gp-mp-tab:hover:not(.is-active) {
   color: var(--gp-mp-fg);
@@ -372,9 +375,9 @@ export const METER_PANEL_CSS = `
   gap: 5px;
 }
 .gp-mp-bigtok {
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--gp-mp-fg);
   line-height: 1.1;
@@ -476,14 +479,14 @@ export const METER_PANEL_CSS = `
   margin-bottom: 12px;
 }
 .gp-mp-qcard {
-  border-radius: 12px;
-  padding: 9px 10px;
+  border-radius: 14px;
+  padding: 10px 11px;
   background: var(--gp-mp-surface-2);
-  border: 1px solid transparent;
+  border: none;
 }
 .gp-mp-qcard.is-active {
   background: var(--gp-mp-primary-tonal);
-  border-color: var(--gp-mp-primary-border);
+  border: none;
 }
 .gp-mp-qtitle {
   font-size: 11px;
@@ -669,7 +672,7 @@ export const METER_PANEL_CSS = `
   justify-content: space-between;
   gap: 8px;
   padding-top: 6px;
-  border-top: 1px dashed var(--gp-mp-border-soft);
+  border-top: 1px solid var(--gp-mp-border-soft);
   font-size: 11.5px;
   color: var(--gp-mp-fg-muted);
 }
@@ -734,7 +737,7 @@ export const METER_PANEL_CSS = `
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: filter 140ms ease, background-color 140ms ease, transform 110ms ease;
+  transition: filter 140ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms cubic-bezier(0.2, 0, 0, 1), transform 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 .gp-mp-btn:hover:not(:disabled) {
   filter: brightness(1.06);
@@ -881,7 +884,7 @@ export const METER_PANEL_CSS = `
   min-height: 58px;
   resize: vertical;
   border: 1px solid var(--gp-mp-border-soft);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--gp-mp-input-bg);
   color: var(--gp-mp-fg);
   font-family: inherit;
@@ -890,10 +893,13 @@ export const METER_PANEL_CSS = `
   padding: 7px 9px;
   box-sizing: border-box;
   outline: none;
-  transition: border-color 140ms ease;
+  box-shadow: none;
+  transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 .gp-mp-note-ta:focus {
   border-color: var(--gp-mp-primary);
+  outline: none;
+  box-shadow: none;
 }
 
 .gp-mp-search-row {
@@ -913,7 +919,7 @@ export const METER_PANEL_CSS = `
   border: 1px solid var(--gp-mp-border);
   background: var(--gp-mp-input-bg);
   color: var(--gp-mp-fg-muted);
-  transition: border-color 140ms ease;
+  transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 .gp-mp-search-box:focus-within {
   border-color: var(--gp-mp-primary);
@@ -927,7 +933,12 @@ export const METER_PANEL_CSS = `
   font-family: inherit;
   font-size: 12px;
   outline: none;
+  box-shadow: none;
   min-width: 0;
+}
+.gp-mp-search-in:focus {
+  outline: none;
+  box-shadow: none;
 }
 .gp-mp-scope-btn {
   height: 32px;

@@ -190,33 +190,33 @@ ${BUBBLE_THEME_CSS}
   pointer-events: auto;
   cursor: pointer;
   align-self: flex-end;
-  max-width: 220px;
+  max-width: 224px;
   box-sizing: border-box;
-  background: rgba(20, 22, 34, 0.86);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  color: #F3F5FB;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  border-radius: 12px;
-  padding: 7px 12px;
+  background: rgba(27, 28, 31, 0.96);
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  color: #e3e3e3;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  padding: 8px 13px;
   margin-bottom: 10px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px -6px rgba(0, 0, 0, 0.48);
+  box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.24);
   font-size: 12.5px;
   font-weight: 450;
   line-height: 1.45;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.1px;
   font-variant-numeric: tabular-nums;
   white-space: normal;
   word-break: break-word;
   overflow-wrap: anywhere;
-  animation: gpToastPop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: gpToastPop 180ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 #ag-gemini-pet-dock .gp-toast[data-mood="warn"] {
-  border-color: rgba(245, 158, 11, 0.42);
-  background: rgba(24, 24, 27, 0.94);
+  border-color: rgba(253, 214, 99, 0.36);
+  background: rgba(27, 28, 31, 0.98);
 }
 #ag-gemini-pet-dock .gp-toast[data-mood="warn"] .gp-toast-dot {
-  background: #fbbf24;
+  background: #fdd663;
 }
 #ag-gemini-pet-dock .gp-toast-row {
   display: flex;
@@ -538,24 +538,31 @@ ${BUBBLE_THEME_CSS}
 }
 #ag-gemini-pet-settings-sec {
   --pet-accent: #8FA2FF;
-  --pet-accent-soft: rgba(143, 162, 255, 0.18);
+  --pet-accent-soft: rgba(143, 162, 255, 0.16);
   --pet-accent-fg: #0f172a;
-  --gps-card-bg: rgba(24, 24, 28, 0.72);
-  --gps-card-border: rgba(255, 255, 255, 0.09);
-  --gps-card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --gps-divider: rgba(255, 255, 255, 0.06);
-  --gps-ctrl-bg: rgba(255, 255, 255, 0.045);
+  --gps-card-bg: #1b1c1f;
+  --gps-card-border: rgba(255, 255, 255, 0.08);
+  --gps-card-hi: 0 2px 10px rgba(0, 0, 0, 0.20);
+  --gps-divider: rgba(255, 255, 255, 0.07);
+  --gps-ctrl-bg: #24262b;
+  --gps-ctrl-hover: rgba(255, 255, 255, 0.08);
   --gps-ctrl-border: rgba(255, 255, 255, 0.10);
-  --gps-toggle-off: rgba(255, 255, 255, 0.16);
+  --gps-toggle-off: rgba(255, 255, 255, 0.22);
   --gps-pill-bg: rgba(255, 255, 255, 0.06);
-  --gps-track-bg: rgba(0, 0, 0, 0.30);
-  --gps-tab-active-bg: rgba(255, 255, 255, 0.13);
-  --gps-tab-active-fg: #f8fafc;
-  --gps-tab-active-border: rgba(255, 255, 255, 0.09);
-  --gps-danger-bg: rgba(248, 113, 113, 0.14);
-  --gps-danger-bg-hover: rgba(248, 113, 113, 0.24);
-  --gps-danger-fg: #FCA5A5;
+  --gps-track-bg: #131314;
+  --gps-tab-active-bg: #2a2c32;
+  --gps-tab-active-fg: #e3e3e3;
+  --gps-tab-active-border: transparent;
+  --gps-ink: #e3e3e3;
+  --gps-ink-2: #c4c7c5;
+  --gps-ink-3: #9aa0a6;
+  --gps-danger-bg: rgba(242, 139, 130, 0.14);
+  --gps-danger-bg-hover: rgba(242, 139, 130, 0.22);
+  --gps-danger-fg: #f28b82;
   --gps-swatch-ring: rgba(255, 255, 255, 0.14);
+  color-scheme: dark;
+  caret-color: var(--pet-accent);
+  color: var(--gps-ink);
   container-type: inline-size;
   margin-top: 12px;
   padding: 0;
@@ -564,25 +571,30 @@ ${BUBBLE_THEME_CSS}
   max-width: 552px;
   width: 100%;
   box-sizing: border-box;
-  font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  font-family: "Google Sans Text", "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
 }
 #ag-gemini-pet-settings-sec[data-gps-theme="light"] {
-  --gps-card-bg: rgba(0, 0, 0, 0.03);
-  --gps-card-border: rgba(0, 0, 0, 0.09);
-  --gps-card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.65);
-  --gps-divider: rgba(0, 0, 0, 0.06);
-  --gps-ctrl-bg: rgba(0, 0, 0, 0.035);
-  --gps-ctrl-border: rgba(0, 0, 0, 0.12);
-  --gps-toggle-off: rgba(0, 0, 0, 0.18);
-  --gps-pill-bg: rgba(0, 0, 0, 0.05);
-  --gps-track-bg: rgba(0, 0, 0, 0.055);
+  --gps-card-bg: #ffffff;
+  --gps-card-border: rgba(31, 31, 31, 0.10);
+  --gps-card-hi: 0 2px 10px rgba(31, 31, 31, 0.05);
+  --gps-divider: rgba(31, 31, 31, 0.08);
+  --gps-ctrl-bg: #f0f4f9;
+  --gps-ctrl-hover: rgba(31, 31, 31, 0.06);
+  --gps-ctrl-border: rgba(31, 31, 31, 0.10);
+  --gps-toggle-off: rgba(31, 31, 31, 0.22);
+  --gps-pill-bg: rgba(31, 31, 31, 0.05);
+  --gps-track-bg: #e3e8ef;
   --gps-tab-active-bg: #ffffff;
-  --gps-tab-active-fg: #0f172a;
-  --gps-tab-active-border: rgba(0, 0, 0, 0.08);
-  --gps-danger-bg: rgba(239, 68, 68, 0.10);
-  --gps-danger-bg-hover: rgba(239, 68, 68, 0.18);
-  --gps-danger-fg: #DC2626;
-  --gps-swatch-ring: rgba(0, 0, 0, 0.14);
+  --gps-tab-active-fg: #1f1f1f;
+  --gps-tab-active-border: transparent;
+  --gps-ink: #1f1f1f;
+  --gps-ink-2: #444746;
+  --gps-ink-3: #5f6368;
+  --gps-danger-bg: rgba(217, 48, 37, 0.10);
+  --gps-danger-bg-hover: rgba(217, 48, 37, 0.16);
+  --gps-danger-fg: #c5221f;
+  --gps-swatch-ring: rgba(31, 31, 31, 0.14);
+  color-scheme: light;
 }
 #ag-gemini-pet-settings-sec * {
   box-sizing: border-box;
@@ -591,9 +603,9 @@ ${BUBBLE_THEME_CSS}
   background: var(--gps-card-bg);
   border: 1px solid var(--gps-card-border);
   box-shadow: var(--gps-card-hi);
-  border-radius: 13px;
+  border-radius: 16px;
   overflow: hidden;
-  transition: border-color 0.2s ease, background 0.2s ease;
+  transition: border-color 180ms cubic-bezier(0.2, 0, 0, 1), background-color 180ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-topbar {
   display: flex;
@@ -601,11 +613,11 @@ ${BUBBLE_THEME_CSS}
   justify-content: space-between;
   gap: 8px;
   min-height: 44px;
-  padding: 8px 10px 8px 12px;
+  padding: 8px 12px 8px 14px;
   border-bottom: 1px solid var(--gps-divider);
   cursor: pointer;
   user-select: none;
-  transition: border-color 0.2s ease, background 0.16s ease;
+  transition: border-color 180ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-topbar:hover {
   background: var(--gps-ctrl-bg);
@@ -616,7 +628,7 @@ ${BUBBLE_THEME_CSS}
 #ag-gemini-pet-settings-sec .gps-top-left {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-shrink: 0;
   min-width: 0;
 }
@@ -624,14 +636,15 @@ ${BUBBLE_THEME_CSS}
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 6px;
   flex: 1;
   min-width: 0;
 }
 #ag-gemini-pet-settings-sec .gps-brand-title {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.005em;
+  color: var(--gps-ink);
   white-space: nowrap;
 }
 #ag-gemini-pet-settings-sec .gps-dot {
@@ -640,11 +653,11 @@ ${BUBBLE_THEME_CSS}
   border-radius: 999px;
   background: var(--pet-accent);
   flex-shrink: 0;
-  transition: background 0.18s ease;
+  transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-meta {
-  font-size: 10.5px;
-  opacity: 0.62;
+  font-size: 11px;
+  color: var(--gps-ink-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -652,28 +665,27 @@ ${BUBBLE_THEME_CSS}
   min-width: 0;
 }
 #ag-gemini-pet-settings-sec .gps-chevron-btn {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: none;
   background: transparent;
-  color: inherit;
+  color: var(--gps-ink-2);
   border-radius: 999px;
-  opacity: 0.68;
   cursor: pointer;
   padding: 0;
   flex-shrink: 0;
-  transition: opacity 0.15s ease, background 0.15s ease;
+  transition: color 140ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-chevron-btn:hover {
-  opacity: 1;
-  background: var(--gps-pill-bg);
+  color: var(--gps-ink);
+  background: var(--gps-ctrl-hover);
 }
 #ag-gemini-pet-settings-sec .gps-chevron {
   display: block;
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
   transform: rotate(180deg);
 }
 #ag-gemini-pet-settings-sec .gps-shell.is-collapsed .gps-chevron {
@@ -681,65 +693,62 @@ ${BUBBLE_THEME_CSS}
 }
 #ag-gemini-pet-settings-sec .gps-top-sep {
   width: 1px;
-  height: 13px;
+  height: 14px;
   background: var(--gps-divider);
   flex-shrink: 0;
 }
 #ag-gemini-pet-settings-sec .gps-close {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: none;
   background: transparent;
-  color: inherit;
+  color: var(--gps-ink-3);
   border-radius: 999px;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1;
-  opacity: 0.55;
   cursor: pointer;
   padding: 0;
   flex-shrink: 0;
-  transition: opacity 0.15s ease, background 0.15s ease;
+  transition: color 140ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-close:hover {
-  opacity: 1;
-  background: var(--gps-pill-bg);
+  color: var(--gps-ink);
+  background: var(--gps-ctrl-hover);
 }
 #ag-gemini-pet-settings-sec .gps-status-pill {
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 500;
-  padding: 1px 6px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--gps-pill-bg);
+  color: var(--gps-ink-2);
   border: 1px solid transparent;
   white-space: nowrap;
-  opacity: 0.85;
 }
 #ag-gemini-pet-settings-sec .gps-status-pill.is-accent {
   background: var(--pet-accent-soft);
   border-color: transparent;
   color: var(--pet-accent);
-  opacity: 0.96;
 }
 #ag-gemini-pet-settings-sec .gps-skin-tag {
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 500;
-  padding: 1px 6px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--gps-pill-bg);
-  color: inherit;
-  opacity: 0.72;
+  color: var(--gps-ink-2);
   white-space: nowrap;
 }
 #ag-gemini-pet-settings-sec .gps-saved {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--pet-accent);
   opacity: 0;
   transform: translateY(1px);
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: opacity 180ms cubic-bezier(0.2, 0, 0, 1), transform 180ms cubic-bezier(0.2, 0, 0, 1);
   pointer-events: none;
   white-space: nowrap;
 }
@@ -751,7 +760,7 @@ ${BUBBLE_THEME_CSS}
   display: grid;
   grid-template-rows: 1fr;
   opacity: 1;
-  transition: grid-template-rows 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+  transition: grid-template-rows 200ms cubic-bezier(0.2, 0, 0, 1), opacity 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-drawer-inner {
   min-height: 0;
@@ -766,10 +775,10 @@ ${BUBBLE_THEME_CSS}
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
-  margin: 8px 12px 2px;
+  margin: 10px 14px 4px;
   padding: 3px;
-  border-radius: 10px;
-  border: 1px solid var(--gps-divider);
+  border-radius: 999px;
+  border: none;
   background: var(--gps-track-bg);
 }
 #ag-gemini-pet-settings-sec .gps-tab {
@@ -778,37 +787,35 @@ ${BUBBLE_THEME_CSS}
   justify-content: center;
   gap: 5px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
-  color: inherit;
+  color: var(--gps-ink-3);
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  opacity: 0.65;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-tab:hover {
-  opacity: 0.92;
+  color: var(--gps-ink);
   background: var(--gps-pill-bg);
 }
 #ag-gemini-pet-settings-sec .gps-tab.active {
-  opacity: 1;
   background: var(--gps-tab-active-bg);
   color: var(--gps-tab-active-fg);
   border-color: var(--gps-tab-active-border);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
   font-weight: 600;
 }
 #ag-gemini-pet-settings-sec .gps-tab-badge {
   font-size: 10px;
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 1.25;
   padding: 0 5px;
   border-radius: 999px;
   background: var(--gps-pill-bg);
-  opacity: 0.82;
+  color: var(--gps-ink-2);
   font-variant-numeric: tabular-nums;
 }
 #ag-gemini-pet-settings-sec .gps-body {
@@ -817,14 +824,25 @@ ${BUBBLE_THEME_CSS}
   overflow-y: auto;
   padding: 8px 14px 16px;
   scrollbar-width: thin;
+  scrollbar-color: var(--gps-ctrl-border) transparent;
+}
+#ag-gemini-pet-settings-sec .gps-body::-webkit-scrollbar {
+  width: 6px;
+}
+#ag-gemini-pet-settings-sec .gps-body::-webkit-scrollbar-thumb {
+  background: var(--gps-ctrl-border);
+  border-radius: 999px;
+}
+#ag-gemini-pet-settings-sec .gps-body::-webkit-scrollbar-track {
+  background: transparent;
 }
 #ag-gemini-pet-settings-sec .gps-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 38px;
-  padding: 6px 0;
+  min-height: 40px;
+  padding: 7px 0;
   border-top: 1px solid var(--gps-divider);
 }
 #ag-gemini-pet-settings-sec .gps-body > .gps-row:first-child {
@@ -834,39 +852,40 @@ ${BUBBLE_THEME_CSS}
 #ag-gemini-pet-settings-sec .gps-row-stack {
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
-  padding: 7px 0;
+  gap: 7px;
+  padding: 8px 0;
 }
 #ag-gemini-pet-settings-sec .gps-label-row {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
 }
 #ag-gemini-pet-settings-sec .gps-label {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   line-height: 1.3;
+  color: var(--gps-ink);
   white-space: nowrap;
 }
 #ag-gemini-pet-settings-sec .gps-help {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   border-radius: 999px;
   border: 1px solid var(--gps-ctrl-border);
   font-size: 9.5px;
   font-weight: 600;
   line-height: 1;
-  opacity: 0.55;
+  color: var(--gps-ink-3);
   cursor: help;
   flex-shrink: 0;
-  transition: opacity 0.14s ease, border-color 0.14s ease;
+  transition: color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-help:hover {
-  opacity: 1;
+  color: var(--pet-accent);
   border-color: var(--pet-accent);
 }
 #ag-gemini-pet-settings-sec .gps-skin-row {
@@ -880,26 +899,27 @@ ${BUBBLE_THEME_CSS}
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 9px;
-  border: 1px solid var(--gps-ctrl-border);
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
   background: var(--gps-ctrl-bg);
-  color: inherit;
+  color: var(--gps-ink-2);
   cursor: pointer;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-skin-pill:hover {
-  border-color: var(--pet-accent-ring);
+  background: var(--gps-ctrl-hover);
+  color: var(--gps-ink);
 }
 #ag-gemini-pet-settings-sec .gps-skin-pill.active {
-  border-color: var(--pet-accent-ring);
+  border-color: var(--pet-accent-ring, var(--pet-accent));
   background: var(--pet-accent-soft);
   color: var(--pet-accent);
   font-weight: 600;
@@ -927,13 +947,14 @@ ${BUBBLE_THEME_CSS}
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  height: 34px;
-  padding: 0 9px;
-  border-radius: 9px;
-  border: 1px solid var(--gps-ctrl-border);
+  gap: 8px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 12px;
+  border: none;
   background: var(--gps-ctrl-bg);
-  font-size: 11.5px;
+  color: var(--gps-ink-2);
+  font-size: 12px;
   font-weight: 500;
   min-width: 0;
 }
@@ -946,32 +967,30 @@ ${BUBBLE_THEME_CSS}
   display: inline-flex;
   flex-wrap: nowrap;
   gap: 2px;
-  padding: 2px;
-  border-radius: 9px;
-  border: 1px solid var(--gps-ctrl-border);
-  background: var(--gps-ctrl-bg);
+  padding: 3px;
+  border-radius: 999px;
+  border: none;
+  background: var(--gps-track-bg);
   flex-shrink: 0;
 }
 #ag-gemini-pet-settings-sec .gps-btn {
   border: 1px solid transparent;
   background: transparent;
-  color: inherit;
+  color: var(--gps-ink-3);
   font-family: inherit;
   font-size: 11.5px;
   font-weight: 500;
-  padding: 3px 9px;
-  border-radius: 7px;
+  padding: 3px 10px;
+  border-radius: 999px;
   cursor: pointer;
-  opacity: 0.72;
   white-space: nowrap;
-  transition: background 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-btn:hover {
-  opacity: 1;
+  color: var(--gps-ink);
   background: var(--gps-pill-bg);
 }
 #ag-gemini-pet-settings-sec .gps-btn.active {
-  opacity: 1;
   background: var(--pet-accent-soft);
   border-color: transparent;
   color: var(--pet-accent);
@@ -980,94 +999,92 @@ ${BUBBLE_THEME_CSS}
 #ag-gemini-pet-settings-sec .gps-tone-wrap {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
   width: 100%;
 }
 #ag-gemini-pet-settings-sec .gps-pill-btn {
-  border: 1px solid var(--gps-ctrl-border);
+  border: 1px solid transparent;
   background: var(--gps-ctrl-bg);
-  color: inherit;
+  color: var(--gps-ink-2);
   font-family: inherit;
   font-size: 11.5px;
   font-weight: 500;
-  padding: 4px 10px;
+  padding: 5px 12px;
   border-radius: 999px;
   cursor: pointer;
-  opacity: 0.78;
-  transition: background 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-pill-btn:hover {
-  opacity: 1;
-  border-color: var(--pet-accent-ring);
+  color: var(--gps-ink);
+  background: var(--gps-ctrl-hover);
 }
 #ag-gemini-pet-settings-sec .gps-pill-btn.active {
-  opacity: 1;
   background: var(--pet-accent-soft);
-  border-color: var(--pet-accent-ring);
+  border-color: transparent;
   color: var(--pet-accent);
   font-weight: 600;
 }
 #ag-gemini-pet-settings-sec .gps-ghost-btn {
   border: 1px solid var(--gps-ctrl-border);
   background: var(--gps-ctrl-bg);
-  color: inherit;
+  color: var(--gps-ink);
   font-family: inherit;
   font-size: 11.5px;
   font-weight: 500;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-ghost-btn:hover {
-  border-color: var(--pet-accent);
+  border-color: var(--pet-accent-ring, var(--pet-accent));
   background: var(--pet-accent-soft);
 }
 #ag-gemini-pet-settings-sec .gps-ghost-btn.is-primary {
-  border-color: var(--pet-accent);
+  border-color: transparent;
   background: var(--pet-accent-soft);
+  color: var(--pet-accent);
   font-weight: 600;
 }
 #ag-gemini-pet-settings-sec .gps-ghost-btn.gps-danger {
-  border-color: rgba(248, 113, 113, 0.28);
+  border-color: transparent;
   background: var(--gps-danger-bg);
   color: var(--gps-danger-fg);
 }
 #ag-gemini-pet-settings-sec .gps-ghost-btn.gps-danger:hover {
   background: var(--gps-danger-bg-hover);
-  border-color: rgba(248, 113, 113, 0.55);
 }
 #ag-gemini-pet-settings-sec .gps-toggle {
   position: relative;
-  width: 32px;
-  height: 18px;
+  width: 36px;
+  height: 20px;
   border-radius: 999px;
   border: none;
   padding: 0;
   background: var(--gps-toggle-off);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 0.18s ease;
+  transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-toggle::after {
   content: '';
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 999px;
   background: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
-  transition: transform 0.18s cubic-bezier(0.34, 1.32, 0.64, 1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-toggle[aria-checked="true"] {
   background: var(--pet-accent);
 }
 #ag-gemini-pet-settings-sec .gps-toggle[aria-checked="true"]::after {
-  transform: translateX(14px);
+  transform: translateX(16px);
 }
 #ag-gemini-pet-settings-sec .gps-toggle-pair {
   display: inline-flex;
@@ -1078,29 +1095,30 @@ ${BUBBLE_THEME_CSS}
 #ag-gemini-pet-settings-sec .gps-toggle-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  opacity: 0.88;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--gps-ink-2);
 }
 #ag-gemini-pet-settings-sec .gps-num,
 #ag-gemini-pet-settings-sec .gps-input,
 #ag-gemini-pet-settings-sec .gps-textarea {
-  background: var(--gps-ctrl-bg);
-  color: inherit;
+  background: var(--gps-track-bg);
+  color: var(--gps-ink);
   border: 1px solid var(--gps-ctrl-border);
-  border-radius: 8px;
-  font-size: 11.5px;
+  border-radius: 10px;
+  font-size: 12px;
   font-family: inherit;
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: none;
+  transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-settings-sec .gps-num,
 #ag-gemini-pet-settings-sec .gps-input {
-  height: 28px;
-  padding: 0 8px;
+  height: 30px;
+  padding: 0 10px;
 }
 #ag-gemini-pet-settings-sec .gps-num {
-  width: 52px;
+  width: 56px;
   padding: 0 4px;
   text-align: center;
 }
@@ -1108,17 +1126,18 @@ ${BUBBLE_THEME_CSS}
 #ag-gemini-pet-settings-sec .gps-input:focus,
 #ag-gemini-pet-settings-sec .gps-textarea:focus {
   border-color: var(--pet-accent);
-  box-shadow: 0 0 0 2px var(--pet-accent-soft);
+  box-shadow: none;
+  outline: none;
 }
 #ag-gemini-pet-settings-sec .gps-unit {
   font-size: 11px;
-  opacity: 0.62;
+  color: var(--gps-ink-3);
   white-space: nowrap;
 }
 #ag-gemini-pet-settings-sec .gps-textarea {
   width: 100%;
-  min-height: 54px;
-  padding: 7px 9px;
+  min-height: 56px;
+  padding: 8px 10px;
   resize: vertical;
   line-height: 1.45;
 }
@@ -1138,18 +1157,18 @@ ${BUBBLE_THEME_CSS}
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 5px 8px;
-  border-radius: 9px;
+  gap: 8px;
+  padding: 6px 11px;
+  border-radius: 12px;
   background: var(--gps-ctrl-bg);
-  border: 1px solid var(--gps-divider);
+  border: none;
 }
 #ag-gemini-pet-settings-sec .gps-fold {
   width: 100%;
-  border-radius: 9px;
-  border: 1px solid var(--gps-divider);
+  border-radius: 14px;
+  border: none;
   background: var(--gps-ctrl-bg);
-  padding: 7px 10px;
+  padding: 8px 12px;
 }
 #ag-gemini-pet-settings-sec .gps-fold > summary {
   list-style: none;
@@ -1165,7 +1184,7 @@ ${BUBBLE_THEME_CSS}
 }
 #ag-gemini-pet-settings-sec .gps-fold-meta {
   font-size: 11px;
-  opacity: 0.62;
+  color: var(--gps-ink-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1175,7 +1194,7 @@ ${BUBBLE_THEME_CSS}
   flex-direction: column;
   gap: 6px;
   margin-top: 8px;
-  padding-top: 7px;
+  padding-top: 8px;
   border-top: 1px solid var(--gps-divider);
 }
 #ag-gemini-pet-settings-sec .gps-subrow {
@@ -1184,15 +1203,15 @@ ${BUBBLE_THEME_CSS}
   justify-content: space-between;
   gap: 8px;
   min-height: 32px;
-  padding: 3px 0;
+  padding: 4px 0;
   border-top: 1px solid var(--gps-divider);
 }
 #ag-gemini-pet-settings-sec .gps-subrow:first-child {
   border-top: none;
 }
 #ag-gemini-pet-settings-sec .gps-empty-note {
-  font-size: 11px;
-  opacity: 0.58;
+  font-size: 11.5px;
+  color: var(--gps-ink-3);
 }
 #ag-gemini-pet-settings-sec .gps-facts {
   display: flex;
@@ -1205,23 +1224,22 @@ ${BUBBLE_THEME_CSS}
   align-items: center;
   gap: 5px;
   font-size: 11px;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
   background: var(--pet-accent-soft);
-  border: 1px solid var(--gps-ctrl-border);
+  color: var(--gps-ink);
+  border: none;
 }
 #ag-gemini-pet-settings-sec .gps-fact-del {
   border: none;
   background: transparent;
-  color: inherit;
+  color: var(--gps-ink-3);
   cursor: pointer;
   font-size: 12px;
   padding: 0 2px;
-  opacity: 0.65;
   line-height: 1;
 }
 #ag-gemini-pet-settings-sec .gps-fact-del:hover {
-  opacity: 1;
   color: var(--gps-danger-fg);
 }
 #ag-gemini-pet-settings-sec .gps-tab:focus-visible,
@@ -1236,6 +1254,19 @@ ${BUBBLE_THEME_CSS}
 #ag-gemini-pet-settings-sec .gps-fold > summary:focus-visible {
   outline: 2px solid var(--pet-accent);
   outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #ag-gemini-pet-settings-sec,
+  #ag-gemini-pet-settings-sec * {
+    transition-duration: 0.01ms !important;
+  }
+}
+@media (forced-colors: active) {
+  #ag-gemini-pet-settings-sec .gps-shell,
+  #ag-gemini-pet-settings-sec .gps-tabs,
+  #ag-gemini-pet-settings-sec .gps-toggle {
+    border: 1px solid CanvasText;
+  }
 }
 @container (max-width: 480px) {
   #ag-gemini-pet-settings-sec .gps-skin-tag {
@@ -1262,19 +1293,19 @@ ${BUBBLE_THEME_CSS}
   --pet-accent-ring: rgba(143, 162, 255, 0.45);
   --pet-accent-fg: #0f172a;
   position: relative;
-  width: 308px;
+  width: 312px;
   box-sizing: border-box;
-  background: rgba(22, 24, 36, 0.94);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  color: #EEF0F8;
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 15px;
-  padding: 11px 12px 12px;
+  background: rgba(27, 28, 31, 0.96);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  color: #e3e3e3;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+  padding: 13px 14px 13px;
   margin-bottom: 6px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 28px -8px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.24);
   pointer-events: auto;
-  font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  font-family: "Google Sans Text", "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
   z-index: 4;
 }
 #ag-gemini-pet-dock .gp-chat-head {
@@ -1362,29 +1393,29 @@ ${BUBBLE_THEME_CSS}
 #ag-gemini-pet-dock .gp-chat-msg.is-user {
   align-self: flex-end;
   max-width: 84%;
-  padding: 5px 9px;
-  border-radius: 10px 10px 3px 10px;
+  padding: 6px 11px;
+  border-radius: 14px 14px 4px 14px;
   background: var(--pet-accent-soft);
-  border: 1px solid var(--pet-accent-ring);
-  color: #F2F4FB;
+  border: 1px solid transparent;
+  color: #e3e3e3;
   font-size: 12px;
 }
 #ag-gemini-pet-dock .gp-chat-msg.is-model {
   align-self: flex-start;
   max-width: 94%;
-  padding: 5px 9px;
-  border-radius: 10px 10px 10px 3px;
-  background: rgba(255, 255, 255, 0.055);
-  color: #EEF0F8;
+  padding: 6px 11px;
+  border-radius: 14px 14px 14px 4px;
+  background: #24262b;
+  color: #e3e3e3;
 }
 #ag-gemini-pet-dock .gp-chat-msg.is-seed {
   align-self: flex-start;
   max-width: 94%;
-  padding: 5px 9px;
-  border-radius: 9px;
-  border-left: 2px solid var(--pet-accent);
-  background: rgba(255, 255, 255, 0.035);
-  color: rgba(226, 232, 248, 0.86);
+  padding: 7px 11px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.055);
+  color: #c4c7c5;
   font-size: 12px;
 }
 #ag-gemini-pet-dock .gp-chat-chips {
@@ -1398,11 +1429,11 @@ ${BUBBLE_THEME_CSS}
   flex: 1 1 0;
   min-width: 0;
   height: 26px;
-  padding: 0 6px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(236, 240, 252, 0.86);
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: #24262b;
+  color: #c4c7c5;
   font-size: 11.5px;
   font-weight: 500;
   font-family: inherit;
@@ -1410,18 +1441,17 @@ ${BUBBLE_THEME_CSS}
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-dock .gp-chat-chip:hover {
   background: rgba(255, 255, 255, 0.11);
-  border-color: rgba(255, 255, 255, 0.18);
-  color: #FFFFFF;
+  color: #e3e3e3;
 }
 #ag-gemini-pet-dock .gp-chat-chip.is-ctx {
   flex: 1.35 1 0;
   background: var(--pet-accent-soft);
-  border-color: var(--pet-accent-ring);
-  color: #F4F6FF;
+  border-color: transparent;
+  color: var(--pet-accent);
 }
 #ag-gemini-pet-dock .gp-chat-input-wrap {
   position: relative;
@@ -1433,11 +1463,11 @@ ${BUBBLE_THEME_CSS}
   bottom: calc(100% + 6px);
   max-height: 176px;
   overflow-y: auto;
-  padding: 4px;
-  border-radius: 11px;
-  background: rgba(18, 20, 31, 0.97);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+  padding: 5px;
+  border-radius: 16px;
+  background: rgba(27, 28, 31, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.52);
   z-index: 6;
   display: flex;
   flex-direction: column;
@@ -1483,47 +1513,52 @@ ${BUBBLE_THEME_CSS}
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 36px;
-  padding: 0 5px 0 11px;
+  height: 38px;
+  padding: 0 5px 0 14px;
   box-sizing: border-box;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  border-radius: 999px;
+  background: #131314;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-dock .gp-chat-form:focus-within {
   border-color: var(--pet-accent-ring);
-  box-shadow: 0 0 0 2px var(--pet-accent-soft);
+  box-shadow: none;
 }
 #ag-gemini-pet-dock .gp-chat-input {
   flex: 1;
   min-width: 0;
   height: 100%;
   background: transparent;
-  color: #EEF0F8;
+  color: #e3e3e3;
   border: none;
   padding: 0;
   font-size: 12.5px;
   font-family: inherit;
   outline: none;
+  box-shadow: none;
+}
+#ag-gemini-pet-dock .gp-chat-input:focus {
+  outline: none;
+  box-shadow: none;
 }
 #ag-gemini-pet-dock .gp-chat-input::placeholder {
-  color: rgba(226, 232, 248, 0.38);
+  color: #9aa0a6;
 }
 #ag-gemini-pet-dock .gp-chat-send {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   border: none;
   background: rgba(255, 255, 255, 0.08);
-  color: rgba(226, 232, 248, 0.42);
-  border-radius: 8px;
+  color: #9aa0a6;
+  border-radius: 999px;
   padding: 0;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease, opacity 0.15s ease;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1), transform 140ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-dock .gp-chat-send.is-ready {
   background: var(--pet-accent);
@@ -1546,24 +1581,24 @@ ${BUBBLE_THEME_CSS}
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
-  padding: 0 9px;
+  height: 28px;
+  padding: 0 11px;
   border-radius: 999px;
-  background: rgba(22, 24, 36, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: rgba(238, 240, 248, 0.9);
+  background: rgba(27, 28, 31, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e3e3e3;
   font-size: 11.5px;
   font-weight: 500;
-  font-family: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  font-family: "Google Sans Text", "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
   white-space: nowrap;
   cursor: pointer;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
   pointer-events: none;
   opacity: 0;
   transform: translateY(2px);
-  transition: opacity 0.16s ease, transform 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1), transform 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-dock:hover .gp-chat-fab:not(.is-always) {
   opacity: 0.94;
@@ -1590,20 +1625,20 @@ ${BUBBLE_THEME_CSS}
   font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
 }
 #ag-gemini-pet-dock .gp-card {
-  background: rgba(24, 24, 27, 0.94);
+  background: rgba(27, 28, 31, 0.96);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  color: #f4f4f5;
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 12px;
-  padding: 8px 10px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px -6px rgba(0, 0, 0, 0.55);
+  color: #e3e3e3;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  padding: 10px 12px;
+  box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.24);
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-dock .gp-card:hover {
-  border-color: rgba(255, 255, 255, 0.22);
-  background: rgba(28, 28, 32, 0.96);
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(32, 33, 37, 0.98);
 }
 #ag-gemini-pet-dock .gp-card-head {
   display: flex;
@@ -1611,7 +1646,7 @@ ${BUBBLE_THEME_CSS}
   justify-content: space-between;
   gap: 6px;
   font-size: 10.5px;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
 }
 #ag-gemini-pet-dock .gp-card-proj {
   display: inline-flex;
@@ -1619,7 +1654,7 @@ ${BUBBLE_THEME_CSS}
   gap: 6px;
   min-width: 0;
   font-weight: 600;
-  color: #f4f4f5;
+  color: #e3e3e3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1636,19 +1671,19 @@ ${BUBBLE_THEME_CSS}
   gap: 5px;
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
-  color: #71717a;
+  color: #9aa0a6;
 }
 #ag-gemini-pet-dock .gp-card-kind {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 600;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(245, 158, 11, 0.14);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.24);
+  background: rgba(253, 214, 99, 0.14);
+  color: #fdd663;
+  border: 1px solid transparent;
 }
 #ag-gemini-pet-dock .gp-card-kind svg {
   width: 10px;
@@ -1656,118 +1691,120 @@ ${BUBBLE_THEME_CSS}
   flex-shrink: 0;
 }
 #ag-gemini-pet-dock .gp-card-kind.plan {
-  background: rgba(161, 161, 170, 0.14);
-  color: #e4e4e7;
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(143, 162, 255, 0.16);
+  color: #e3e3e3;
+  border-color: transparent;
 }
 #ag-gemini-pet-dock .gp-card-kind.done {
-  background: rgba(34, 197, 94, 0.14);
-  color: #86efac;
-  border-color: rgba(34, 197, 94, 0.24);
+  background: rgba(129, 201, 149, 0.16);
+  color: #81c995;
+  border-color: transparent;
 }
 #ag-gemini-pet-dock .gp-card-kind.risk {
-  background: rgba(248, 113, 113, 0.16);
-  color: #FCA5A5;
-  border-color: rgba(248, 113, 113, 0.34);
+  background: rgba(242, 139, 130, 0.16);
+  color: #f28b82;
+  border-color: transparent;
 }
 #ag-gemini-pet-dock .gp-card.gp-risk-high {
-  border-color: rgba(248, 113, 113, 0.36);
+  border-color: rgba(242, 139, 130, 0.36);
 }
 #ag-gemini-pet-dock .gp-card-del {
   border: none;
   background: transparent;
-  color: #71717a;
+  color: #9aa0a6;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
   padding: 0 2px;
   line-height: 1;
-  transition: color 140ms ease;
+  transition: color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
-#ag-gemini-pet-dock .gp-card-del:hover { color: #f4f4f5; }
+#ag-gemini-pet-dock .gp-card-del:hover { color: #e3e3e3; }
 #ag-gemini-pet-dock .gp-card-sum {
-  font-size: 11px;
-  line-height: 1.4;
-  color: #a1a1aa;
+  font-size: 11.5px;
+  line-height: 1.42;
+  color: #c4c7c5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
 }
-#ag-gemini-pet-dock .gp-card-acts { display: flex; gap: 6px; margin-top: 6px; }
+#ag-gemini-pet-dock .gp-card-acts { display: flex; gap: 6px; margin-top: 8px; }
 #ag-gemini-pet-dock .gp-card-act {
-  border-radius: 7px;
-  font-size: 10.5px;
+  border-radius: 999px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 3px 10px;
+  padding: 4px 12px;
   cursor: pointer;
-  background: rgba(255, 255, 255, 0.08);
-  color: #e4e4e7;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  background: rgba(255, 255, 255, 0.07);
+  color: #e3e3e3;
+  border: 1px solid transparent;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-dock .gp-card-act:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.13);
 }
 #ag-gemini-pet-dock .gp-card-act:disabled { opacity: 0.5; cursor: default; }
 #ag-gemini-pet-dock .gp-card-act.allow {
-  background: rgba(34, 197, 94, 0.18);
-  color: #86efac;
-  border: 1px solid rgba(34, 197, 94, 0.34);
+  background: rgba(129, 201, 149, 0.16);
+  color: #81c995;
+  border-color: transparent;
 }
 #ag-gemini-pet-dock .gp-card-act.allow:hover:not(:disabled) {
-  background: rgba(34, 197, 94, 0.28);
+  background: rgba(129, 201, 149, 0.25);
 }
 #ag-gemini-pet-dock .gp-card-act.allow.is-cooling {
   opacity: 0.55;
   cursor: wait;
 }
 #ag-gemini-pet-dock .gp-card-act.allow.is-armed {
-  background: rgba(245, 158, 11, 0.22);
-  color: #fbbf24;
-  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(253, 214, 99, 0.18);
+  color: #fdd663;
+  border-color: rgba(253, 214, 99, 0.36);
 }
 #ag-gemini-pet-dock .gp-card-act.reject {
-  background: rgba(239, 68, 68, 0.16);
-  color: #fca5a5;
-  border: 1px solid rgba(239, 68, 68, 0.32);
+  background: rgba(242, 139, 130, 0.16);
+  color: #f28b82;
+  border-color: transparent;
 }
 #ag-gemini-pet-dock .gp-card-act.reject:hover:not(:disabled) {
-  background: rgba(239, 68, 68, 0.26);
+  background: rgba(242, 139, 130, 0.25);
 }
 #ag-gemini-pet-dock .gp-stack-more {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10px;
-  color: #d4d4d8;
-  background: rgba(24, 24, 27, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 10.5px;
+  color: #c4c7c5;
+  background: rgba(27, 28, 31, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 999px;
-  padding: 3px 10px;
+  padding: 4px 12px;
 }
 #ag-gemini-pet-dock .gp-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 7px;
-  padding-top: 5px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 #ag-gemini-pet-dock .gp-chip {
   pointer-events: auto;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: #F3F5FB;
+  border: 1px solid transparent;
+  background: #24262b;
+  color: #e3e3e3;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 500;
-  padding: 3px 9px;
+  padding: 4px 10px;
   cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: all 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1), transform 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 #ag-gemini-pet-dock .gp-chip:hover {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.14);
   color: #FFFFFF;
   transform: translateY(-1px);
 }
@@ -1782,13 +1819,21 @@ ${BUBBLE_THEME_CSS}
   text-overflow: ellipsis;
   font-size: 10px;
   font-weight: 600;
-  color: #f4f4f5;
-  background: rgba(24, 24, 27, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e3e3e3;
+  background: rgba(27, 28, 31, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 999px;
-  padding: 1px 6px;
+  padding: 2px 7px;
   pointer-events: none;
   z-index: 8;
+}
+@media (forced-colors: active) {
+  #ag-gemini-pet-dock .gp-toast,
+  #ag-gemini-pet-dock .gp-chat-pop,
+  #ag-gemini-pet-dock .gp-card,
+  #ag-gemini-pet-dock .gp-chat-fab {
+    border: 1px solid CanvasText;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   #ag-gemini-pet-dock,

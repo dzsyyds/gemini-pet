@@ -57,7 +57,7 @@ test('approval-card renders desktop and composer surfaces with overflow', () => 
 
   assert.equal(renderApprovalStackHtml({ surface: 'desktop', items: [] }), '');
   assert.equal(buildConfirmationListSig([]), '');
-  assert.match(buildConfirmationListSig(items.slice(0, 2)), /^c1:0:1:5\|c2:0:0:12$/);
+  assert.match(buildConfirmationListSig(items.slice(0, 2)), /^c1:::0:1:5\|c2:::0:0:12$/);
 });
 
 test('composer-version includes shared UI kernel files deterministically', () => {

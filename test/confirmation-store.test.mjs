@@ -8,12 +8,15 @@ import { fileURLToPath } from 'node:url';
 import {
   projectHashColor,
   normalizeProjectName,
+  classifyPlanPrompt,
   looksLikePlanOrQuestion,
   createConfirmationStore,
 } from '../hub/confirmation-store.mjs';
 import {
   findVisibleApprovalButtons,
   findVisiblePlanButtons,
+  switchToConversation,
+  submitComposerReply,
   tryClickVisibleApprovalButton,
   executeConfirmationAction,
 } from '../ui/src/composer/ag-adapter.js';
@@ -439,7 +442,10 @@ describe('ag-adapter approval button detection & deduplication', () => {
       const submitBtn = {
         disabled: false,
         getAttribute: () => '',
-        click() { submitted += 1; },
+        click() {
+          submitted += 1;
+          insertedText = '';
+        },
       };
       const cancelBtn = running
         ? { disabled: false, getBoundingClientRect: () => ({ width: 28, height: 28 }) }
@@ -492,7 +498,7 @@ describe('ag-adapter approval button detection & deduplication', () => {
       assert.equal(res1.mode, 'composer_reply');
       assert.equal(res1.switched, true);
       assert.equal(env1.getPath(), '/c/conv-b');
-      assert.equal(env1.getText(), '确认，按此方案继续执行');
+      assert.equal(env1.getText(), '');
       assert.equal(env1.getSubmitted(), 1);
 
       // 2) Refuse cleanly when editor has unsent user draft
@@ -580,6 +586,239 @@ describe('ag-adapter approval button detection & deduplication', () => {
     assert.equal(snap.items[0].isBackground, true);
     assert.equal(snap.items[0].canQuickAction, true);
     assert.equal(snap.items[0].quickActionMode, 'reply');
+  });
+
+  it('excludes #ag-gemini-pet-dock submit/editor and fails unverified submitComposerReply', async () => {
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    try {
+      let insertedText = '';
+      let petDockClicked = 0;
+      let hostClicked = 0;
+      const petSubmit = {
+        disabled: false,
+        getAttribute: () => '',
+        closest: (sel) => (sel === '#ag-gemini-pet-dock' ? {} : null),
+        getBoundingClientRect: () => ({ width: 28, height: 28 }),
+        click() { petDockClicked += 1; },
+      };
+      const hostSubmit = {
+        disabled: false,
+        getAttribute: () => '',
+        closest: () => null,
+        getBoundingClientRect: () => ({ width: 28, height: 28 }),
+        click() {
+          hostClicked += 1;
+          insertedText = '';
+        },
+      };
+      const petEditor = {
+        tagName: 'INPUT',
+        value: 'pet draft',
+        closest: (sel) => (sel === '#ag-gemini-pet-dock' ? {} : null),
+      };
+      const hostEditor = {
+        tagName: 'DIV',
+        get textContent() { return insertedText; },
+        closest: () => null,
+        focus() {},
+        dispatchEvent() {},
+      };
+      const inputBox = {
+        offsetWidth: 400,
+        offsetHeight: 80,
+        closest: (sel) => (sel === '[data-testid="agent-input-box"]' ? inputBox : null),
+        querySelectorAll: (sel) => {
+          if (sel.includes('input-cancel-button')) return [];
+          if (sel.includes('contenteditable')) return [petEditor, hostEditor];
+          if (sel.includes('submit')) return [petSubmit, hostSubmit];
+          return [];
+        },
+        querySelector: () => petSubmit,
+      };
+      globalThis.window = { getSelection: () => null };
+      globalThis.document = {
+        execCommand: (cmd, _ui, val) => {
+          if (cmd === 'insertText') { insertedText += String(val || ''); return true; }
+          return false;
+        },
+        querySelectorAll: (sel) => {
+          if (sel.includes('agent-input-box')) return [inputBox];
+          return [];
+        },
+      };
+
+      const okRes = await submitComposerReply('确认继续');
+      assert.equal(okRes.submitted, true);
+      assert.equal(petDockClicked, 0);
+      assert.equal(hostClicked, 1);
+
+      // Now simulate host submit button that clicks without clearing editor or showing cancel button
+      hostSubmit.click = () => { hostClicked += 1; };
+      const failRes = await submitComposerReply('确认继续');
+      assert.equal(failRes.submitted, false);
+      assert.equal(failRes.reason, 'submit_not_verified');
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    }
+  });
+
+  it('switchToConversation works with [data-testid="conversation-row-sidebar"][data-cascade-id] rows', async () => {
+    const prevDoc = globalThis.document;
+    const prevLoc = globalThis.location;
+    try {
+      let currentPath = '/c/conv-1';
+      let rowClicked = 0;
+      const row = {
+        getAttribute: (k) => (k === 'data-cascade-id' ? 'conv-2' : ''),
+        querySelector: () => null,
+        click() { rowClicked += 1; currentPath = '/c/conv-2'; },
+      };
+      globalThis.location = { get pathname() { return currentPath; } };
+      globalThis.document = {
+        querySelectorAll: (sel) => {
+          if (sel === '[data-testid="conversation-row-sidebar"][data-cascade-id]') return [row];
+          return [];
+        },
+      };
+      const sw = await switchToConversation('conv-2', 1200);
+      assert.equal(sw.switched, true);
+      assert.equal(sw.alreadyActive, false);
+      assert.equal(rowClicked, 1);
+      assert.equal(currentPath, '/c/conv-2');
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.location = prevLoc;
+    }
+  });
+
+  it('does not wipe another conversation approval on single-window switch, and resolves same-conv manual close', () => {
+    let now = 400000;
+    const store = createConfirmationStore({
+      getSettings: () => ({ crossSessionAlert: true, bgPlanAlert: 'approval_and_plan', approvalRemindSec: 60 }),
+      nowMs: () => now,
+    });
+    store.upsert({
+      sessionId: 'conv-a',
+      kind: 'approval',
+      projectName: '12345',
+      targetId: 'T1',
+      toolName: 'run_command',
+      summary: 'npm test',
+      immediate: true,
+    });
+    store.syncContext({
+      foregroundTitle: 'Chrome',
+      isAntigravityForeground: false,
+      targets: [{ targetId: 'T1', title: '12345 - Antigravity', hasFocus: false, activeConversationId: 'conv-a', visibleApproval: { found: true, unique: true } }],
+    });
+
+    // Switch same window T1 to conv-b where visibleApproval.found is false -> conv-a MUST stay alive
+    store.syncContext({
+      foregroundTitle: 'Chrome',
+      isAntigravityForeground: false,
+      targets: [{ targetId: 'T1', title: '12345 - Antigravity', hasFocus: false, activeConversationId: 'conv-b', visibleApproval: { found: false, unique: false } }],
+    });
+    assert.ok(store.getById('conv-a'));
+
+    // Return to conv-a with approval visible, then user manually closes it while still on conv-a -> resolves conv-a
+    store.syncContext({
+      foregroundTitle: 'Chrome',
+      isAntigravityForeground: false,
+      targets: [{ targetId: 'T1', title: '12345 - Antigravity', hasFocus: false, activeConversationId: 'conv-a', visibleApproval: { found: true, unique: true } }],
+    });
+    store.syncContext({
+      foregroundTitle: 'Chrome',
+      isAntigravityForeground: false,
+      targets: [{ targetId: 'T1', title: '12345 - Antigravity', hasFocus: false, activeConversationId: 'conv-a', visibleApproval: { found: false, unique: false } }],
+    });
+    assert.equal(store.getById('conv-a'), null);
+  });
+
+  it('classifyPlanPrompt distinguishes questions from binary confirm and expires plan_review TTL', () => {
+    const q = classifyPlanPrompt('你更倾向方案 A 还是方案 B？');
+    assert.equal(q.matched, true);
+    assert.equal(q.allowQuickReply, false);
+    assert.equal(q.subtype, 'question');
+
+    const p = classifyPlanPrompt('已整理方案，请确认后开始。');
+    assert.equal(p.matched, true);
+    assert.equal(p.allowQuickReply, true);
+    assert.equal(p.subtype, 'plan');
+
+    let now = 500000;
+    const store = createConfirmationStore({
+      getSettings: () => ({ crossSessionAlert: true, bgPlanAlert: 'approval_and_plan', planReviewExpireMs: 30000 }),
+      nowMs: () => now,
+    });
+    store.upsert({
+      sessionId: 'conv-q',
+      kind: 'plan_review',
+      subtype: 'question',
+      allowQuickReply: false,
+      projectName: '12345',
+      canQuickAction: false,
+    });
+    store.syncContext({
+      foregroundTitle: 'Other',
+      isAntigravityForeground: false,
+      targets: [{
+        targetId: 'T1',
+        title: '12345 - Antigravity',
+        hasFocus: false,
+        activeConversationId: 'conv-other',
+        sidebarConversationIds: ['conv-q'],
+        visibleApproval: { found: false, unique: false },
+        visiblePlan: { found: false, unique: false },
+      }],
+    });
+    assert.equal(store.getById('conv-q').canQuickAction, false);
+
+    store.upsert({
+      sessionId: 'conv-ttl-plan',
+      kind: 'plan_review',
+      projectName: '12345',
+      canQuickAction: true,
+    });
+    now += 31000;
+    assert.equal(store.getById('conv-ttl-plan', now), null);
+    assert.equal(store.getResolution('conv-ttl-plan', now), null);
+  });
+
+  it('ignores generic 确定/取消 inside toolbar/nav or 3-level distant container', () => {
+    const prevDoc = globalThis.document;
+    try {
+      const makeBtn = (text, parentScope, opts = {}) => ({
+        tagName: 'BUTTON',
+        textContent: text,
+        disabled: false,
+        parentElement: parentScope,
+        getAttribute: () => '',
+        closest: (sel) => (opts.closestMatch && sel.includes(opts.closestMatch) ? {} : null),
+        getBoundingClientRect: () => ({ width: 80, height: 28 }),
+      });
+
+      const navBar = { btns: [], contains(el) { return this.btns.includes(el); } };
+      navBar.btns.push(
+        makeBtn('确定', navBar, { closestMatch: 'toolbar' }),
+        makeBtn('取消', navBar, { closestMatch: 'toolbar' })
+      );
+      globalThis.document = { querySelectorAll: () => navBar.btns };
+      assert.equal(findVisibleApprovalButtons().found, false);
+
+      const p3 = { btns: [], contains(el) { return this.btns.includes(el); }, querySelectorAll: () => p3.btns };
+      const p2 = { parentElement: p3, btns: [], contains(el) { return this.btns.includes(el); } };
+      const p1 = { parentElement: p2, btns: [], contains(el) { return this.btns.includes(el); } };
+      const bOk = makeBtn('确定', p1);
+      const bCancel = makeBtn('取消', p3);
+      p1.btns.push(bOk);
+      p3.btns.push(bOk, bCancel);
+      globalThis.document = { querySelectorAll: () => [bOk, bCancel] };
+      assert.equal(findVisibleApprovalButtons().found, false);
+    } finally {
+      globalThis.document = prevDoc;
+    }
   });
 });
 
@@ -679,5 +918,44 @@ describe('state-hub confirmation routes & security', () => {
     assert.equal(disRes.status, 200);
     const snapAfter = await disRes.json();
     assert.equal(snapAfter.pendingConfirmations.length, 0);
+  });
+
+  it('enforces high-risk double confirm (409) on POST /confirmations/:id/action', async () => {
+    const hdr = { 'Content-Type': 'application/json', 'X-Gemini-Pet-Token': hubToken };
+    await fetch(`http://127.0.0.1:${hubPort}/foreground`, {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({ title: 'Other Window', isAntigravity: false }),
+    });
+    await fetch(`http://127.0.0.1:${hubPort}/hook`, {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({
+        hookEventName: 'PermissionRequest',
+        conversationId: 'bg-high-risk-action',
+        projectName: 'backend-api',
+        toolName: 'run_command',
+        toolSummary: 'rm -rf ./dist',
+      }),
+    });
+    await new Promise((r) => setTimeout(r, 1650));
+
+    const r409 = await fetch(`http://127.0.0.1:${hubPort}/confirmations/${encodeURIComponent('conf:bg-high-risk-action')}/action`, {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({ decision: 'allow', source: 'desktop' }),
+    });
+    assert.equal(r409.status, 409);
+    const b409 = await r409.json();
+    assert.equal(b409.error, 'high_risk_confirmation_required');
+
+    const r200 = await fetch(`http://127.0.0.1:${hubPort}/confirmations/${encodeURIComponent('conf:bg-high-risk-action')}/action`, {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({ decision: 'allow', source: 'desktop', ackHighRisk: true }),
+    });
+    assert.equal(r200.status, 200);
+    const b200 = await r200.json();
+    assert.notEqual(b200.error, 'high_risk_confirmation_required');
   });
 });

@@ -55,48 +55,80 @@ const POLITE_CLOSINGS = [
   "don't hesitate",
 ];
 
-const DECISION_SIGNALS = [
+const BINARY_CONFIRM_SIGNALS = [
   '请确认',
   '等你拍板',
   '等你确认',
   '等待你确认',
   '等待您确认',
   '请审阅',
-  '请选择',
   '请告知你的决定',
   '是否需要现在',
   '是否现在',
   '需要调整或补充',
-  '回复选项',
-  '回复序号',
+  '确认后开始',
+  '是否按此方案',
   'proceed',
   'should i ',
   'would you like me to',
   'do you want me to',
-  'which option',
 ];
 
-export function looksLikePlanOrQuestion(text) {
+const MULTI_CHOICE_OR_OPEN_SIGNALS = [
+  '请选择',
+  '回复选项',
+  '回复序号',
+  'which option',
+  '哪种',
+  '哪一个',
+  '哪批',
+  '更倾向',
+  '还是',
+  '选哪个',
+  '选哪',
+  '选 a',
+  '选 b',
+];
+
+const AB_CHOICE_RE = /\b(?:option|方案|批次?)\s*[a1]\b[\s\S]{0,60}\b(?:option|方案|批次?)\s*[b2]\b/i;
+
+export function classifyPlanPrompt(text) {
   const raw = String(text || '').trim();
-  if (!raw) return false;
+  if (!raw) return { matched: false, allowQuickReply: false, subtype: 'none' };
   const paragraphs = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const tail = (paragraphs.slice(-2).join(' ') || raw).toLowerCase();
   for (const polite of POLITE_CLOSINGS) {
     if (tail.includes(polite) && !/[?？]\s*$/.test(tail)) {
-      return false;
+      return { matched: false, allowQuickReply: false, subtype: 'none' };
     }
   }
-  for (const sig of DECISION_SIGNALS) {
-    if (tail.includes(sig)) return true;
-  }
   const lastLine = (paragraphs[paragraphs.length - 1] || '').trim();
-  if (!lastLine) return false;
   const lowLast = lastLine.toLowerCase();
-  if (POLITE_CLOSINGS.some((p) => lowLast.includes(p))) return false;
-  if (/^(是否需要我|需要我(?:顺便|帮您|帮你|继续|删除|清理)|要不要(?:顺便|我)|如果(?:有需要|需要我))/i.test(lowLast)) {
-    return false;
+  if (lastLine && /^(是否需要我|需要我(?:顺便|帮您|帮你|继续|删除|清理)|要不要(?:顺便|我)|如果(?:有需要|需要我))/i.test(lowLast)) {
+    return { matched: false, allowQuickReply: false, subtype: 'none' };
   }
-  return /[?？]$/.test(lastLine) || /^(which|what|should i|would you|do you|要不要|是否)/i.test(lowLast);
+  if (
+    MULTI_CHOICE_OR_OPEN_SIGNALS.some((sig) => tail.includes(sig)) ||
+    AB_CHOICE_RE.test(tail)
+  ) {
+    return { matched: true, allowQuickReply: false, subtype: 'question' };
+  }
+  for (const sig of BINARY_CONFIRM_SIGNALS) {
+    if (tail.includes(sig)) {
+      return { matched: true, allowQuickReply: true, subtype: 'plan' };
+    }
+  }
+  if (!lastLine || POLITE_CLOSINGS.some((p) => lowLast.includes(p))) {
+    return { matched: false, allowQuickReply: false, subtype: 'none' };
+  }
+  if (/[?？]$/.test(lastLine) || /^(which|what|should i|would you|do you|要不要|是否)/i.test(lowLast)) {
+    return { matched: true, allowQuickReply: false, subtype: 'question' };
+  }
+  return { matched: false, allowQuickReply: false, subtype: 'none' };
+}
+
+export function looksLikePlanOrQuestion(text) {
+  return classifyPlanPrompt(text).matched;
 }
 
 const KIND_PRIORITY = {
@@ -112,8 +144,8 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
   const resolutionHistory = new Map();
   /** @type {Map<string, number>} */
   const dismissedKeys = new Map();
-  /** @type {Set<string>} */
-  const targetsWithVisibleApproval = new Set();
+  /** @type {Map<string, string>} */
+  const targetsWithVisibleApproval = new Map();
 
   function pruneDismissed(now) {
     for (const [k, ts] of dismissedKeys.entries()) {
@@ -132,7 +164,7 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
         (entry.kind === 'turn_done' || (entry.kind === 'plan_review' && !entry.canQuickAction)) &&
         now - Number(entry.createdAt || 0) >= 180000;
       if (ttlExpired || softExpired) {
-        if (ttlExpired) {
+        if (ttlExpired && entry.kind === 'approval') {
           resolutionHistory.set(entry.id, {
             status: 'expired',
             resolvedBy: 'timeout',
@@ -180,7 +212,9 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
     const projName = input.projectName
       ? String(input.projectName).slice(0, 32)
       : normalizeProjectName(input.workspacePath, input.windowTitle);
-    const delayMs = kind === 'approval' ? (input.immediate ? 1500 : 3500) : 0;
+    const delayMs = typeof input.delayMs === 'number'
+      ? Math.max(0, input.delayMs)
+      : (kind === 'approval' ? (input.immediate ? 1500 : 3500) : 0);
     const remindSec = Math.max(0, Number(cfg.approvalRemindSec ?? 120) || 0);
 
     const sameActive = existing && existing.kind === kind && existing.toolName === (input.toolName || '');
@@ -204,7 +238,11 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
     const confirmNonce = risk.riskLevel === 'high'
       ? (sameActive && existing?.confirmNonce ? existing.confirmNonce : crypto.randomBytes(8).toString('hex'))
       : '';
-    const defaultTtlMs = kind === 'approval' ? Number(cfg.approvalExpireMs ?? 300000) : 0;
+    const defaultTtlMs = kind === 'approval'
+      ? Number(cfg.approvalExpireMs ?? 300000)
+      : kind === 'plan_review'
+        ? Number(cfg.planReviewExpireMs ?? 600000)
+        : 0;
     const ttlMs = typeof input.ttlMs === 'number' ? input.ttlMs : defaultTtlMs;
     const expiresAt = sameActive && existing?.expiresAt
       ? existing.expiresAt
@@ -214,6 +252,10 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
       id: `conf:${sessionId}`,
       sessionId,
       kind,
+      subtype: String(input.subtype || existing?.subtype || ''),
+      allowQuickReply: input.allowQuickReply !== undefined
+        ? Boolean(input.allowQuickReply)
+        : (existing?.allowQuickReply !== undefined ? existing.allowQuickReply : true),
       projectName: projName,
       projectColor: projectHashColor(projName),
       workspacePath: String(input.workspacePath || existing?.workspacePath || ''),
@@ -310,17 +352,19 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
       if (t && t.targetId) targetById.set(t.targetId, t);
     }
 
-    // Track visible approval buttons per target to detect manual resolution
+    // Track visible approval buttons per target to detect manual resolution without wiping other conversations
     for (const t of targets || []) {
       if (!t?.targetId) continue;
       if (t.visibleApproval?.found) {
-        targetsWithVisibleApproval.add(t.targetId);
+        targetsWithVisibleApproval.set(t.targetId, String(t.activeConversationId || ''));
       } else if (targetsWithVisibleApproval.has(t.targetId)) {
+        const prevConvId = targetsWithVisibleApproval.get(t.targetId);
         targetsWithVisibleApproval.delete(t.targetId);
-        // Auto-dismiss target-level or matched-target approvals whose buttons disappeared
-        for (const [sid, entry] of entries.entries()) {
-          if (entry.kind === 'approval' && entry.targetId === t.targetId) {
-            entries.delete(sid);
+        entries.delete('target:' + t.targetId);
+        if (prevConvId && t.activeConversationId === prevConvId) {
+          const sameConvEntry = entries.get(prevConvId);
+          if (sameConvEntry && sameConvEntry.kind === 'approval' && sameConvEntry.targetId === t.targetId) {
+            entries.delete(prevConvId);
           }
         }
       }
@@ -356,10 +400,15 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
         entry.canQuickAction = Boolean(matched?.visibleApproval?.unique || hasSidebarRoute);
         entry.quickActionMode = matched?.visibleApproval?.unique ? 'button' : (hasSidebarRoute ? 'switch_button' : 'none');
       } else if (entry.kind === 'plan_review') {
-        entry.canQuickAction = Boolean(matched?.visibleApproval?.unique || matched?.visiblePlan?.unique || hasSidebarRoute || isOnTargetConv);
-        entry.quickActionMode = (matched?.visibleApproval?.unique || matched?.visiblePlan?.unique)
-          ? 'button'
-          : ((hasSidebarRoute || isOnTargetConv) ? 'reply' : 'none');
+        if (entry.allowQuickReply === false) {
+          entry.canQuickAction = Boolean(matched?.visiblePlan?.unique);
+          entry.quickActionMode = matched?.visiblePlan?.unique ? 'button' : 'none';
+        } else {
+          entry.canQuickAction = Boolean(matched?.visibleApproval?.unique || matched?.visiblePlan?.unique || hasSidebarRoute || isOnTargetConv);
+          entry.quickActionMode = (matched?.visibleApproval?.unique || matched?.visiblePlan?.unique)
+            ? 'button'
+            : ((hasSidebarRoute || isOnTargetConv) ? 'reply' : 'none');
+        }
       } else {
         entry.canQuickAction = false;
         entry.quickActionMode = 'none';

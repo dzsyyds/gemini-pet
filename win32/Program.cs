@@ -45,6 +45,15 @@ internal sealed class PetForm : Form
     private const int WS_EX_TRANSPARENT = 0x20;
     private const int WS_EX_LAYERED = 0x80000;
     private const int WS_EX_TOOLWINDOW = 0x80;
+    private const int SW_SHOW = 5;
+    private const int SW_RESTORE = 9;
+    private const uint GW_OWNER = 4;
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_SHOWWINDOW = 0x0040;
+    private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+    private static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
+    private const int ASFW_ANY = -1;
     private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     private const int DWMWA_CLOAKED = 14;
     private static readonly Color KeyColor = Color.FromArgb(1, 2, 3);
@@ -76,6 +85,13 @@ internal sealed class PetForm : Form
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int dwProcessId);
+    [DllImport("user32.dll")] private static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
@@ -921,40 +937,129 @@ internal sealed class PetForm : Form
         }
     }
 
+    private static bool MatchesTruncatedTitle(string winTitle, string wanted)
+    {
+        if (string.IsNullOrWhiteSpace(winTitle) || string.IsNullOrWhiteSpace(wanted)) return false;
+        if (winTitle.Contains(wanted, StringComparison.OrdinalIgnoreCase)) return true;
+        if (wanted.Contains(winTitle, StringComparison.OrdinalIgnoreCase)) return true;
+        string trimmed = winTitle.TrimEnd();
+        if (trimmed.EndsWith("...", StringComparison.Ordinal)) trimmed = trimmed.Substring(0, trimmed.Length - 3).TrimEnd();
+        else if (trimmed.EndsWith("…", StringComparison.Ordinal)) trimmed = trimmed.Substring(0, trimmed.Length - 1).TrimEnd();
+        return trimmed.Length >= 4 && wanted.StartsWith(trimmed, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void BringWindowToForeground(IntPtr targetHwnd, uint targetPid)
+    {
+        if (IsIconic(targetHwnd))
+        {
+            ShowWindow(targetHwnd, SW_RESTORE);
+        }
+        else if (!IsWindowVisible(targetHwnd))
+        {
+            ShowWindow(targetHwnd, SW_SHOW);
+        }
+
+        IntPtr fgHwnd = GetForegroundWindow();
+        uint fgThread = fgHwnd != IntPtr.Zero ? GetWindowThreadProcessId(fgHwnd, out _) : 0;
+        uint targetThread = GetWindowThreadProcessId(targetHwnd, out _);
+        uint curThread = GetCurrentThreadId();
+
+        bool attachedFg = false;
+        bool attachedTarget = false;
+        try
+        {
+            if (fgThread != 0 && fgThread != curThread)
+            {
+                attachedFg = AttachThreadInput(curThread, fgThread, true);
+            }
+            if (targetThread != 0 && targetThread != curThread && targetThread != fgThread)
+            {
+                attachedTarget = AttachThreadInput(curThread, targetThread, true);
+            }
+
+            AllowSetForegroundWindow(targetPid > 0 ? (int)targetPid : ASFW_ANY);
+            BringWindowToTop(targetHwnd);
+            bool ok = SetForegroundWindow(targetHwnd);
+            if (!ok || GetForegroundWindow() != targetHwnd)
+            {
+                SwitchToThisWindow(targetHwnd, true);
+                SetWindowPos(targetHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                SetWindowPos(targetHwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                BringWindowToTop(targetHwnd);
+                SetForegroundWindow(targetHwnd);
+            }
+        }
+        finally
+        {
+            if (attachedTarget) AttachThreadInput(curThread, targetThread, false);
+            if (attachedFg) AttachThreadInput(curThread, fgThread, false);
+        }
+    }
+
     private void FocusAntigravityWindow(string? targetTitle = null, string? projectName = null)
     {
-        var matches = new List<(IntPtr Hwnd, string Title)>();
+        var matches = new List<(IntPtr Hwnd, string Title, uint Pid, bool IsAgProc)>();
         EnumWindows((hwnd, _) =>
         {
-            if (!IsWindowVisible(hwnd) || hwnd == Handle) return true;
-            var sb = new StringBuilder(256);
-            GetWindowText(hwnd, sb, sb.Capacity);
-            string title = sb.ToString();
-            if (title.Contains("Antigravity", StringComparison.OrdinalIgnoreCase))
+            if (hwnd == Handle) return true;
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == 0 || pid == _selfPid) return true;
+            if (GetWindow(hwnd, GW_OWNER) != IntPtr.Zero) return true;
+
+            bool visOrMin = IsWindowVisible(hwnd) || IsIconic(hwnd);
+            if (!visOrMin) return true;
+
+            var titleSb = new StringBuilder(512);
+            GetWindowText(hwnd, titleSb, titleSb.Capacity);
+            string title = titleSb.ToString();
+
+            var clsSb = new StringBuilder(128);
+            GetClassName(hwnd, clsSb, clsSb.Capacity);
+            string cls = clsSb.ToString();
+
+            string procExe = GetProcessNameSafe(pid);
+            bool isAgProc = procExe.Equals("antigravity.exe", StringComparison.OrdinalIgnoreCase);
+            bool isMainElectron = isAgProc
+                && cls.Equals("Chrome_WidgetWin_1", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(title);
+            bool isTitleMatch = title.Contains("Antigravity", StringComparison.OrdinalIgnoreCase);
+
+            if (isMainElectron || isTitleMatch)
             {
-                matches.Add((hwnd, title));
+                matches.Add((hwnd, title, pid, isAgProc));
             }
             return true;
         }, IntPtr.Zero);
 
-        IntPtr found = IntPtr.Zero;
+        (IntPtr Hwnd, string Title, uint Pid, bool IsAgProc) found = default;
         if (!string.IsNullOrWhiteSpace(projectName))
         {
-            found = matches.Find(m => m.Title.Contains(projectName, StringComparison.OrdinalIgnoreCase)).Hwnd;
+            found = matches.Find(m => m.IsAgProc && m.Title.Contains(projectName, StringComparison.OrdinalIgnoreCase));
+            if (found.Hwnd == IntPtr.Zero)
+            {
+                found = matches.Find(m => m.Title.Contains(projectName, StringComparison.OrdinalIgnoreCase));
+            }
         }
-        if (found == IntPtr.Zero && !string.IsNullOrWhiteSpace(targetTitle))
+        if (found.Hwnd == IntPtr.Zero && !string.IsNullOrWhiteSpace(targetTitle))
         {
-            found = matches.Find(m => m.Title.Contains(targetTitle, StringComparison.OrdinalIgnoreCase)).Hwnd;
+            found = matches.Find(m => m.IsAgProc && MatchesTruncatedTitle(m.Title, targetTitle));
+            if (found.Hwnd == IntPtr.Zero)
+            {
+                found = matches.Find(m => MatchesTruncatedTitle(m.Title, targetTitle));
+            }
         }
-        if (found == IntPtr.Zero && matches.Count > 0)
+        if (found.Hwnd == IntPtr.Zero)
         {
-            found = matches[0].Hwnd;
+            found = matches.Find(m => m.IsAgProc);
+        }
+        if (found.Hwnd == IntPtr.Zero && matches.Count > 0)
+        {
+            found = matches[0];
         }
 
-        if (found != IntPtr.Zero)
+        if (found.Hwnd != IntPtr.Zero)
         {
-            if (IsIconic(found)) ShowWindow(found, 9);
-            SetForegroundWindow(found);
+            BringWindowToForeground(found.Hwnd, found.Pid);
         }
     }
 

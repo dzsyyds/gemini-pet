@@ -63,7 +63,9 @@ describe('away high-risk approval loop', () => {
   });
 
   it('classifyConfirmationRisk distinguishes low, medium, and high risk commands', () => {
-    assert.equal(classifyConfirmationRisk({ kind: 'plan_review', summary: 'rm -rf /' }).riskLevel, 'low');
+    assert.equal(classifyConfirmationRisk({ kind: 'plan_review', summary: 'rm -rf /' }).riskLevel, 'high');
+    assert.equal(classifyConfirmationRisk({ kind: 'plan_review', summary: 'refactor header css' }).riskLevel, 'low');
+    assert.equal(classifyConfirmationRisk({ kind: 'turn_done', summary: 'rm -rf /' }).riskLevel, 'low');
     assert.equal(classifyConfirmationRisk({ kind: 'approval', toolName: 'read_file', summary: 'README.md' }).riskLevel, 'low');
     assert.equal(classifyConfirmationRisk({ kind: 'approval', toolName: 'run_command', summary: 'npm test' }).riskLevel, 'medium');
 

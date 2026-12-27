@@ -1220,7 +1220,10 @@ export function mountComposerPet(spritesMap, initialState) {
                   return;
                 }
                 btn.disabled = true;
-                sendCmd({ type: 'confirmationAction', id, decision });
+                sendCmd({ type: 'confirmationAction', id, decision, ackHighRisk: Boolean(check.ackHighRisk) });
+                setTimeout(() => {
+                  if (isAlive() && btn.isConnected && btn.disabled) btn.disabled = false;
+                }, 5000);
               }
             });
           });
@@ -1855,9 +1858,13 @@ export function mountComposerPet(spritesMap, initialState) {
         if (!isAlive() || !ev || typeof ev !== 'object') return;
         if (ev.type === 'confirmationActionResult') {
           if (ev.acted) {
-            const okMsg = ev.mode === 'composer_reply'
-              ? '已拍板通过，已在对应会话自动发送确认继续执行'
-              : '已拍板通过：点击了「' + (ev.label || '确认') + '」';
+            const okMsg = ev.decision === 'reject'
+              ? (ev.mode === 'composer_reply'
+                  ? '已退回方案，已发送反馈'
+                  : '已拒绝：点击了「' + (ev.label || '拒绝') + '」')
+              : (ev.mode === 'composer_reply'
+                  ? '已拍板通过，已在对应会话自动发送确认继续执行'
+                  : '已拍板通过：点击了「' + (ev.label || '确认') + '」');
             setTempReaction('happy', okMsg, 3200);
           } else {
             try {
@@ -1872,8 +1879,10 @@ export function mountComposerPet(spritesMap, initialState) {
               conv_link_not_found: '未在侧边栏找到该会话',
               switch_timeout: '切换会话超时，请手动查看',
               needs_feedback: '需要补充拒绝原因，已切到输入框',
+              submit_not_verified: '发送后未确认提交成功，已切过去供你确认',
+              high_risk_confirmation_required: '高危操作需二次点击确认',
             };
-            const missMsg = reasonMap[ev.reason] || '未命中可点按钮，已切到对应会话供你确认';
+            const missMsg = reasonMap[ev.reason || ev.error] || '未命中可点按钮，已切到对应会话供你确认';
             setTempReaction('asking', missMsg, 3600);
           }
           return;

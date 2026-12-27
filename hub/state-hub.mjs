@@ -455,6 +455,9 @@ function getOrCreateConv(id, defaults = {}) {
       lastTurnTokenReport: '',
       pendingToolName: '',
       pendingToolSince: 0,
+      pendingToolSummary: '',
+      pendingToolCommand: '',
+      pendingToolFilePath: '',
       updatedAt: Date.now(),
       lastActivityAt: Date.now(),
       finishedAt: null,
@@ -527,10 +530,13 @@ function parseTranscriptIncremental(conv) {
     onCompact: (c, info) => {
       recordCompactEvent(c, info);
     },
-    onPlanReview: (c, summary) => {
+    onPlanReview: (c, summary, meta = {}) => {
       confirmationStore.upsert({
         sessionId: c.id,
         kind: 'plan_review',
+        subtype: meta.subtype || '',
+        allowQuickReply: meta.allowQuickReply,
+        filePath: meta.filePath || '',
         workspacePath: c.workspacePath,
         projectName: c.projectName || normalizeProjectName(c.workspacePath, ''),
         sessionTitle: c.lastPrompt || c.role,
@@ -630,6 +636,11 @@ function handleHookEvent(payload) {
     conv.finishedAt = null;
     conv.turnStartedAt = now;
     conv.turnToolCount = 0;
+    conv.pendingToolName = '';
+    conv.pendingToolSince = 0;
+    conv.pendingToolSummary = '';
+    conv.pendingToolCommand = '';
+    conv.pendingToolFilePath = '';
     conv.reactionText = '';
     conv.turnId = '';
     conv.reactionTurnStartedAt = now;
@@ -643,6 +654,11 @@ function handleHookEvent(payload) {
     }
   } else if (eventName === 'PreInvocation') {
     confirmationStore.resolveBySession(conv.id);
+    conv.pendingToolName = '';
+    conv.pendingToolSince = 0;
+    conv.pendingToolSummary = '';
+    conv.pendingToolCommand = '';
+    conv.pendingToolFilePath = '';
     if (!conv.parentId || !conv.completedByParent) {
       if (!conv.active) {
         conv.turnStartedAt = now;
@@ -670,14 +686,33 @@ function handleHookEvent(payload) {
     if (!conv.parentId || !conv.completedByParent) {
       conv.active = true;
       conv.finishedAt = null;
+      const tArgs = payload.toolCall?.args || {};
       const tName = payload.toolCall?.name || payload.toolName || '工具';
+      const tCmd = String(tArgs.CommandLine || tArgs.command || '').trim();
+      const tFile = String(tArgs.TargetFile || tArgs.AbsolutePath || tArgs.Path || tArgs.path || '').trim();
+      const tSum = String(payload.toolSummary || tArgs.toolSummary || tCmd || tFile || '').replace(/\s+/g, ' ').trim().slice(0, 80);
       conv.pendingToolName = tName;
       conv.pendingToolSince = now;
+      conv.pendingToolSummary = tSum;
+      conv.pendingToolCommand = tCmd;
+      conv.pendingToolFilePath = tFile;
+      const APPROVAL_PRONE_TOOLS = new Set([
+        'run_command',
+        'send_command_input',
+        'write_file',
+        'edit_file',
+        'write_to_file',
+        'replace_file_content',
+        'multi_replace_file_content',
+        'delete_file',
+        'call_mcp_tool',
+        'webview_browser',
+      ]);
+      const sumText = tSum ? `${tName}: ${tSum}` : tName;
       if (eventName === 'PermissionRequest' || eventName === 'WaitingForApproval') {
         conv.status = 'waiting_approval';
         conv.actionText = `⏳ 主人！「${tName}」正在等 Allow/Reject 确认喵！`;
         conv.praiseLine = '';
-        const sumText = payload.toolSummary ? `${tName}: ${payload.toolSummary}` : tName;
         const upsertedConf = confirmationStore.upsert({
           sessionId: conv.id,
           kind: 'approval',
@@ -686,7 +721,27 @@ function handleHookEvent(payload) {
           sessionTitle: conv.lastPrompt || conv.role,
           summary: sumText,
           toolName: tName,
+          command: tCmd,
+          filePath: tFile,
           immediate: true,
+        });
+        if (upsertedConf?.riskLevel === 'high') {
+          notifyAwayWebhook('高危操作待确认', sumText);
+        }
+        syncConfirmationContext();
+      } else if (APPROVAL_PRONE_TOOLS.has(tName) || tName.startsWith('mcp_')) {
+        const upsertedConf = confirmationStore.upsert({
+          sessionId: conv.id,
+          kind: 'approval',
+          workspacePath: conv.workspacePath,
+          projectName: conv.projectName || normalizeProjectName(conv.workspacePath, ''),
+          sessionTitle: conv.lastPrompt || conv.role,
+          summary: sumText,
+          toolName: tName,
+          command: tCmd,
+          filePath: tFile,
+          immediate: false,
+          delayMs: 6000,
         });
         if (upsertedConf?.riskLevel === 'high') {
           notifyAwayWebhook('高危操作待确认', sumText);
@@ -701,6 +756,9 @@ function handleHookEvent(payload) {
       conv.finishedAt = null;
       conv.pendingToolName = '';
       conv.pendingToolSince = 0;
+      conv.pendingToolSummary = '';
+      conv.pendingToolCommand = '';
+      conv.pendingToolFilePath = '';
       conv.turnToolCount += 1;
       stats.toolCalls += 1;
       saveStats();
@@ -824,6 +882,9 @@ function handleHookEvent(payload) {
     syncConfirmationContext();
     conv.pendingToolName = '';
     conv.pendingToolSince = 0;
+    conv.pendingToolSummary = '';
+    conv.pendingToolCommand = '';
+    conv.pendingToolFilePath = '';
   }
 
   conv.updatedAt = now;
@@ -1494,24 +1555,47 @@ function syncConfirmationContext() {
   for (const t of cdpTargetsMeta) {
     const tid = t?.targetId;
     if (!tid) continue;
-    const matchedEntries = [];
-    for (const item of confirmationStore.getSnapshot().items) {
-      if (item.targetId === tid) matchedEntries.push(item);
-    }
-    const existingForTarget = matchedEntries.some((x) => x.kind === 'approval');
-    if (t.visibleApproval?.found && !existingForTarget) {
-      confirmationStore.upsert({
-        sessionId: 'target:' + tid,
-        kind: 'approval',
-        projectName: normalizeProjectName('', t.title),
-        sessionTitle: t.title || 'Antigravity',
-        summary: `发现待确认按钮 (${t.visibleApproval.allowLabel || 'Allow'}/${t.visibleApproval.rejectLabel || 'Reject'})`,
-        toolName: 'ui_approval',
-        targetId: tid,
-        windowTitle: t.title || '',
-        canQuickAction: Boolean(t.visibleApproval.unique),
-        immediate: true,
-      });
+    const activeCid = String(t.activeConversationId || '').trim();
+    const existingForActive = activeCid ? confirmationStore.getById(activeCid) : null;
+    const existingForTarget = confirmationStore.getById('target:' + tid);
+    const hasApprovalAlready =
+      (existingForActive && existingForActive.kind === 'approval') ||
+      (existingForTarget && existingForTarget.kind === 'approval');
+    if (t.visibleApproval?.found && !hasApprovalAlready) {
+      const activeConv = activeCid ? conversations.get(activeCid) : null;
+      if (activeConv?.pendingToolName) {
+        const sumText = activeConv.pendingToolSummary
+          ? `${activeConv.pendingToolName}: ${activeConv.pendingToolSummary}`
+          : `发现待确认按钮 (${t.visibleApproval.allowLabel || 'Allow'}/${t.visibleApproval.rejectLabel || 'Reject'})`;
+        confirmationStore.upsert({
+          sessionId: activeConv.id,
+          kind: 'approval',
+          workspacePath: activeConv.workspacePath,
+          projectName: activeConv.projectName || normalizeProjectName(activeConv.workspacePath, t.title),
+          sessionTitle: activeConv.lastPrompt || activeConv.role || t.title || 'Antigravity',
+          summary: sumText,
+          toolName: activeConv.pendingToolName,
+          command: activeConv.pendingToolCommand || '',
+          filePath: activeConv.pendingToolFilePath || '',
+          targetId: tid,
+          windowTitle: t.title || '',
+          canQuickAction: Boolean(t.visibleApproval.unique),
+          immediate: true,
+        });
+      } else {
+        confirmationStore.upsert({
+          sessionId: 'target:' + tid,
+          kind: 'approval',
+          projectName: normalizeProjectName('', t.title),
+          sessionTitle: t.title || 'Antigravity',
+          summary: `发现待确认按钮 (${t.visibleApproval.allowLabel || 'Allow'}/${t.visibleApproval.rejectLabel || 'Reject'})`,
+          toolName: 'ui_approval',
+          targetId: tid,
+          windowTitle: t.title || '',
+          canQuickAction: Boolean(t.visibleApproval.unique),
+          immediate: true,
+        });
+      }
     } else if (!t.visibleApproval?.found) {
       confirmationStore.resolveBySession('target:' + tid);
     }
@@ -1537,13 +1621,15 @@ function emitFocusIdeEvent(windowTitle = '', projectName = '') {
   }
 }
 
-async function handleConfirmationFocus(id) {
+async function handleConfirmationFocus(id, { skipSwitch = false } = {}) {
   const entry = confirmationStore.getById(id);
   if (!entry) return { ok: false, error: 'not_found' };
   const targetId = resolveActionTargetId(entry);
   let focusRes = { brought: false, focused: false, mode: 'none' };
   if (targetId && composerBridge?.focusTargetConfirmation) {
-    focusRes = await composerBridge.focusTargetConfirmation(targetId, entry.kind, { sessionId: entry.sessionId });
+    focusRes = await composerBridge.focusTargetConfirmation(targetId, entry.kind, {
+      sessionId: skipSwitch ? '' : entry.sessionId,
+    });
   } else if (entry.targetId && composerBridge?.bringTargetToFront) {
     focusRes.brought = await composerBridge.bringTargetToFront(entry.targetId);
   }
@@ -1573,17 +1659,10 @@ function resolveActionTargetId(entry) {
   return targets.length === 1 ? String(targets[0].targetId || '') : '';
 }
 
-function resolveTargetApprovals(targetId, primarySessionId, kind = 'approval') {
+function resolveTargetApprovals(targetId, primarySessionId) {
   if (primarySessionId) confirmationStore.resolveBySession(primarySessionId);
   if (!targetId) return;
   confirmationStore.resolveBySession('target:' + targetId);
-  if (kind === 'approval') {
-    for (const item of confirmationStore.getSnapshot().items) {
-      if (item.kind === 'approval' && item.targetId === targetId) {
-        confirmationStore.resolveBySession(item.sessionId);
-      }
-    }
-  }
 }
 
 function notifyAwayWebhook(title, bodyText, { force = false, eventType = 'away' } = {}) {
@@ -1597,7 +1676,12 @@ function notifyAwayWebhook(title, bodyText, { force = false, eventType = 'away' 
   });
 }
 
-async function handleConfirmationAction(id, decision, source = 'desktop', { replyText = '' } = {}) {
+async function handleConfirmationAction(
+  id,
+  decision,
+  source = 'desktop',
+  { replyText = '', ackHighRisk = false, confirmToken = '', confirmNonce = '' } = {}
+) {
   const prevRes = confirmationStore.getResolution(id);
   if (prevRes) {
     return {
@@ -1613,8 +1697,30 @@ async function handleConfirmationAction(id, decision, source = 'desktop', { repl
   const entry = confirmationStore.getById(id);
   if (!entry) return { ok: false, status: 404, error: 'not_found' };
   const cleanDecision = decision === 'reject' ? 'reject' : 'allow';
+  if (entry.riskLevel === 'high' && cleanDecision === 'allow') {
+    const cleanNonce = String(confirmNonce || '').trim();
+    const nonceValid = Boolean(cleanNonce) && Boolean(entry.confirmNonce) && cleanNonce === entry.confirmNonce;
+    const tokenValid = Boolean(confirmToken) && String(confirmToken).trim() === String(entry.confirmToken || '');
+    const highRiskVerified = nonceValid || tokenValid || Boolean(ackHighRisk);
+    if (!highRiskVerified || (cleanNonce && !nonceValid)) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'high_risk_confirmation_required',
+        id: entry.id,
+        riskLevel: 'high',
+        riskReasons: Array.isArray(entry.riskReasons) ? entry.riskReasons : [],
+        reasons: Array.isArray(entry.reasons) ? entry.reasons : [],
+        confirmToken: entry.confirmToken || '',
+        confirmNonce: entry.confirmNonce || '',
+      };
+    }
+    if (entry.confirmNonce) {
+      entry.confirmNonce = '';
+    }
+  }
   if (entry.canQuickAction && process.env.GEMINI_PET_MOCK_CDP_CLICK === '1') {
-    resolveTargetApprovals(entry.targetId, entry.sessionId, entry.kind);
+    resolveTargetApprovals(entry.targetId, entry.sessionId);
     confirmationStore.recordResolution(entry.id, { status: 'resolved', resolvedBy: source, decision: cleanDecision });
     emitBridgeEvent('remote_resolved', { ts: Date.now(), id: entry.id, sessionId: entry.sessionId, decision: cleanDecision, source, acted: true });
     broadcastState();
@@ -1628,7 +1734,7 @@ async function handleConfirmationAction(id, decision, source = 'desktop', { repl
     });
     if (res?.clicked) {
       if (entry.kind === 'approval') {
-        resolveTargetApprovals(targetId, entry.sessionId, entry.kind);
+        resolveTargetApprovals(targetId, entry.sessionId);
       } else {
         confirmationStore.resolveBySession(entry.sessionId);
       }
@@ -1645,7 +1751,26 @@ async function handleConfirmationAction(id, decision, source = 'desktop', { repl
         label: res.label || '',
       };
     }
-    const focusRes = await handleConfirmationFocus(id);
+    let focusRes;
+    if (res?.focused) {
+      const brought = targetId && composerBridge?.bringTargetToFront
+        ? await composerBridge.bringTargetToFront(targetId)
+        : false;
+      emitFocusIdeEvent(entry.windowTitle || '', entry.projectName || '');
+      focusRes = {
+        ok: true,
+        brought: Boolean(brought),
+        focused: true,
+        mode: res.mode || 'input',
+        switched: Boolean(res.switched),
+        dismissed: false,
+        targetId: targetId || entry.targetId,
+        windowTitle: entry.windowTitle,
+        projectName: entry.projectName,
+      };
+    } else {
+      focusRes = await handleConfirmationFocus(id, { skipSwitch: Boolean(res?.switched) });
+    }
     return { ok: true, status: 200, acted: false, reason: res?.reason || 'not_quick_actionable', fallbackFocused: true, ...focusRes };
   }
   const focusRes = await handleConfirmationFocus(id);
@@ -1755,7 +1880,9 @@ async function handleRemoteConfirmationResolve(
     entry.confirmNonce = '';
   }
 
-  const actionRes = await handleConfirmationAction(confId, cleanDecision, cleanSource);
+  const actionRes = await handleConfirmationAction(confId, cleanDecision, cleanSource, {
+    ackHighRisk: true,
+  });
   if (actionRes.status === 409) {
     return { status: 409, body: { id: confId, ...actionRes } };
   }
@@ -1887,7 +2014,12 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
           await handleConfirmationFocus(cmd.id);
         } else if (cmd.type === 'confirmationAction' && cmd.id) {
           const replyText = typeof cmd.replyText === 'string' ? cmd.replyText.trim().slice(0, 200) : '';
-          const res = await handleConfirmationAction(cmd.id, cmd.decision, 'in_app', { replyText });
+          const res = await handleConfirmationAction(cmd.id, cmd.decision, 'in_app', {
+            replyText,
+            ackHighRisk: Boolean(cmd.ackHighRisk),
+            confirmToken: typeof cmd.confirmToken === 'string' ? cmd.confirmToken : '',
+            confirmNonce: typeof cmd.confirmNonce === 'string' ? cmd.confirmNonce : '',
+          });
           try {
             composerBridge?.pushChatEvent?.({
               type: 'confirmationActionResult',
@@ -1897,6 +2029,8 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
               mode: res?.mode || '',
               label: res?.label || '',
               reason: res?.reason || '',
+              error: res?.error || '',
+              status: res?.status || 200,
             });
           } catch {}
         } else if (cmd.type === 'ambientPoke') {
@@ -2849,7 +2983,12 @@ const server = http.createServer(async (req, res) => {
       if (action === 'action') {
         const body = await readBody(req);
         const replyText = typeof body.replyText === 'string' ? body.replyText.trim().slice(0, 200) : '';
-        const result = await handleConfirmationAction(confId, body.decision, body.source || 'desktop', { replyText });
+        const result = await handleConfirmationAction(confId, body.decision, body.source || 'desktop', {
+          replyText,
+          ackHighRisk: Boolean(body.ackHighRisk),
+          confirmToken: typeof body.confirmToken === 'string' ? body.confirmToken : '',
+          confirmNonce: typeof body.confirmNonce === 'string' ? body.confirmNonce : '',
+        });
         res.writeHead(result.status || (result.ok ? 200 : 404), { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(result));
         return;

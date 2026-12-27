@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { looksLikePlanOrQuestion } from './confirmation-store.mjs';
+import { classifyPlanPrompt } from './confirmation-store.mjs';
 import { extractTurnReaction, makeTurnId } from '../ui/src/shared/reaction-extractor.js';
 
 export function unquoteArg(v) {
@@ -271,15 +271,24 @@ export function parseTranscriptIncremental(conv, deps) {
               conv.praiseLine = '';
               stepChanged = true;
             }
-            if (!conv.parentId && isRecent) {
-              const needsFeedback = calls.some(
+            if (!conv.parentId && isRecent && typeof onPlanReview === 'function') {
+              const askCall = calls.find((c) => c.name === 'ask_question');
+              const artifactCall = calls.find(
                 (c) =>
-                  c.name === 'ask_question' ||
-                  c.name === 'exit_plan_mode' ||
-                  (c.name === 'write_file' && c.args?.ArtifactMetadata?.RequestFeedback === true)
+                  (c.name === 'write_file' || c.name === 'edit_file') &&
+                  c.args?.ArtifactMetadata?.RequestFeedback === true
               );
-              if (needsFeedback && typeof onPlanReview === 'function') {
-                onPlanReview(conv, desc?.text || '有待确认方案或提问');
+              if (artifactCall) {
+                onPlanReview(conv, desc?.text || '方案文档待审阅，等你拍板', {
+                  subtype: 'artifact_plan',
+                  allowQuickReply: true,
+                  filePath: unquoteArg(artifactCall.args?.Path || artifactCall.args?.TargetFile || ''),
+                });
+              } else if (askCall) {
+                onPlanReview(conv, desc?.text || '有待回答的问题', {
+                  subtype: 'question',
+                  allowQuickReply: false,
+                });
               }
             }
           }
@@ -306,8 +315,12 @@ export function parseTranscriptIncremental(conv, deps) {
             ? (settings?.tokenReport !== false && tokRep ? tokRep : (reactionText || '已完成本轮回复'))
             : '正在待机，随时准备开工喵~';
           if (!conv.parentId && isRecent) {
-            if (looksLikePlanOrQuestion(step.content) && typeof onPlanReview === 'function') {
-              onPlanReview(conv, String(step.content).replace(/\s+/g, ' ').trim().slice(0, 64));
+            const planPrompt = classifyPlanPrompt(step.content);
+            if (planPrompt.matched && typeof onPlanReview === 'function') {
+              onPlanReview(conv, String(step.content).replace(/\s+/g, ' ').trim().slice(0, 64), {
+                subtype: planPrompt.subtype,
+                allowQuickReply: planPrompt.allowQuickReply,
+              });
             } else if (typeof onTurnDone === 'function') {
               onTurnDone(conv);
             }

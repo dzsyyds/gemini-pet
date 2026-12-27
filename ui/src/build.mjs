@@ -119,25 +119,25 @@ const desktopHtml = `<!doctype html>
     #stage.idle-flat:not(:hover) .conf-card {
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
-      background: rgba(24, 24, 27, 0.96);
+      background: rgba(27, 28, 31, 0.96);
     }
     .bubble {
-      max-width: 240px;
-      background: rgba(24, 24, 27, 0.92);
-      backdrop-filter: blur(16px) saturate(140%);
-      -webkit-backdrop-filter: blur(16px) saturate(140%);
-      color: #f4f4f5;
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      border-radius: 12px;
-      padding: 7px 12px;
+      max-width: 244px;
+      background: rgba(27, 28, 31, 0.96);
+      backdrop-filter: blur(16px) saturate(135%);
+      -webkit-backdrop-filter: blur(16px) saturate(135%);
+      color: #e3e3e3;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 8px 13px;
       margin-bottom: 10px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px -6px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.24);
       cursor: pointer;
     }
     #stage.is-dragging .bubble { cursor: grabbing; }
     .bubble.approval-warn {
-      border-color: rgba(245, 158, 11, 0.36);
-      background: rgba(24, 24, 27, 0.95);
+      border-color: rgba(253, 214, 99, 0.36);
+      background: rgba(27, 28, 31, 0.98);
       cursor: pointer;
     }
     .bhead { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
@@ -147,7 +147,7 @@ const desktopHtml = `<!doctype html>
       gap: 5px;
       font-size: 11px;
       font-weight: 500;
-      color: #a1a1aa;
+      color: #9aa0a6;
     }
     .pill-dot {
       width: 5px;
@@ -162,40 +162,40 @@ const desktopHtml = `<!doctype html>
       gap: 4px;
       flex-shrink: 0;
     }
-    .subcount { font-size: 10.5px; color: #71717a; }
+    .subcount { font-size: 10.5px; color: #9aa0a6; }
     .bclose {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
       padding: 0;
       border: none;
       border-radius: 999px;
       background: transparent;
-      color: #a1a1aa;
-      font-size: 12px;
+      color: #9aa0a6;
+      font-size: 13px;
       line-height: 1;
       cursor: pointer;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+      transition: opacity 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms cubic-bezier(0.2, 0, 0, 1);
     }
     .bubble:hover .bclose {
-      opacity: 0.78;
+      opacity: 0.82;
       pointer-events: auto;
     }
     .bubble .bclose:hover {
       opacity: 1;
-      color: #ffffff;
+      color: #e3e3e3;
       background: rgba(255, 255, 255, 0.12);
     }
     .btext {
       font-size: 12.5px;
       font-weight: 450;
       line-height: 1.45;
-      letter-spacing: 0.2px;
-      color: #f4f4f5;
+      letter-spacing: 0.1px;
+      color: #e3e3e3;
       cursor: pointer;
       display: -webkit-box;
       -webkit-line-clamp: 3;
@@ -208,38 +208,38 @@ const desktopHtml = `<!doctype html>
       -webkit-line-clamp: unset;
       overflow: visible;
     }
-    .bpraise { font-size: 11px; color: #a1a1aa; margin-top: 4px; line-height: 1.4; }
+    .bpraise { font-size: 11px; color: #9aa0a6; margin-top: 4px; line-height: 1.4; }
     .chat-panel {
       display: flex;
       flex-direction: column;
-      background: rgba(24, 24, 27, 0.94);
-      color: #f4f4f5;
-      backdrop-filter: blur(18px) saturate(140%);
-      -webkit-backdrop-filter: blur(18px) saturate(140%);
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      border-radius: 16px;
-      padding: 12px 14px;
+      background: rgba(27, 28, 31, 0.96);
+      color: #e3e3e3;
+      backdrop-filter: blur(18px) saturate(135%);
+      -webkit-backdrop-filter: blur(18px) saturate(135%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 20px;
+      padding: 13px 14px;
       margin-bottom: 6px;
       box-sizing: border-box;
       position: relative;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 28px -8px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.24);
     }
     .chat-head {
       display: flex;
       align-items: center;
       gap: 6px;
       padding-bottom: 8px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
       font-size: 11px;
     }
     .chat-badge {
-      color: #F2F4FB;
+      color: #e3e3e3;
       font-size: 12px;
       font-weight: 600;
       flex-shrink: 0;
     }
     .chat-aff {
-      color: #a1a1aa;
+      color: #9aa0a6;
       font-size: 11px;
       font-weight: 400;
       flex-shrink: 0;
@@ -247,31 +247,30 @@ const desktopHtml = `<!doctype html>
     .chat-sess {
       flex: 1;
       min-width: 0;
-      background: rgba(255, 255, 255, 0.05);
-      color: #EEF0F8;
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 10px;
+      background: #24262b;
+      color: #e3e3e3;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
       font-size: 11px;
-      padding: 2px 6px;
+      padding: 2px 8px;
       outline: none;
     }
     .cbtn {
-      width: 22px;
-      height: 22px;
+      width: 24px;
+      height: 24px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       background: transparent;
       border: none;
-      color: #EEF0F8;
-      opacity: 0.5;
+      color: #9aa0a6;
       border-radius: 999px;
       font-size: 13px;
       padding: 0;
       cursor: pointer;
-      transition: opacity 0.15s ease, background 0.15s ease;
+      transition: color 140ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms cubic-bezier(0.2, 0, 0, 1);
     }
-    .cbtn:hover { opacity: 0.95; background: rgba(255, 255, 255, 0.08); }
+    .cbtn:hover { color: #e3e3e3; background: rgba(255, 255, 255, 0.08); }
     .chat-log {
       flex: 1;
       overflow-y: auto;
@@ -281,83 +280,91 @@ const desktopHtml = `<!doctype html>
       gap: 6px;
       font-size: 12.5px;
       line-height: 1.55;
-      color: #EEF0F8;
+      color: #e3e3e3;
       user-select: text;
     }
     .chat-empty {
-      color: rgba(226, 232, 248, 0.52);
+      color: #9aa0a6;
       font-size: 12px;
       text-align: center;
       margin: auto 8px;
     }
     .chat-msg {
-      padding: 6px 10px;
-      border-radius: 12px;
+      padding: 7px 11px;
+      border-radius: 14px;
       max-width: 88%;
       word-break: break-word;
     }
     .chat-msg.me {
       align-self: flex-end;
       background: var(--pet-accent-soft);
-      border: 1px solid var(--pet-accent-ring);
-      color: #F3F5FB;
+      border: 1px solid transparent;
+      color: #e3e3e3;
+      border-bottom-right-radius: 4px;
     }
     .chat-msg.pet {
       align-self: flex-start;
-      background: rgba(255, 255, 255, 0.05);
-      color: #EEF0F8;
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: #24262b;
+      color: #e3e3e3;
+      border: none;
+      border-bottom-left-radius: 4px;
     }
     .chat-foot {
       display: flex;
       align-items: center;
       gap: 6px;
-      height: 36px;
-      padding: 0 5px 0 11px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.09);
+      height: 38px;
+      padding: 0 5px 0 14px;
+      border-radius: 999px;
+      background: #131314;
+      border: 1px solid rgba(255, 255, 255, 0.10);
       box-sizing: border-box;
-      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+      transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1);
     }
     .chat-foot:focus-within {
       border-color: var(--pet-accent-ring);
-      box-shadow: 0 0 0 2px var(--pet-accent-soft);
+      box-shadow: none;
     }
     .chat-input {
       flex: 1;
       min-width: 0;
       height: 100%;
       background: transparent;
-      color: #EEF0F8;
+      color: #e3e3e3;
       border: none;
       padding: 0;
       font-size: 12.5px;
       outline: none;
+      box-shadow: none;
     }
-    .chat-input::placeholder { color: rgba(226, 232, 248, 0.38); }
+    .chat-input:focus {
+      outline: none;
+      box-shadow: none;
+    }
+    .chat-input::placeholder { color: #9aa0a6; }
     .chat-send {
-      width: 26px;
-      height: 26px;
+      width: 28px;
+      height: 28px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       background: var(--pet-accent);
       color: var(--pet-accent-fg);
       border: none;
-      border-radius: 7px;
+      border-radius: 999px;
       padding: 0;
       font-size: 13px;
       font-weight: 700;
       cursor: pointer;
+      transition: filter 140ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms cubic-bezier(0.2, 0, 0, 1);
     }
     .chat-send:disabled { opacity: 0.45; cursor: default; }
     .chat-resize {
       position: absolute;
-      right: 2px;
-      top: 2px;
+      right: 4px;
+      top: 4px;
       font-size: 10px;
-      color: #a1a1aa;
+      color: #9aa0a6;
       cursor: nesw-resize;
       padding: 2px;
       line-height: 1;
@@ -370,20 +377,20 @@ const desktopHtml = `<!doctype html>
       margin-bottom: 6px;
     }
     .conf-card {
-      background: rgba(24, 24, 27, 0.94);
+      background: rgba(27, 28, 31, 0.96);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
-      color: #f4f4f5;
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      border-radius: 12px;
-      padding: 8px 10px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px -6px rgba(0, 0, 0, 0.55);
+      color: #e3e3e3;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 10px 12px;
+      box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.24);
       cursor: pointer;
-      transition: border-color 140ms ease, background-color 140ms ease;
+      transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms cubic-bezier(0.2, 0, 0, 1);
     }
     .conf-card:hover {
-      border-color: rgba(255, 255, 255, 0.22);
-      background: rgba(28, 28, 32, 0.96);
+      border-color: rgba(255, 255, 255, 0.16);
+      background: rgba(32, 33, 37, 0.98);
     }
     .conf-head {
       display: flex;
@@ -391,7 +398,7 @@ const desktopHtml = `<!doctype html>
       justify-content: space-between;
       gap: 6px;
       font-size: 10.5px;
-      margin-bottom: 3px;
+      margin-bottom: 4px;
     }
     .conf-proj {
       display: inline-flex;
@@ -399,7 +406,7 @@ const desktopHtml = `<!doctype html>
       gap: 6px;
       min-width: 0;
       font-weight: 600;
-      color: #f4f4f5;
+      color: #e3e3e3;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -421,13 +428,13 @@ const desktopHtml = `<!doctype html>
       display: inline-flex;
       align-items: center;
       gap: 3px;
-      font-size: 9.5px;
+      font-size: 10px;
       font-weight: 600;
-      padding: 1px 6px;
+      padding: 2px 7px;
       border-radius: 999px;
-      background: rgba(245, 158, 11, 0.14);
-      color: #fbbf24;
-      border: 1px solid rgba(245, 158, 11, 0.24);
+      background: rgba(253, 214, 99, 0.14);
+      color: #fdd663;
+      border: 1px solid transparent;
     }
     .conf-kind svg {
       width: 10px;
@@ -435,111 +442,122 @@ const desktopHtml = `<!doctype html>
       flex-shrink: 0;
     }
     .conf-kind.plan {
-      background: rgba(161, 161, 170, 0.14);
-      color: #f4f4f5;
-      border-color: rgba(255, 255, 255, 0.14);
+      background: rgba(143, 162, 255, 0.16);
+      color: #e3e3e3;
+      border-color: transparent;
     }
     .conf-kind.done {
-      background: rgba(34, 197, 94, 0.14);
-      color: #86efac;
-      border-color: rgba(34, 197, 94, 0.24);
+      background: rgba(129, 201, 149, 0.16);
+      color: #81c995;
+      border-color: transparent;
     }
     .conf-kind.risk {
-      background: rgba(248, 113, 113, 0.16);
-      color: #FCA5A5;
-      border-color: rgba(248, 113, 113, 0.34);
+      background: rgba(242, 139, 130, 0.16);
+      color: #f28b82;
+      border-color: transparent;
     }
     .conf-card.conf-risk-high {
-      border-color: rgba(248, 113, 113, 0.36);
+      border-color: rgba(242, 139, 130, 0.36);
     }
-    .conf-time { font-size: 9.5px; color: #71717a; }
+    .conf-time { font-size: 10px; color: #9aa0a6; }
     .conf-dismiss {
       background: transparent;
       border: none;
-      color: #71717a;
+      color: #9aa0a6;
       cursor: pointer;
-      font-size: 12px;
+      font-size: 13px;
       padding: 0 3px;
       line-height: 1;
-      transition: color 140ms ease;
+      transition: color 140ms cubic-bezier(0.2, 0, 0, 1);
     }
-    .conf-dismiss:hover { color: #f4f4f5; }
+    .conf-dismiss:hover { color: #e3e3e3; }
     .conf-sum {
-      font-size: 11px;
-      line-height: 1.4;
-      color: #a1a1aa;
+      font-size: 11.5px;
+      line-height: 1.42;
+      color: #c4c7c5;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
       overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      white-space: normal;
+      word-break: break-word;
     }
-    .conf-actions { display: flex; gap: 6px; margin-top: 6px; }
+    .conf-actions { display: flex; gap: 6px; margin-top: 8px; }
     .conf-act {
-      border-radius: 7px;
-      font-size: 10.5px;
+      border-radius: 999px;
+      font-size: 11px;
       font-weight: 600;
-      padding: 3px 10px;
+      padding: 4px 12px;
       cursor: pointer;
-      background: rgba(255, 255, 255, 0.08);
-      color: #e4e4e7;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+      background: rgba(255, 255, 255, 0.07);
+      color: #e3e3e3;
+      border: 1px solid transparent;
+      transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms cubic-bezier(0.2, 0, 0, 1);
     }
-    .conf-act:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
+    .conf-act:hover:not(:disabled) { background: rgba(255, 255, 255, 0.13); }
     .conf-act:disabled { opacity: 0.5; cursor: default; }
     .conf-act.allow {
-      background: rgba(34, 197, 94, 0.18);
-      color: #86efac;
-      border: 1px solid rgba(34, 197, 94, 0.34);
+      background: rgba(129, 201, 149, 0.16);
+      color: #81c995;
+      border-color: transparent;
     }
-    .conf-act.allow:hover:not(:disabled) { background: rgba(34, 197, 94, 0.28); }
+    .conf-act.allow:hover:not(:disabled) { background: rgba(129, 201, 149, 0.25); }
     .conf-act.allow.is-cooling { opacity: 0.55; cursor: wait; }
     .conf-act.allow.is-armed {
-      background: rgba(245, 158, 11, 0.22);
-      color: #fbbf24;
-      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(253, 214, 99, 0.18);
+      color: #fdd663;
+      border-color: rgba(253, 214, 99, 0.36);
     }
     .conf-act.reject {
-      background: rgba(239, 68, 68, 0.16);
-      color: #fca5a5;
-      border: 1px solid rgba(239, 68, 68, 0.32);
+      background: rgba(242, 139, 130, 0.16);
+      color: #f28b82;
+      border-color: transparent;
     }
-    .conf-act.reject:hover:not(:disabled) { background: rgba(239, 68, 68, 0.26); }
+    .conf-act.reject:hover:not(:disabled) { background: rgba(242, 139, 130, 0.25); }
     .conf-overflow {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 10px;
-      color: #d4d4d8;
-      background: rgba(24, 24, 27, 0.92);
-      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 10.5px;
+      color: #c4c7c5;
+      background: rgba(27, 28, 31, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.08);
       border-radius: 999px;
-      padding: 3px 10px;
+      padding: 4px 12px;
     }
     .desk-chips {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
       margin-top: 7px;
-      padding-top: 5px;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
     }
     .desk-chip {
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: rgba(255, 255, 255, 0.06);
-      color: #f4f4f5;
+      border: 1px solid transparent;
+      background: #24262b;
+      color: #e3e3e3;
       border-radius: 999px;
       font-size: 11px;
       font-weight: 500;
-      padding: 3px 9px;
+      padding: 4px 10px;
       cursor: pointer;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-      transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+      transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1), transform 140ms cubic-bezier(0.2, 0, 0, 1);
     }
     .desk-chip:hover {
-      background: rgba(255, 255, 255, 0.14);
-      border-color: rgba(255, 255, 255, 0.28);
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.14);
       color: #ffffff;
       transform: translateY(-1px);
+    }
+    .conf-act:focus-visible,
+    .conf-dismiss:focus-visible,
+    .desk-chip:focus-visible,
+    .cbtn:focus-visible,
+    .chat-send:focus-visible,
+    .bclose:focus-visible {
+      outline: 2px solid var(--pet-accent);
+      outline-offset: 2px;
     }
     .pets-row { display: flex; align-items: flex-end; justify-content: center; gap: 4px; }
     .main-wrap { position: relative; width: 175px; height: 202px; cursor: grab; }
@@ -633,11 +651,11 @@ const desktopHtml = `<!doctype html>
     .chibi-bubble {
       font-size: 9.5px;
       line-height: 1.25;
-      background: rgba(24, 24, 27, 0.92);
-      color: #e4e4e7;
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      border-radius: 8px;
-      padding: 2px 6px;
+      background: rgba(27, 28, 31, 0.96);
+      color: #e3e3e3;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 2px 7px;
       text-align: center;
       max-width: 92px;
       word-break: break-word;
@@ -646,15 +664,27 @@ const desktopHtml = `<!doctype html>
     .chibi-svg { width: 66px; height: 76px; }
     .chibi-tag {
       font-size: 9.5px;
-      color: #d4d4d8;
-      background: rgba(24, 24, 27, 0.88);
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      padding: 1px 6px;
+      color: #c4c7c5;
+      background: rgba(27, 28, 31, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 1px 7px;
       border-radius: 999px;
       max-width: 78px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #stage, #stage * {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+    @media (forced-colors: active) {
+      .bubble, .chat-panel, .conf-card, .conf-overflow {
+        border: 1px solid CanvasText;
+      }
     }
   </style>
 </head>

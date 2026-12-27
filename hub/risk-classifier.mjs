@@ -50,7 +50,7 @@ export function classifyConfirmationRisk({
   filePath = '',
   protectedPaths = DEFAULT_PROTECTED_PATHS,
 } = {}) {
-  if (kind !== 'approval') {
+  if (kind !== 'approval' && kind !== 'plan_review') {
     return { riskLevel: 'low', riskReasons: [], reasons: [], tags: [] };
   }
 
@@ -86,7 +86,7 @@ export function classifyConfirmationRisk({
     return { riskLevel: 'high', riskReasons, reasons, tags };
   }
 
-  if (MEDIUM_RISK_TOOLS.has(String(toolName || '').trim())) {
+  if (kind === 'approval' && MEDIUM_RISK_TOOLS.has(String(toolName || '').trim())) {
     return {
       riskLevel: 'medium',
       riskReasons: ['mutating_tool'],

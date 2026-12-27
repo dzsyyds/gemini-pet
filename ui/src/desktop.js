@@ -438,6 +438,19 @@ function postHost(msg) {
   } catch {}
 }
 
+let lastLocalFocusIdeAt = 0;
+function requestFocusIde(windowTitle = '', projectName = '', { fromSse = false } = {}) {
+  const now = Date.now();
+  if (fromSse && now - lastLocalFocusIdeAt < 650) return false;
+  if (!fromSse) lastLocalFocusIdeAt = now;
+  postHost({
+    type: 'focusIde',
+    windowTitle: String(windowTitle || ''),
+    projectName: String(projectName || ''),
+  });
+  return true;
+}
+
 function getHubToken() {
   return window.__GP_HUB_TOKEN__ || '';
 }
@@ -457,39 +470,105 @@ function sendSettings(patch) {
   }).then((r) => r.json()).then((s) => render(s, true)).catch(() => {});
 }
 
+let lastHitRectsSig = '';
+let hitRectRaf = 0;
+let hitRectTimers = [];
+let stageResizeObserver = null;
+
+function clearHitRectFollowups() {
+  for (const t of hitRectTimers) clearTimeout(t);
+  hitRectTimers = [];
+}
+
 function pushHitRects() {
   const rects = [];
   const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
-  for (const sel of ['#approvalStack', '#dragHandle', '#chatPanel', '#petBody', '.chibis']) {
-    const el = document.querySelector(sel);
-    if (!el) continue;
+  const vw = Math.max(1, Number(window.innerWidth) || 450);
+  const vh = Math.max(1, Number(window.innerHeight) || 640);
+  const pushEl = (el) => {
+    if (!el || el.style?.display === 'none') return;
     const r = el.getBoundingClientRect();
-    if (Number.isFinite(r.left) && Number.isFinite(r.top) && r.width > 0 && r.height > 0) {
-      rects.push({
-        x: Math.round((r.left - 4) * dpr),
-        y: Math.round((r.top - 4) * dpr),
-        w: Math.round((r.width + 8) * dpr),
-        h: Math.round((r.height + 8) * dpr),
-      });
-    }
+    if (!Number.isFinite(r.left) || !Number.isFinite(r.top) || r.width <= 0 || r.height <= 0) return;
+    const left = Math.max(0, r.left - 6);
+    const top = Math.max(0, r.top - 6);
+    const right = Math.min(vw, r.right + 6);
+    const bottom = Math.min(vh, r.bottom + 6);
+    const cw = right - left;
+    const ch = bottom - top;
+    if (cw <= 0 || ch <= 0) return;
+    rects.push({
+      x: Math.round(left * dpr),
+      y: Math.round(top * dpr),
+      w: Math.round(cw * dpr),
+      h: Math.round(ch * dpr),
+    });
+  };
+  for (const sel of ['#approvalStack', '#dragHandle', '#chatPanel', '#petBody', '.chibis']) {
+    pushEl(document.querySelector(sel));
+  }
+  for (const el of document.querySelectorAll('#approvalStack .conf-card')) {
+    pushEl(el);
   }
   for (const el of document.querySelectorAll('#sentinelSlot .gp-sentinel-pill, #sentinelSlot .gp-debrief-card')) {
-    const r = el.getBoundingClientRect();
-    if (Number.isFinite(r.left) && Number.isFinite(r.top) && r.width > 0 && r.height > 0) {
-      rects.push({
-        x: Math.round((r.left - 4) * dpr),
-        y: Math.round((r.top - 4) * dpr),
-        w: Math.round((r.width + 8) * dpr),
-        h: Math.round((r.height + 8) * dpr),
-      });
-    }
+    pushEl(el);
   }
+  const sig = JSON.stringify(rects);
+  if (sig === lastHitRectsSig) return;
+  lastHitRectsSig = sig;
   postHost({ type: 'hitRects', rects });
 }
 
+function schedulePushHitRects(withFollowup = false) {
+  if (!hitRectRaf) {
+    hitRectRaf = requestAnimationFrame(() => {
+      hitRectRaf = 0;
+      pushHitRects();
+    });
+  }
+  if (withFollowup) {
+    clearHitRectFollowups();
+    for (const ms of [90, 240]) {
+      hitRectTimers.push(setTimeout(() => {
+        pushHitRects();
+      }, ms));
+    }
+  }
+}
+
+function syncDesktopStackHeight(pendingCount) {
+  const stackEl = document.getElementById('approvalStack');
+  const sentinelEl = document.getElementById('sentinelSlot');
+  const dragEl = document.getElementById('dragHandle');
+  const stackH = stackEl ? Math.ceil(stackEl.getBoundingClientRect().height) : 0;
+  const sentinelH = sentinelEl ? Math.ceil(sentinelEl.getBoundingClientRect().height) : 0;
+  const bubbleH = (!chatOpen && dragEl && dragEl.style.display !== 'none')
+    ? Math.ceil(dragEl.getBoundingClientRect().height)
+    : 0;
+  const abovePetsCssH =
+    (stackH > 0 ? stackH + 8 : 0) +
+    (sentinelH > 0 ? sentinelH + 6 : 0) +
+    (bubbleH > 0 ? bubbleH + 10 : 0);
+  const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
+  const reportHeight = (pendingCount > 0 || abovePetsCssH > 165)
+    ? Math.ceil(abovePetsCssH * dpr)
+    : 0;
+  if (window.__gpLastStackH !== reportHeight || window.__gpLastStackCnt !== pendingCount) {
+    window.__gpLastStackH = reportHeight;
+    window.__gpLastStackCnt = pendingCount;
+    postHost({ type: 'stackState', count: pendingCount, height: reportHeight });
+    schedulePushHitRects(true);
+  }
+}
+
+window.addEventListener('resize', () => schedulePushHitRects(false));
+
 if (stageEl) {
-  stageEl.addEventListener('mouseenter', () => requestAnimationFrame(pushHitRects));
-  stageEl.addEventListener('mouseleave', () => requestAnimationFrame(pushHitRects));
+  stageEl.addEventListener('mouseenter', () => schedulePushHitRects(false));
+  stageEl.addEventListener('mouseleave', () => schedulePushHitRects(false));
+  if (typeof ResizeObserver === 'function') {
+    stageResizeObserver = new ResizeObserver(() => schedulePushHitRects(false));
+    stageResizeObserver.observe(stageEl);
+  }
 }
 
 async function loadSession(id) {
@@ -560,6 +639,7 @@ function setAiMoodState(sprite, text, durationMs = 6500) {
 function setChatOpen(nextOpen, focusInput = true) {
   chatOpen = Boolean(nextOpen);
   postHost({ type: 'chatOpen', open: chatOpen, panelHeight: panelH });
+  schedulePushHitRects(true);
   if (chatFocusTimer) { clearTimeout(chatFocusTimer); chatFocusTimer = null; }
   if (chatOpen) {
     sound.unlock();
@@ -1478,7 +1558,7 @@ function render(state, force = false) {
   const visualKey = JSON.stringify({
     dg: isDraggingHost, rig: useDesktopRig, sk: cfg.skin || 'default',
     co: chatOpen, pw: panelW, ph: panelH,
-    pc: pendingList.map((x) => x.id + ':' + x.remindCount + ':' + x.canQuickAction),
+    pc: pendingList.map((x) => `${x.id}:${x.kind || ''}:${x.subtype || ''}:${x.riskLevel || ''}:${x.remindCount || 0}:${x.canQuickAction ? 1 : 0}`),
     isApproval,
   });
 
@@ -1643,7 +1723,8 @@ function render(state, force = false) {
           bindSentinelActions(sentinelSlotNow);
         }
       }
-      requestAnimationFrame(pushHitRects);
+      syncDesktopStackHeight(pendingList.length);
+      schedulePushHitRects(false);
       return;
     }
   }
@@ -1743,7 +1824,7 @@ function render(state, force = false) {
       if (e.button !== 0) return;
       e.stopPropagation();
       if (isApproval) {
-        postHost({ type: 'focusIde' });
+        requestFocusIde();
         return;
       }
       downPt = { x: e.clientX, y: e.clientY, t: Date.now() };
@@ -1873,7 +1954,12 @@ function render(state, force = false) {
             state: approvalGuardState,
           });
           if (!check.allowed) {
-            if (check.reason === 'needs_arm') {
+            if (check.reason === 'cooling') {
+              btn.classList.add('is-cooling');
+              setTimeout(() => {
+                btn.classList.remove('is-cooling');
+              }, (check.remainingMs || 200) + 20);
+            } else if (check.reason === 'needs_arm') {
               const prevTxt = btn.textContent;
               btn.classList.add('is-armed');
               btn.textContent = '再点确认';
@@ -1891,35 +1977,51 @@ function render(state, force = false) {
           apiFetch('/confirmations/' + encodeURIComponent(cid) + '/action', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ decision: dec }),
+            body: JSON.stringify({ decision: dec, ackHighRisk: Boolean(check.ackHighRisk) }),
           })
             .then((r) => r.json().catch(() => null))
             .then((res) => {
               if (res?.acted) {
                 sound.play(dec === 'allow' ? 'SPARKLE' : 'CHIME');
-                const okMsg = res.mode === 'composer_reply'
-                  ? '已拍板：已在对应会话自动发送确认继续执行'
-                  : '已拍板：已点击「' + (res.label || '确认') + '」';
+                const okMsg = dec === 'reject'
+                  ? (res.mode === 'composer_reply'
+                      ? '已退回方案，已发送反馈'
+                      : '已拒绝：已点击「' + (res.label || '拒绝') + '」')
+                  : (res.mode === 'composer_reply'
+                      ? '已拍板：已在对应会话自动发送确认继续执行'
+                      : '已拍板：已点击「' + (res.label || '确认') + '」');
                 setDesktopTransient('happy.webp', okMsg, 3200);
                 apiFetch('/state').then((sr) => sr.json()).then((s) => render(s, true)).catch(() => {});
               } else {
                 btn.disabled = false;
-                if (res?.fallbackFocused) {
-                  postHost({ type: 'focusIde', windowTitle: wt, projectName: pn });
-                  const reasonMap = {
-                    editor_not_empty: '该会话输入框有未发草稿，已切过去防覆盖',
-                    agent_running: '该会话仍在运行中，已切过去查看',
-                    conv_link_not_found: '未在侧边栏找到该会话，已拉起编辑器窗口',
-                    switch_timeout: '切换会话超时，已拉起编辑器窗口',
-                    needs_feedback: '需要补充拒绝原因，已切到输入框',
-                  };
+                const reasonMap = {
+                  editor_not_empty: '该会话输入框有未发草稿，已切过去防覆盖',
+                  agent_running: '该会话仍在运行中，已切过去查看',
+                  conv_link_not_found: '未在侧边栏找到该会话，已拉起编辑器窗口',
+                  switch_timeout: '切换会话超时，已拉起编辑器窗口',
+                  needs_feedback: '需要补充拒绝原因，已切到输入框',
+                  submit_not_verified: '发送后未确认提交成功，已切过去供你确认',
+                  high_risk_confirmation_required: '高危操作需二次点击确认',
+                };
+                if (res?.error === 'already_resolved' || res?.error === 'not_found') {
+                  setDesktopTransient('happy.webp', '这条确认已经处理过啦~', 2200);
+                  apiFetch('/state').then((sr) => sr.json()).then((s) => render(s, true)).catch(() => {});
+                } else if (res?.fallbackFocused) {
+                  requestFocusIde(wt, pn);
                   const missMsg = reasonMap[res?.reason] || '未命中可点按钮，已切到对应会话供你确认';
                   setDesktopTransient('asking.webp', missMsg, 3600);
+                } else if (res?.error === 'high_risk_confirmation_required') {
+                  setDesktopTransient('asking.webp', reasonMap.high_risk_confirmation_required, 3200);
+                } else {
+                  requestFocusIde(wt, pn);
+                  setDesktopTransient('asking.webp', '未命中快捷按钮，已拉起编辑器窗口', 3200);
                 }
               }
             })
             .catch(() => {
               btn.disabled = false;
+              requestFocusIde(wt, pn);
+              setDesktopTransient('asking.webp', '连接状态中心失败，已拉起编辑器窗口', 3200);
             });
         }
       });
@@ -1928,21 +2030,43 @@ function render(state, force = false) {
       btn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        sound.unlock();
+        sound.play('CHIME');
         const cid = btn.getAttribute('data-conf-id');
         const card = btn.closest('.conf-card');
         const wt = card?.getAttribute('data-conf-wt') || '';
         const pn = card?.getAttribute('data-conf-pn') || '';
-        if (cid) apiFetch('/confirmations/' + encodeURIComponent(cid) + '/focus', { method: 'POST' }).catch(() => {});
-        postHost({ type: 'focusIde', windowTitle: wt, projectName: pn });
+        requestFocusIde(wt, pn);
+        if (cid) {
+          apiFetch('/confirmations/' + encodeURIComponent(cid) + '/focus', { method: 'POST' })
+            .then((r) => r.json().catch(() => null))
+            .then((res) => {
+              if (res?.ok) {
+                setDesktopTransient('', res.switched ? '已切到对应会话' : '已拉起 Antigravity 窗口', 2000);
+              }
+            })
+            .catch(() => {});
+        }
       });
     });
     stackEl.querySelectorAll('.conf-card').forEach((card) => {
       card.addEventListener('click', () => {
+        sound.unlock();
+        sound.play('CHIME');
         const cid = card.getAttribute('data-conf-id');
         const wt = card.getAttribute('data-conf-wt') || '';
         const pn = card.getAttribute('data-conf-pn') || '';
-        if (cid) apiFetch('/confirmations/' + encodeURIComponent(cid) + '/focus', { method: 'POST' }).catch(() => {});
-        postHost({ type: 'focusIde', windowTitle: wt, projectName: pn });
+        requestFocusIde(wt, pn);
+        if (cid) {
+          apiFetch('/confirmations/' + encodeURIComponent(cid) + '/focus', { method: 'POST' })
+            .then((r) => r.json().catch(() => null))
+            .then((res) => {
+              if (res?.ok) {
+                setDesktopTransient('', res.switched ? '已切到对应会话' : '已拉起 Antigravity 窗口', 2000);
+              }
+            })
+            .catch(() => {});
+        }
       });
     });
     const btnDismissAll = document.getElementById('btnDismissAllConf');
@@ -1952,12 +2076,7 @@ function render(state, force = false) {
       apiFetch('/confirmations/dismiss-all', { method: 'POST' }).then((r) => r.json()).then((s) => render(s, true)).catch(() => {});
     });
   }
-  const stackH = stackEl ? Math.ceil(stackEl.getBoundingClientRect().height) : 0;
-  if (window.__gpLastStackH !== stackH || window.__gpLastStackCnt !== pendingList.length) {
-    window.__gpLastStackH = stackH;
-    window.__gpLastStackCnt = pendingList.length;
-    postHost({ type: 'stackState', count: pendingList.length, height: stackH });
-  }
+  syncDesktopStackHeight(pendingList.length);
 
   if (chatOpen) {
     const chatPanelEl = document.getElementById('chatPanel');
@@ -2041,7 +2160,7 @@ es.onmessage = (ev) => {
 es.addEventListener('focusIde', (ev) => {
   try {
     const data = JSON.parse(ev.data || '{}');
-    postHost({ type: 'focusIde', windowTitle: data.windowTitle || '', projectName: data.projectName || '' });
+    requestFocusIde(data.windowTitle || '', data.projectName || '', { fromSse: true });
   } catch {}
 });
 es.addEventListener('quit', () => {

@@ -82,7 +82,7 @@ function getKindIconSvg(kind) {
 export function buildConfirmationListSig(items) {
   if (!Array.isArray(items) || !items.length) return '';
   return items
-    .map((x) => `${x.id}:${x.remindCount || 0}:${x.canQuickAction ? 1 : 0}:${x.elapsedSec || 0}`)
+    .map((x) => `${x.id}:${x.subtype || ''}:${x.riskLevel || ''}:${x.remindCount || 0}:${x.canQuickAction ? 1 : 0}:${x.elapsedSec || 0}`)
     .join('|');
 }
 
@@ -96,7 +96,13 @@ export function renderApprovalStackHtml({ surface = 'desktop', items = [], maxVi
   const cardsHtml = visible.map((c) => {
     const kindCls = c.kind === 'plan_review' ? 'plan' : c.kind === 'turn_done' ? 'done' : '';
     const kindIcon = getKindIconSvg(c.kind);
-    const kindTxt = c.kind === 'plan_review' ? `${kindIcon}等拍板` : c.kind === 'turn_done' ? `${kindIcon}已完成` : `${kindIcon}待审批`;
+    const isQuestion = c.kind === 'plan_review' && c.subtype === 'question';
+    const kindTxt = c.kind === 'plan_review'
+      ? `${kindIcon}${isQuestion ? '等你回答' : '等拍板'}`
+      : c.kind === 'turn_done'
+        ? `${kindIcon}已完成`
+        : `${kindIcon}待审批`;
+    const planFocusLabel = isQuestion ? '去回答' : '去拍板';
     const idEsc = escHtml(c.id);
     const riskLevel = c.riskLevel || 'low';
     const isHighRisk = riskLevel === 'high';
@@ -123,9 +129,10 @@ export function renderApprovalStackHtml({ surface = 'desktop', items = [], maxVi
         actsHtml = '<div class="conf-actions">' +
           (c.canQuickAction
             ? '<button class="conf-act allow' + allowExtraCls + '" data-conf-act="allow" data-conf-id="' + idEsc + '">' + planAllowLabel + '</button>' +
+              '<button class="conf-act reject" data-conf-act="reject" data-conf-id="' + idEsc + '">退回</button>' +
               '<button class="conf-act" data-conf-focus="1" data-conf-id="' + idEsc + '">去查看</button>'
-            : '<button class="conf-act allow" data-conf-focus="1" data-conf-id="' + idEsc + '">去拍板</button>') +
-          '<button class="conf-act" data-conf-dis="' + idEsc + '">忽略</button>' +
+            : '<button class="conf-act allow" data-conf-focus="1" data-conf-id="' + idEsc + '">' + planFocusLabel + '</button>' +
+              '<button class="conf-act" data-conf-dis="' + idEsc + '">忽略</button>') +
           '</div>';
       }
       const riskBadge = isHighRisk ? '<span class="conf-kind risk">高危</span>' : '';
@@ -158,11 +165,11 @@ export function renderApprovalStackHtml({ surface = 'desktop', items = [], maxVi
       actsHtml = c.canQuickAction
         ? '<div class="gp-card-acts">' +
             '<button type="button" class="gp-card-act allow' + allowExtraCls + '" data-gpc-act="allow" data-gpc-id="' + idEsc + '">' + planAllowLabel + '</button>' +
+            '<button type="button" class="gp-card-act reject" data-gpc-act="reject" data-gpc-id="' + idEsc + '">退回</button>' +
             '<button type="button" class="gp-card-act" data-gpc-focus="' + idEsc + '">去查看</button>' +
-            '<button type="button" class="gp-card-act" data-gpc-del="' + idEsc + '">忽略</button>' +
           '</div>'
         : '<div class="gp-card-acts">' +
-            '<button type="button" class="gp-card-act" data-gpc-focus="' + idEsc + '">去拍板</button>' +
+            '<button type="button" class="gp-card-act" data-gpc-focus="' + idEsc + '">' + planFocusLabel + '</button>' +
             '<button type="button" class="gp-card-act" data-gpc-del="' + idEsc + '">忽略</button>' +
           '</div>';
     }
