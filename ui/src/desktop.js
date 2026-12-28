@@ -328,6 +328,8 @@ let lastCompactId = '';
 let lastBreakToastTs = 0;
 let powerSaveActive = false;
 const approvalGuardState = createApprovalClickGuardState();
+const armedChallengePromises = new Map();
+const armedNonces = new Map();
 const desktopCelebrationCtrl = createTurnCelebrationController({
   autoHideMs: 7000,
   storage: typeof window !== 'undefined' ? window.sessionStorage : null,
@@ -1937,7 +1939,7 @@ function render(state, force = false) {
     });
     stackEl.querySelectorAll('[data-conf-act]').forEach((btn) => {
       btn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
-      btn.addEventListener('click', (e) => {
+      btn.addEventListener('click', async (e) => {
         e.stopPropagation();
         const cid = btn.getAttribute('data-conf-id');
         const dec = btn.getAttribute('data-conf-act');
@@ -1963,21 +1965,45 @@ function render(state, force = false) {
               const prevTxt = btn.textContent;
               btn.classList.add('is-armed');
               btn.textContent = '再点确认';
+              const challengePromise = apiFetch('/confirmations/' + encodeURIComponent(cid) + '/action', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ decision: dec }),
+              })
+                .then((r) => r.json().catch(() => null))
+                .then((data) => {
+                  const nonce = typeof data?.confirmNonce === 'string' ? data.confirmNonce : '';
+                  if (nonce) armedNonces.set(cid, nonce);
+                  return nonce;
+                })
+                .catch(() => '');
+              armedChallengePromises.set(cid, challengePromise);
               setTimeout(() => {
-                if (btn.disabled) return;
                 if (Date.now() > (approvalGuardState.armedUntil.get(cid) || 0)) {
-                  btn.classList.remove('is-armed');
-                  btn.textContent = prevTxt;
+                  armedChallengePromises.delete(cid);
+                  armedNonces.delete(cid);
+                  if (!btn.disabled) {
+                    btn.classList.remove('is-armed');
+                    btn.textContent = prevTxt;
+                  }
                 }
               }, HIGH_RISK_ARM_WINDOW_MS + 30);
             }
             return;
           }
           btn.disabled = true;
+          const payload = { decision: dec };
+          if (riskLevel === 'high' && dec === 'allow') {
+            const pendingChallenge = armedChallengePromises.get(cid);
+            if (pendingChallenge) await pendingChallenge;
+            payload.confirmNonce = armedNonces.get(cid) || '';
+            armedChallengePromises.delete(cid);
+            armedNonces.delete(cid);
+          }
           apiFetch('/confirmations/' + encodeURIComponent(cid) + '/action', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ decision: dec, ackHighRisk: Boolean(check.ackHighRisk) }),
+            body: JSON.stringify(payload),
           })
             .then((r) => r.json().catch(() => null))
             .then((res) => {
@@ -2002,6 +2028,8 @@ function render(state, force = false) {
                   needs_feedback: '需要补充拒绝原因，已切到输入框',
                   submit_not_verified: '发送后未确认提交成功，已切过去供你确认',
                   high_risk_confirmation_required: '高危操作需二次点击确认',
+                  approval_context_mismatch: '页面上的待审批内容已变化，已切过去供你核对',
+                  already_in_flight: '该审批正在处理中，请稍候',
                 };
                 if (res?.error === 'already_resolved' || res?.error === 'not_found') {
                   setDesktopTransient('happy.webp', '这条确认已经处理过啦~', 2200);

@@ -920,7 +920,7 @@ describe('state-hub confirmation routes & security', () => {
     assert.equal(snapAfter.pendingConfirmations.length, 0);
   });
 
-  it('enforces high-risk double confirm (409) on POST /confirmations/:id/action', async () => {
+  it('enforces high-risk nonce challenge (409, no ackHighRisk bypass) on POST /confirmations/:id/action', async () => {
     const hdr = { 'Content-Type': 'application/json', 'X-Gemini-Pet-Token': hubToken };
     await fetch(`http://127.0.0.1:${hubPort}/foreground`, {
       method: 'POST',
@@ -943,16 +943,17 @@ describe('state-hub confirmation routes & security', () => {
     const r409 = await fetch(`http://127.0.0.1:${hubPort}/confirmations/${encodeURIComponent('conf:bg-high-risk-action')}/action`, {
       method: 'POST',
       headers: hdr,
-      body: JSON.stringify({ decision: 'allow', source: 'desktop' }),
+      body: JSON.stringify({ decision: 'allow', source: 'desktop', ackHighRisk: true }),
     });
     assert.equal(r409.status, 409);
     const b409 = await r409.json();
     assert.equal(b409.error, 'high_risk_confirmation_required');
+    assert.ok(b409.confirmNonce);
 
     const r200 = await fetch(`http://127.0.0.1:${hubPort}/confirmations/${encodeURIComponent('conf:bg-high-risk-action')}/action`, {
       method: 'POST',
       headers: hdr,
-      body: JSON.stringify({ decision: 'allow', source: 'desktop', ackHighRisk: true }),
+      body: JSON.stringify({ decision: 'allow', source: 'desktop', confirmNonce: b409.confirmNonce }),
     });
     assert.equal(r200.status, 200);
     const b200 = await r200.json();

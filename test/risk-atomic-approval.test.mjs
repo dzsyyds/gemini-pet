@@ -8,6 +8,8 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { classifyConfirmationRisk } from '../hub/risk-classifier.mjs';
 import { createConfirmationStore } from '../hub/confirmation-store.mjs';
+import { isEligibleTarget } from '../hub/cdp-composer.mjs';
+import { verifyApprovalContextMatch } from '../ui/src/composer/ag-adapter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HUB_PATH = path.resolve(__dirname, '..', 'hub', 'state-hub.mjs');
@@ -63,6 +65,39 @@ describe('risk-classifier protected paths & confirmation-store atomic/fail-close
     });
     assert.equal(rCustom.riskLevel, 'high');
     assert.ok(rCustom.tags.includes('frozen-path'));
+
+    assert.equal(classifyConfirmationRisk({ kind: 'approval', toolName: 'run_command', command: 'Remove-Item -Force -Recurse ./tmp' }).riskLevel, 'high');
+    assert.equal(classifyConfirmationRisk({ kind: 'approval', toolName: 'run_command', command: 'rd /s /q C:\\temp\\foo' }).riskLevel, 'high');
+    assert.equal(classifyConfirmationRisk({ kind: 'approval', toolName: 'run_command', command: 'powershell -enc SQBFAFgA' }).riskLevel, 'high');
+    assert.equal(classifyConfirmationRisk({ kind: 'approval', toolName: 'write_file', summary: 'edit README.md' }).riskLevel, 'medium');
+  });
+
+  it('tightens CDP target matching and verifies approval DOM context match', () => {
+    assert.equal(isEligibleTarget({
+      type: 'page',
+      webSocketDebuggerUrl: 'ws://127.0.0.1:9000/devtools/page/1',
+      url: 'http://127.0.0.1:63969/c/abc-123',
+      title: '测试会话 - 12345 - Antigravity',
+    }), true);
+    assert.equal(isEligibleTarget({
+      type: 'page',
+      webSocketDebuggerUrl: 'ws://127.0.0.1:9000/devtools/page/2',
+      url: 'https://127.0.0.1:8443/',
+      title: '',
+    }), false);
+    assert.equal(isEligibleTarget({
+      type: 'page',
+      webSocketDebuggerUrl: 'ws://127.0.0.1:9000/devtools/page/3',
+      url: 'http://127.0.0.1:3000/',
+      title: 'Antigravity Demo App',
+    }), false);
+
+    const card = { textContent: 'Run command: npm run build inside workspace', parentElement: null };
+    const btn = { textContent: 'Allow', parentElement: card };
+    assert.equal(verifyApprovalContextMatch(btn, { expectedToolName: 'run_command', expectedCommand: 'npm run build' }).ok, true);
+    const mismatch = verifyApprovalContextMatch(btn, { expectedToolName: 'run_command', expectedCommand: 'rm -rf ./production' });
+    assert.equal(mismatch.ok, false);
+    assert.equal(mismatch.reason, 'approval_context_mismatch');
   });
 
   it('enforces Fail-Closed expiration and single-use confirmNonce on confirmationStore', () => {
@@ -137,7 +172,19 @@ describe('risk-classifier protected paths & confirmation-store atomic/fail-close
 
       const snap = await (await fetch(`http://127.0.0.1:${hubPort}/bridge/snapshot`, { headers: hdr })).json();
       const item = snap.pendingConfirmations.find((x) => x.sessionId === 'atomic-sess-1');
-      assert.ok(item?.confirmNonce);
+      assert.ok(item);
+      assert.equal(item.confirmNonce, undefined);
+      assert.equal(item.confirmToken, undefined);
+
+      // Challenge first to obtain single-use nonce
+      const rChallenge = await fetch(`http://127.0.0.1:${hubPort}/confirmations/${encodeURIComponent(item.id)}/resolve`, {
+        method: 'POST',
+        headers: hdr,
+        body: JSON.stringify({ decision: 'allow', source: 'phone' }),
+      });
+      assert.equal(rChallenge.status, 409);
+      const bChallenge = await rChallenge.json();
+      assert.ok(bChallenge.confirmNonce);
 
       // Phone resolves with dismiss -> 200
       const rPhone = await fetch(`http://127.0.0.1:${hubPort}/confirmations/${encodeURIComponent(item.id)}/resolve`, {
@@ -158,11 +205,11 @@ describe('risk-classifier protected paths & confirmation-store atomic/fail-close
       assert.equal(bDesk.error, 'already_resolved');
       assert.equal(bDesk.resolvedBy, 'phone');
 
-      // Phone trying allow after dismiss -> 409 Conflict
+      // Phone trying allow after dismiss with previously issued nonce -> 409 Conflict
       const rReplay = await fetch(`http://127.0.0.1:${hubPort}/confirmations/${encodeURIComponent(item.id)}/resolve`, {
         method: 'POST',
         headers: hdr,
-        body: JSON.stringify({ decision: 'allow', source: 'phone', confirmNonce: item.confirmNonce }),
+        body: JSON.stringify({ decision: 'allow', source: 'phone', confirmNonce: bChallenge.confirmNonce }),
       });
       assert.equal(rReplay.status, 409);
     });

@@ -39,7 +39,7 @@ import { createLsClient, savePersistedLsCreds } from './ls-bridge.mjs';
 import { createContextMeter, CONTEXT_MAX_TOKENS } from './context-meter.mjs';
 import { createChatNotesStore } from './chat-notes.mjs';
 import { createChatSearcher } from './chat-search.mjs';
-import { sendWebhookMessage } from './webhook.mjs';
+import { sendWebhookMessage, isSafeWebhookUrl } from './webhook.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
@@ -184,7 +184,9 @@ try {
 
 function saveSettings() {
   try {
-    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2), 'utf8');
+    const tmp = `${SETTINGS_PATH}.tmp.${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmp, SETTINGS_PATH);
   } catch {}
 }
 
@@ -1418,7 +1420,7 @@ async function applySettingsPatch(body = {}) {
   }
   if (typeof body.awayWebhookUrl === 'string') {
     const rawUrl = body.awayWebhookUrl.trim().slice(0, 512);
-    settings.awayWebhookUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+    settings.awayWebhookUrl = rawUrl && isSafeWebhookUrl(rawUrl) ? rawUrl : '';
   }
   if (typeof body.webhookOnAutoCompact === 'boolean') {
     settings.webhookOnAutoCompact = body.webhookOnAutoCompact;
@@ -1431,6 +1433,8 @@ async function applySettingsPatch(body = {}) {
     if (!settings.chatProvider || typeof settings.chatProvider !== 'object') {
       settings.chatProvider = { ...DEFAULT_SETTINGS.chatProvider };
     }
+    const prevProtocol = settings.chatProvider.protocol;
+    const prevBaseUrl = settings.chatProvider.baseUrl;
     if (cp.protocol === 'gemini' || cp.protocol === 'openai') {
       settings.chatProvider.protocol = cp.protocol;
     }
@@ -1446,10 +1450,15 @@ async function applySettingsPatch(body = {}) {
     if (typeof cp.maxOutputTokens === 'number' && Number.isFinite(cp.maxOutputTokens)) {
       settings.chatProvider.maxOutputTokens = Math.max(320, Math.min(512, Math.round(cp.maxOutputTokens)));
     }
+    const endpointChanged =
+      settings.chatProvider.protocol !== prevProtocol ||
+      settings.chatProvider.baseUrl !== prevBaseUrl;
     if (cp.clearApiKey === true) {
       settings.chatProvider.apiKey = '';
     } else if (typeof cp.apiKey === 'string' && cp.apiKey.trim()) {
       settings.chatProvider.apiKey = cp.apiKey.trim().slice(0, 256);
+    } else if (endpointChanged) {
+      settings.chatProvider.apiKey = '';
     }
   }
 
@@ -1676,11 +1685,18 @@ function notifyAwayWebhook(title, bodyText, { force = false, eventType = 'away' 
   });
 }
 
+const inFlightConfirmations = new Set();
+
 async function handleConfirmationAction(
   id,
   decision,
   source = 'desktop',
-  { replyText = '', ackHighRisk = false, confirmToken = '', confirmNonce = '' } = {}
+  {
+    replyText = '',
+    confirmNonce = '',
+    _internalHighRiskVerified = false,
+    _skipInFlightLock = false,
+  } = {}
 ) {
   const prevRes = confirmationStore.getResolution(id);
   if (prevRes) {
@@ -1697,12 +1713,11 @@ async function handleConfirmationAction(
   const entry = confirmationStore.getById(id);
   if (!entry) return { ok: false, status: 404, error: 'not_found' };
   const cleanDecision = decision === 'reject' ? 'reject' : 'allow';
-  if (entry.riskLevel === 'high' && cleanDecision === 'allow') {
+  if (entry.riskLevel === 'high' && cleanDecision === 'allow' && !_internalHighRiskVerified) {
     const cleanNonce = String(confirmNonce || '').trim();
-    const nonceValid = Boolean(cleanNonce) && Boolean(entry.confirmNonce) && cleanNonce === entry.confirmNonce;
-    const tokenValid = Boolean(confirmToken) && String(confirmToken).trim() === String(entry.confirmToken || '');
-    const highRiskVerified = nonceValid || tokenValid || Boolean(ackHighRisk);
-    if (!highRiskVerified || (cleanNonce && !nonceValid)) {
+    const nonceValid = Boolean(cleanNonce) && Boolean(entry.confirmNonce) && tokenEquals(cleanNonce, entry.confirmNonce);
+    if (!nonceValid) {
+      const challengeNonce = confirmationStore.ensureConfirmNonce(entry.id);
       return {
         ok: false,
         status: 409,
@@ -1711,70 +1726,89 @@ async function handleConfirmationAction(
         riskLevel: 'high',
         riskReasons: Array.isArray(entry.riskReasons) ? entry.riskReasons : [],
         reasons: Array.isArray(entry.reasons) ? entry.reasons : [],
-        confirmToken: entry.confirmToken || '',
-        confirmNonce: entry.confirmNonce || '',
+        confirmNonce: challengeNonce,
       };
     }
-    if (entry.confirmNonce) {
-      entry.confirmNonce = '';
+    entry.confirmNonce = '';
+  }
+
+  if (!_skipInFlightLock) {
+    if (inFlightConfirmations.has(entry.id)) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'already_in_flight',
+        id: entry.id,
+      };
     }
+    inFlightConfirmations.add(entry.id);
   }
-  if (entry.canQuickAction && process.env.GEMINI_PET_MOCK_CDP_CLICK === '1') {
-    resolveTargetApprovals(entry.targetId, entry.sessionId);
-    confirmationStore.recordResolution(entry.id, { status: 'resolved', resolvedBy: source, decision: cleanDecision });
-    emitBridgeEvent('remote_resolved', { ts: Date.now(), id: entry.id, sessionId: entry.sessionId, decision: cleanDecision, source, acted: true });
-    broadcastState();
-    return { ok: true, status: 200, acted: true, decision: cleanDecision, mockCdp: true };
-  }
-  const targetId = resolveActionTargetId(entry);
-  if ((entry.kind === 'approval' || entry.kind === 'plan_review') && targetId && composerBridge?.tryClickApproval) {
-    const res = await composerBridge.tryClickApproval(targetId, cleanDecision, entry.kind, {
-      sessionId: entry.sessionId,
-      replyText,
-    });
-    if (res?.clicked) {
-      if (entry.kind === 'approval') {
-        resolveTargetApprovals(targetId, entry.sessionId);
-      } else {
-        confirmationStore.resolveBySession(entry.sessionId);
-      }
+
+  try {
+    if (entry.canQuickAction && process.env.GEMINI_PET_MOCK_CDP_CLICK === '1') {
+      resolveTargetApprovals(entry.targetId, entry.sessionId);
       confirmationStore.recordResolution(entry.id, { status: 'resolved', resolvedBy: source, decision: cleanDecision });
       emitBridgeEvent('remote_resolved', { ts: Date.now(), id: entry.id, sessionId: entry.sessionId, decision: cleanDecision, source, acted: true });
       broadcastState();
-      try { composerBridge.syncTargets?.().catch(() => {}); } catch {}
-      return {
-        ok: true,
-        status: 200,
-        acted: true,
-        decision: cleanDecision,
-        mode: res.mode || 'button_click',
-        label: res.label || '',
-      };
+      return { ok: true, status: 200, acted: true, decision: cleanDecision, mockCdp: true };
     }
-    let focusRes;
-    if (res?.focused) {
-      const brought = targetId && composerBridge?.bringTargetToFront
-        ? await composerBridge.bringTargetToFront(targetId)
-        : false;
-      emitFocusIdeEvent(entry.windowTitle || '', entry.projectName || '');
-      focusRes = {
-        ok: true,
-        brought: Boolean(brought),
-        focused: true,
-        mode: res.mode || 'input',
-        switched: Boolean(res.switched),
-        dismissed: false,
-        targetId: targetId || entry.targetId,
-        windowTitle: entry.windowTitle,
-        projectName: entry.projectName,
-      };
-    } else {
-      focusRes = await handleConfirmationFocus(id, { skipSwitch: Boolean(res?.switched) });
+    const targetId = resolveActionTargetId(entry);
+    if ((entry.kind === 'approval' || entry.kind === 'plan_review') && targetId && composerBridge?.tryClickApproval) {
+      const res = await composerBridge.tryClickApproval(targetId, cleanDecision, entry.kind, {
+        sessionId: entry.sessionId,
+        replyText,
+        expectedSummary: entry.summary || '',
+        expectedToolName: entry.toolName || '',
+        expectedCommand: entry.command || '',
+      });
+      if (res?.clicked) {
+        if (entry.kind === 'approval') {
+          resolveTargetApprovals(targetId, entry.sessionId);
+        } else {
+          confirmationStore.resolveBySession(entry.sessionId);
+        }
+        confirmationStore.recordResolution(entry.id, { status: 'resolved', resolvedBy: source, decision: cleanDecision });
+        emitBridgeEvent('remote_resolved', { ts: Date.now(), id: entry.id, sessionId: entry.sessionId, decision: cleanDecision, source, acted: true });
+        broadcastState();
+        try { composerBridge.syncTargets?.().catch(() => {}); } catch {}
+        return {
+          ok: true,
+          status: 200,
+          acted: true,
+          decision: cleanDecision,
+          mode: res.mode || 'button_click',
+          label: res.label || '',
+        };
+      }
+      let focusRes;
+      if (res?.focused) {
+        const brought = targetId && composerBridge?.bringTargetToFront
+          ? await composerBridge.bringTargetToFront(targetId)
+          : false;
+        emitFocusIdeEvent(entry.windowTitle || '', entry.projectName || '');
+        focusRes = {
+          ok: true,
+          brought: Boolean(brought),
+          focused: true,
+          mode: res.mode || 'input',
+          switched: Boolean(res.switched),
+          dismissed: false,
+          targetId: targetId || entry.targetId,
+          windowTitle: entry.windowTitle,
+          projectName: entry.projectName,
+        };
+      } else {
+        focusRes = await handleConfirmationFocus(id, { skipSwitch: Boolean(res?.switched) });
+      }
+      return { ok: true, status: 200, acted: false, reason: res?.reason || 'not_quick_actionable', fallbackFocused: true, ...focusRes };
     }
-    return { ok: true, status: 200, acted: false, reason: res?.reason || 'not_quick_actionable', fallbackFocused: true, ...focusRes };
+    const focusRes = await handleConfirmationFocus(id);
+    return { ok: true, status: 200, acted: false, reason: 'not_quick_actionable', fallbackFocused: true, ...focusRes };
+  } finally {
+    if (!_skipInFlightLock) {
+      inFlightConfirmations.delete(entry.id);
+    }
   }
-  const focusRes = await handleConfirmationFocus(id);
-  return { ok: true, status: 200, acted: false, reason: 'not_quick_actionable', fallbackFocused: true, ...focusRes };
 }
 
 function pruneRecentlyResolved(now = Date.now()) {
@@ -1850,16 +1884,12 @@ async function handleRemoteConfirmationResolve(
 
   const needsHighRiskDoubleConfirm =
     entry.riskLevel === 'high' &&
-    cleanDecision === 'allow' &&
-    (cleanSource === 'phone' || Boolean(userPresence.away));
+    cleanDecision === 'allow';
   const cleanNonce = String(confirmNonce || '').trim();
-  const nonceValid = Boolean(cleanNonce) && Boolean(entry.confirmNonce) && cleanNonce === entry.confirmNonce;
-  const highRiskVerified =
-    nonceValid ||
-    Boolean(ackHighRisk) ||
-    (Boolean(confirmToken) && String(confirmToken).trim() === String(entry.confirmToken || ''));
+  const nonceValid = Boolean(cleanNonce) && Boolean(entry.confirmNonce) && tokenEquals(cleanNonce, entry.confirmNonce);
 
-  if (needsHighRiskDoubleConfirm && (!highRiskVerified || (cleanNonce && !nonceValid))) {
+  if (needsHighRiskDoubleConfirm && !nonceValid) {
+    const challengeNonce = confirmationStore.ensureConfirmNonce(entry.id, now);
     return {
       status: 409,
       body: {
@@ -1869,20 +1899,37 @@ async function handleRemoteConfirmationResolve(
         riskLevel: 'high',
         riskReasons: Array.isArray(entry.riskReasons) ? entry.riskReasons : [],
         reasons: Array.isArray(entry.reasons) ? entry.reasons : [],
-        confirmToken: entry.confirmToken || '',
-        confirmNonce: entry.confirmNonce || '',
+        confirmNonce: challengeNonce,
       },
     };
   }
+
+  if (inFlightConfirmations.has(entry.id)) {
+    return {
+      status: 409,
+      body: {
+        ok: false,
+        error: 'already_in_flight',
+        id: confId,
+      },
+    };
+  }
+  inFlightConfirmations.add(entry.id);
 
   // Consume single-use confirmNonce immediately before action
   if (entry.confirmNonce) {
     entry.confirmNonce = '';
   }
 
-  const actionRes = await handleConfirmationAction(confId, cleanDecision, cleanSource, {
-    ackHighRisk: true,
-  });
+  let actionRes;
+  try {
+    actionRes = await handleConfirmationAction(confId, cleanDecision, cleanSource, {
+      _internalHighRiskVerified: needsHighRiskDoubleConfirm,
+      _skipInFlightLock: true,
+    });
+  } finally {
+    inFlightConfirmations.delete(entry.id);
+  }
   if (actionRes.status === 409) {
     return { status: 409, body: { id: confId, ...actionRes } };
   }
@@ -2012,12 +2059,23 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
           broadcastState();
         } else if (cmd.type === 'confirmationFocus' && cmd.id) {
           await handleConfirmationFocus(cmd.id);
+        } else if (cmd.type === 'confirmationChallenge' && cmd.id) {
+          const entry = confirmationStore.getById(cmd.id);
+          const nonce = entry && entry.riskLevel === 'high'
+            ? confirmationStore.ensureConfirmNonce(entry.id)
+            : '';
+          try {
+            composerBridge?.pushChatEvent?.({
+              type: 'confirmationChallengeResult',
+              id: entry?.id || String(cmd.id),
+              confirmNonce: nonce,
+              riskReasons: Array.isArray(entry?.riskReasons) ? entry.riskReasons : [],
+            });
+          } catch {}
         } else if (cmd.type === 'confirmationAction' && cmd.id) {
           const replyText = typeof cmd.replyText === 'string' ? cmd.replyText.trim().slice(0, 200) : '';
           const res = await handleConfirmationAction(cmd.id, cmd.decision, 'in_app', {
             replyText,
-            ackHighRisk: Boolean(cmd.ackHighRisk),
-            confirmToken: typeof cmd.confirmToken === 'string' ? cmd.confirmToken : '',
             confirmNonce: typeof cmd.confirmNonce === 'string' ? cmd.confirmNonce : '',
           });
           try {
@@ -2291,20 +2349,75 @@ setInterval(() => {
   checkDesktopProcessAlive();
 }, 3000);
 
-function readBody(req) {
-  return new Promise((resolve) => {
-    let data = '';
-    req.on('data', (c) => (data += c));
+const MAX_REQUEST_BODY_BYTES = 4 * 1024 * 1024;
+
+function readBody(req, maxBytes = MAX_REQUEST_BODY_BYTES) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+    req.on('data', (c) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      totalBytes += buf.byteLength;
+      if (totalBytes > maxBytes) {
+        settled = true;
+        chunks.length = 0;
+        const err = new Error('payload_too_large');
+        err.statusCode = 413;
+        err.code = 'payload_too_large';
+        req.resume();
+        reject(err);
+        return;
+      }
+      chunks.push(buf);
+    });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       try {
+        const data = Buffer.concat(chunks).toString('utf8');
         resolve(data ? JSON.parse(data) : {});
       } catch {
         resolve({});
       }
     });
-    req.on('error', () => resolve({}));
+    req.on('error', () => {
+      if (settled) return;
+      settled = true;
+      resolve({});
+    });
   });
 }
+
+function safeDecodeUriComponent(raw) {
+  try {
+    return { ok: true, value: decodeURIComponent(raw) };
+  } catch {
+    return { ok: false, value: '' };
+  }
+}
+
+function resolveSafeSubpath(rootDir, relPath) {
+  if (!relPath || relPath.includes('\0') || relPath.includes('\\')) return '';
+  const root = path.resolve(rootDir);
+  const resolved = path.resolve(root, relPath);
+  const rel = path.relative(root, resolved);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return '';
+  return resolved;
+}
+
+function isReadableFile(p) {
+  try {
+    return Boolean(p) && fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+process.on('unhandledRejection', (err) => {
+  lastParseError = String(err?.message || err).slice(0, 200);
+});
 
 function tokenEquals(provided, expected) {
   if (typeof provided !== 'string' || !provided) return false;
@@ -2363,6 +2476,7 @@ function verifyLocalRequest(req, res, actualPort, { requireAuth = false, parsedU
 }
 
 const server = http.createServer(async (req, res) => {
+  try {
   const actualPort = server.address()?.port || PORT;
   const parsedUrl = new URL(req.url || '/', `http://127.0.0.1:${actualPort}`);
   const urlPath = parsedUrl.pathname;
@@ -2465,8 +2579,8 @@ const server = http.createServer(async (req, res) => {
       'default-grab-nape.mavatar', 'sakura-grab-nape.mavatar', 'cyber-grab-nape.mavatar', 'moonlight-grab-nape.mavatar',
     ]);
     const fname = allowed.has(raw) ? raw : 'default.mavatar';
-    const filePath = path.join(mavatarRoot, fname);
-    if (filePath.startsWith(mavatarRoot) && fs.existsSync(filePath)) {
+    const filePath = resolveSafeSubpath(mavatarRoot, fname);
+    if (isReadableFile(filePath)) {
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
         'Access-Control-Allow-Origin': '*',
@@ -2481,45 +2595,53 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && urlPath.startsWith('/sprites/')) {
-    const rel = urlPath.slice('/sprites/'.length).replace(/\.\./g, '');
+    const rawRel = urlPath.slice('/sprites/'.length);
+    if (!rawRel || rawRel.includes('\0') || rawRel.includes('\\') || !rawRel.toLowerCase().endsWith('.webp')) {
+      res.writeHead(404);
+      res.end('Sprite not found');
+      return;
+    }
     const baseRoot = path.join(PLUGIN_ROOT, 'assets', 'sprites');
+    const skinsRoot = path.join(baseRoot, 'skins');
     const geminiRoot = path.join(baseRoot, 'gemini');
     let spritePath = '';
-    if (rel.startsWith('skins/')) {
-      const parts = rel.split('/');
+    if (rawRel.startsWith('skins/')) {
+      const parts = rawRel.split('/');
       const skinName = parts[1] || '';
       const skinFile = parts.slice(2).join('/');
-      const skinDir = path.join(baseRoot, 'skins', skinName);
-      const overridePath = path.join(baseRoot, rel);
-      const fallbackPath = path.join(geminiRoot, skinFile);
-      if (overridePath.startsWith(path.join(baseRoot, 'skins')) && fs.existsSync(overridePath)) {
-        spritePath = overridePath;
-      } else if (skinFile.startsWith('chibi/') && skinDir.startsWith(path.join(baseRoot, 'skins'))) {
-        const chibiMap = {
-          'chibi/f1.webp': 'happy.webp',
-          'chibi/f16.webp': 'happy.webp',
-          'chibi/f2.webp': 'sleeping.webp',
-          'chibi/f4.webp': 'running.webp',
-          'chibi/f7.webp': 'reading.webp',
-          'chibi/f8.webp': 'thinking.webp',
-          'chibi/f10.webp': 'writing.webp',
-          'chibi/f11.webp': 'delegating.webp',
-          'chibi/f13.webp': 'searching.webp',
-          'chibi/f15.webp': 'oops.webp',
-          'chibi/f19.webp': 'loaf.webp',
-        };
-        const mapped = chibiMap[skinFile] || 'idle.webp';
-        const skinMainCandidate = path.join(skinDir, mapped);
-        const skinIdleCandidate = path.join(skinDir, 'idle.webp');
-        if (fs.existsSync(skinMainCandidate)) spritePath = skinMainCandidate;
-        else if (fs.existsSync(skinIdleCandidate)) spritePath = skinIdleCandidate;
-        else if (fallbackPath.startsWith(geminiRoot) && fs.existsSync(fallbackPath)) spritePath = fallbackPath;
-      } else if (fallbackPath.startsWith(geminiRoot) && fs.existsSync(fallbackPath)) {
-        spritePath = fallbackPath;
+      if (/^[a-zA-Z0-9_-]+$/.test(skinName) && skinFile && !skinFile.includes('..')) {
+        const skinDir = resolveSafeSubpath(skinsRoot, skinName);
+        const overridePath = resolveSafeSubpath(skinsRoot, rawRel.slice('skins/'.length));
+        const fallbackPath = resolveSafeSubpath(geminiRoot, skinFile);
+        if (isReadableFile(overridePath)) {
+          spritePath = overridePath;
+        } else if (skinFile.startsWith('chibi/') && skinDir) {
+          const chibiMap = {
+            'chibi/f1.webp': 'happy.webp',
+            'chibi/f16.webp': 'happy.webp',
+            'chibi/f2.webp': 'sleeping.webp',
+            'chibi/f4.webp': 'running.webp',
+            'chibi/f7.webp': 'reading.webp',
+            'chibi/f8.webp': 'thinking.webp',
+            'chibi/f10.webp': 'writing.webp',
+            'chibi/f11.webp': 'delegating.webp',
+            'chibi/f13.webp': 'searching.webp',
+            'chibi/f15.webp': 'oops.webp',
+            'chibi/f19.webp': 'loaf.webp',
+          };
+          const mapped = chibiMap[skinFile] || 'idle.webp';
+          const skinMainCandidate = resolveSafeSubpath(skinDir, mapped);
+          const skinIdleCandidate = resolveSafeSubpath(skinDir, 'idle.webp');
+          if (isReadableFile(skinMainCandidate)) spritePath = skinMainCandidate;
+          else if (isReadableFile(skinIdleCandidate)) spritePath = skinIdleCandidate;
+          else if (isReadableFile(fallbackPath)) spritePath = fallbackPath;
+        } else if (isReadableFile(fallbackPath)) {
+          spritePath = fallbackPath;
+        }
       }
-    } else {
-      const p = path.join(geminiRoot, rel);
-      if (p.startsWith(geminiRoot) && fs.existsSync(p)) spritePath = p;
+    } else if (!rawRel.includes('..')) {
+      const p = resolveSafeSubpath(geminiRoot, rawRel);
+      if (isReadableFile(p)) spritePath = p;
     }
     if (spritePath) {
       res.writeHead(200, {
@@ -2537,15 +2659,11 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && (urlPath === '/desktop.html' || urlPath === '/')) {
     if (fs.existsSync(DESKTOP_HTML_PATH)) {
       const rawHtml = fs.readFileSync(DESKTOP_HTML_PATH, 'utf8');
-      const tokenTag = `<script>window.__GP_HUB_TOKEN__=${JSON.stringify(HUB_TOKEN)};</script>`;
-      const injectedHtml = rawHtml.includes('</head>')
-        ? rawHtml.replace('</head>', `${tokenTag}</head>`)
-        : tokenTag + rawHtml;
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store, no-cache, must-revalidate',
       });
-      res.end(injectedHtml);
+      res.end(rawHtml);
     } else {
       res.writeHead(404);
       res.end('desktop.html not built yet');
@@ -2727,7 +2845,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (urlPath.startsWith('/conversations/')) {
-    const convId = decodeURIComponent(urlPath.slice('/conversations/'.length));
+    const decoded = safeDecodeUriComponent(urlPath.slice('/conversations/'.length));
+    if (!decoded.ok) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end('{"ok":false,"error":"invalid_uri_encoding"}');
+      return;
+    }
+    const convId = decoded.value;
     if (req.method === 'GET') {
       const s = chatBrain.store.get(convId);
       if (!s) {
@@ -2879,7 +3003,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'DELETE' && urlPath.startsWith('/memory/facts/')) {
-    const factId = decodeURIComponent(urlPath.slice('/memory/facts/'.length));
+    const decoded = safeDecodeUriComponent(urlPath.slice('/memory/facts/'.length));
+    if (!decoded.ok) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end('{"ok":false,"error":"invalid_uri_encoding"}');
+      return;
+    }
+    const factId = decoded.value;
     memory.facts = (memory.facts || []).filter((f) => f.id !== factId);
     saveMemory();
     broadcastState();
@@ -2965,7 +3095,13 @@ const server = http.createServer(async (req, res) => {
     const tail = urlPath.slice('/confirmations/'.length);
     const slash = tail.lastIndexOf('/');
     if (slash > 0) {
-      const confId = decodeURIComponent(tail.slice(0, slash));
+      const decoded = safeDecodeUriComponent(tail.slice(0, slash));
+      if (!decoded.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end('{"ok":false,"error":"invalid_uri_encoding"}');
+        return;
+      }
+      const confId = decoded.value;
       const action = tail.slice(slash + 1);
       if (action === 'dismiss') {
         confirmationStore.dismiss(confId);
@@ -2985,8 +3121,6 @@ const server = http.createServer(async (req, res) => {
         const replyText = typeof body.replyText === 'string' ? body.replyText.trim().slice(0, 200) : '';
         const result = await handleConfirmationAction(confId, body.decision, body.source || 'desktop', {
           replyText,
-          ackHighRisk: Boolean(body.ackHighRisk),
-          confirmToken: typeof body.confirmToken === 'string' ? body.confirmToken : '',
           confirmNonce: typeof body.confirmNonce === 'string' ? body.confirmNonce : '',
         });
         res.writeHead(result.status || (result.ok ? 200 : 404), { 'Content-Type': 'application/json; charset=utf-8' });
@@ -2999,8 +3133,6 @@ const server = http.createServer(async (req, res) => {
           decision: body.decision,
           source: body.source,
           note: body.note,
-          ackHighRisk: Boolean(body.ackHighRisk),
-          confirmToken: typeof body.confirmToken === 'string' ? body.confirmToken : '',
           confirmNonce: typeof body.confirmNonce === 'string' ? body.confirmNonce : '',
         });
         res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -3012,6 +3144,24 @@ const server = http.createServer(async (req, res) => {
 
   res.writeHead(404);
   res.end('Not found');
+  } catch (err) {
+    if (err?.code === 'payload_too_large' || err?.statusCode === 413) {
+      if (!res.headersSent) {
+        res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end('{"ok":false,"error":"payload_too_large"}');
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+      return;
+    }
+    lastParseError = String(err?.message || err).slice(0, 200);
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end('{"ok":false,"error":"internal_error"}');
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  }
 });
 
 server.on('error', (err) => {

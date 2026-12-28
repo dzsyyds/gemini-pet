@@ -8,7 +8,7 @@ const HIGH_RISK_RULES = [
     reason: 'destructive_delete',
     zh: '包含高危删除或清空指令',
     tag: 'destructive',
-    re: /(?:^|[\s;|&`])rm\s+-[a-zA-Z]*r[a-zA-Z]*f|remove-item\b[^\r\n]*-recurse[^\r\n]*-force|del\s+\/f\s+\/s\s+\/q|\bformat\s+[a-z]:|\bdrop\s+table\b|\btruncate\s+table\b/i,
+    re: /(?:^|[\s;|&`])rm\s+-[a-zA-Z]*r[a-zA-Z]*f|remove-item\b[^\r\n]*(?:-recurse\b[^\r\n]*-force\b|-force\b[^\r\n]*-recurse\b)|\b(?:rd|rmdir)\s+(?:\/s\s+\/q|\/q\s+\/s)\b|del\s+\/f\s+\/s\s+\/q|\bformat\s+[a-z]:|\bdrop\s+table\b|\btruncate\s+table\b/i,
   },
   {
     reason: 'destructive_git',
@@ -20,7 +20,7 @@ const HIGH_RISK_RULES = [
     reason: 'remote_exec_or_priv',
     zh: '包含远程脚本执行或提权操作',
     tag: 'remote-exec',
-    re: /\b(?:curl|wget)\b[^\r\n]*\|\s*(?:ba)?sh\b|\b(?:irm|iwr)\b[^\r\n]*\|\s*iex\b|\binvoke-expression\b|\breg\s+delete\b|\bschtasks\s+\/create\b|\bnet\s+user\b|\bchmod\s+777\b/i,
+    re: /\b(?:curl|wget)\b[^\r\n]*\|\s*(?:ba)?sh\b|\b(?:irm|iwr)\b[^\r\n]*\|\s*iex\b|\binvoke-expression\b|\bpowershell(?:\.exe)?\b[^\r\n]*\s-(?:enc|encodedcommand|e)\b|\bcmd(?:\.exe)?\s+\/c\b[^\r\n]*(?:\bdel\b|\brd\b|\brmdir\b|\breg\s+delete\b|\bpowershell\b)|\breg\s+delete\b|\bschtasks\s+\/create\b|\bnet\s+user\b|\bchmod\s+777\b/i,
   },
   {
     reason: 'sensitive_path',
@@ -32,6 +32,11 @@ const HIGH_RISK_RULES = [
 
 const MEDIUM_RISK_TOOLS = new Set([
   'run_command',
+  'bash',
+  'shell',
+  'write_file',
+  'edit_file',
+  'patch_file',
   'write_to_file',
   'replace_file_content',
   'multi_replace_file_content',

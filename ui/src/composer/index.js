@@ -437,6 +437,9 @@ export function mountComposerPet(spritesMap, initialState) {
     });
     const seenConfs = new Map();
     const approvalGuardState = createApprovalClickGuardState();
+    const armedNonces = new Map();
+    const armedWaiters = new Map();
+    const armedChallengePromises = new Map();
     const sound = createSoundSynth({ isEnabled: () => currentState?.settings?.soundEnabled !== false });
     let lastAmbient = { lastLine: '', lastPose: '' };
     let headpatUntil = 0;
@@ -1209,18 +1212,49 @@ export function mountComposerPet(spritesMap, initialState) {
                     const prevTxt = btn.textContent;
                     btn.classList.add('is-armed');
                     btn.textContent = '再点确认';
+                    const waiter = new Promise((resolve) => {
+                      const t = setTimeout(() => {
+                        armedWaiters.delete(id);
+                        resolve('');
+                      }, 1500);
+                      armedWaiters.set(id, (nonce) => {
+                        clearTimeout(t);
+                        armedWaiters.delete(id);
+                        resolve(nonce || '');
+                      });
+                    });
+                    armedChallengePromises.set(id, waiter);
+                    sendCmd({ type: 'confirmationChallenge', id, decision });
                     setTimeout(() => {
-                      if (!isAlive() || btn.disabled) return;
+                      if (!isAlive()) return;
                       if (Date.now() > (approvalGuardState.armedUntil.get(id) || 0)) {
-                        btn.classList.remove('is-armed');
-                        btn.textContent = prevTxt;
+                        armedChallengePromises.delete(id);
+                        armedNonces.delete(id);
+                        armedWaiters.delete(id);
+                        if (!btn.disabled) {
+                          btn.classList.remove('is-armed');
+                          btn.textContent = prevTxt;
+                        }
                       }
                     }, HIGH_RISK_ARM_WINDOW_MS + 30);
                   }
                   return;
                 }
                 btn.disabled = true;
-                sendCmd({ type: 'confirmationAction', id, decision, ackHighRisk: Boolean(check.ackHighRisk) });
+                (async () => {
+                  const payload = { type: 'confirmationAction', id, decision };
+                  if (riskLevel === 'high' && decision === 'allow') {
+                    let nonce = armedNonces.get(id) || '';
+                    if (!nonce && armedChallengePromises.has(id)) {
+                      nonce = await armedChallengePromises.get(id);
+                    }
+                    armedChallengePromises.delete(id);
+                    armedNonces.delete(id);
+                    armedWaiters.delete(id);
+                    payload.confirmNonce = nonce || '';
+                  }
+                  sendCmd(payload);
+                })();
                 setTimeout(() => {
                   if (isAlive() && btn.isConnected && btn.disabled) btn.disabled = false;
                 }, 5000);
@@ -1856,6 +1890,14 @@ export function mountComposerPet(spritesMap, initialState) {
       },
       onChatEvent(ev) {
         if (!isAlive() || !ev || typeof ev !== 'object') return;
+        if (ev.type === 'confirmationChallengeResult') {
+          const cid = String(ev.id || '');
+          const nonce = typeof ev.confirmNonce === 'string' ? ev.confirmNonce : '';
+          if (cid && nonce) armedNonces.set(cid, nonce);
+          const resolveWaiter = armedWaiters.get(cid);
+          if (typeof resolveWaiter === 'function') resolveWaiter(nonce);
+          return;
+        }
         if (ev.type === 'confirmationActionResult') {
           if (ev.acted) {
             const okMsg = ev.decision === 'reject'
@@ -1881,6 +1923,8 @@ export function mountComposerPet(spritesMap, initialState) {
               needs_feedback: '需要补充拒绝原因，已切到输入框',
               submit_not_verified: '发送后未确认提交成功，已切过去供你确认',
               high_risk_confirmation_required: '高危操作需二次点击确认',
+              approval_context_mismatch: '页面上的待审批内容已变化，已切过去供你核对',
+              already_in_flight: '该审批正在处理中，请稍候',
             };
             const missMsg = reasonMap[ev.reason || ev.error] || '未命中可点按钮，已切到对应会话供你确认';
             setTempReaction('asking', missMsg, 3600);

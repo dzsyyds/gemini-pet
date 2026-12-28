@@ -262,6 +262,7 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
       sessionTitle: String(input.sessionTitle || existing?.sessionTitle || projName).slice(0, 42),
       summary: String(input.summary || existing?.summary || '').slice(0, 88),
       toolName: String(input.toolName || ''),
+      command: String(input.command || existing?.command || '').slice(0, 240),
       targetId: String(input.targetId || existing?.targetId || ''),
       windowTitle: String(input.windowTitle || existing?.windowTitle || ''),
       isSidebarTab: Boolean(input.isSidebarTab ?? existing?.isSidebarTab ?? false),
@@ -322,6 +323,15 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
     const key = String(idOrSessionId || '');
     const sid = key.startsWith('conf:') ? key.slice(5) : key;
     return entries.get(sid) || null;
+  }
+
+  function ensureConfirmNonce(idOrSessionId, now = nowMs()) {
+    const entry = getById(idOrSessionId, now);
+    if (!entry) return '';
+    if (!entry.confirmNonce) {
+      entry.confirmNonce = crypto.randomBytes(12).toString('hex');
+    }
+    return entry.confirmNonce;
   }
 
   function getResolution(idOrSessionId, now = nowMs()) {
@@ -478,8 +488,9 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
         continue;
       }
       if (now < entry.visibleAfterAt) continue;
+      const { confirmToken: _ct, confirmNonce: _cn, command: _cmd, ...publicEntry } = entry;
       visible.push({
-        ...entry,
+        ...publicEntry,
         elapsedSec: Math.max(0, Math.floor((now - entry.createdAt) / 1000)),
       });
     }
@@ -503,6 +514,7 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
     dismiss,
     dismissAll,
     getById,
+    ensureConfirmNonce,
     getResolution,
     recordResolution,
     expireStale,

@@ -68,26 +68,64 @@ describe('multi-platform away webhook helper', () => {
     assert.throws(() => buildWebhookRequest('not-a-url', sample));
   });
 
-  it('sends webhook messages safely and returns structured ok/error results', async () => {
+  it('sends webhook messages safely with redirect:error and does not echo raw error bodies', async () => {
+    let seenRedirect = '';
     const okRes = await sendWebhookMessage(
       'https://hooks.example.com/ok',
       { title: '测试', body: '已连通' },
-      { fetchImpl: async () => ({ ok: true, status: 200, text: async () => 'ok' }) },
+      {
+        fetchImpl: async (_url, init) => {
+          seenRedirect = init?.redirect || '';
+          return { ok: true, status: 200, text: async () => 'ok' };
+        },
+      },
     );
     assert.deepEqual(okRes, { ok: true, status: 200, provider: 'generic' });
+    assert.equal(seenRedirect, 'error');
 
     const httpFail = await sendWebhookMessage(
       'https://api.day.app/badkey/',
       { title: '测试', body: '失败' },
-      { fetchImpl: async () => ({ ok: false, status: 403, text: async () => 'forbidden' }) },
+      { fetchImpl: async () => ({ ok: false, status: 403, text: async () => 'secret-internal-forbidden' }) },
     );
     assert.equal(httpFail.ok, false);
     assert.equal(httpFail.status, 403);
     assert.equal(httpFail.provider, 'bark');
-    assert.ok(httpFail.error.includes('403'));
+    assert.equal(httpFail.error, 'HTTP 403');
+    assert.ok(!httpFail.error.includes('forbidden'));
 
     const invalid = await sendWebhookMessage('javascript:alert(1)', { title: 'x' });
     assert.equal(invalid.ok, false);
     assert.equal(invalid.status, 0);
+  });
+
+  it('blocks loopback, private, link-local, metadata, IPv4-mapped IPv6, and DNS-rebinding targets', async () => {
+    const blockedUrls = [
+      'http://127.0.0.1:47921/state',
+      'http://localhost/hook',
+      'http://[::1]:8080/hook',
+      'http://10.0.0.1/hook',
+      'http://192.168.1.1/hook',
+      'http://172.16.0.1/hook',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://[::ffff:127.0.0.1]/hook',
+      'http://[::ffff:7f00:1]/hook',
+      'https://metadata.google.internal/computeMetadata/v1/',
+      'https://user:pass@hooks.example.com/hook',
+    ];
+    for (const bad of blockedUrls) {
+      assert.throws(() => buildWebhookRequest(bad, { title: 'x' }), `Expected block for ${bad}`);
+    }
+
+    const dnsBlocked = await sendWebhookMessage(
+      'https://evil-rebind.example.com/hook',
+      { title: 'x' },
+      {
+        lookupImpl: async () => [{ address: '127.0.0.1', family: 4 }],
+        fetchImpl: async () => { throw new Error('should_not_fetch'); },
+      },
+    );
+    assert.equal(dnsBlocked.ok, false);
+    assert.equal(dnsBlocked.status, 0);
   });
 });

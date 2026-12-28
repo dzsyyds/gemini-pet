@@ -9,7 +9,8 @@
 [CmdletBinding()]
 param(
   [string]$Repo = 'dzsyyds/gemini-pet',
-  [string]$InstallDir = (Join-Path $env:USERPROFILE '.gemini\config\plugins\gemini-pet')
+  [string]$InstallDir = (Join-Path $env:USERPROFILE '.gemini\config\plugins\gemini-pet'),
+  [switch]$AllowUnverified
 )
 
 $ErrorActionPreference = 'Stop'
@@ -97,7 +98,10 @@ try {
     }
     Write-Host "[3/4] SHA-256 完整性校验通过 ($($actualHash.Substring(0, 12))...)" -ForegroundColor Green
   } else {
-    Write-Host '[3/4] 警告：该 Release 未提供 SHA256SUMS.txt，跳过哈希校验。' -ForegroundColor Yellow
+    if (-not $AllowUnverified) {
+      throw '该 Release 缺少 SHA256SUMS.txt，为保障安全已中止安装（如确需跳过校验请显式传入 -AllowUnverified）。'
+    }
+    Write-Host '[3/4] 警告：该 Release 未提供 SHA256SUMS.txt，已按 -AllowUnverified 跳过哈希校验。' -ForegroundColor Yellow
   }
 
   # 4. 停止旧桌宠进程并安全覆盖安装（保留 data/）

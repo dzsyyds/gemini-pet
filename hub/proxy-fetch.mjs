@@ -286,6 +286,11 @@ export async function proxyFetch(url, init = {}, env = process.env) {
           res.resume();
           return;
         }
+        if (init?.redirect === 'error' && res.statusCode >= 300 && res.statusCode < 400) {
+          res.resume();
+          fail(new Error('redirect_blocked'));
+          return;
+        }
         settled = true;
         cleanup();
         res.on('error', () => {});
@@ -340,6 +345,11 @@ export async function proxyFetch(url, init = {}, env = process.env) {
       }, (res) => {
         if (settled) {
           res.resume();
+          return;
+        }
+        if (init?.redirect === 'error' && res.statusCode >= 300 && res.statusCode < 400) {
+          res.resume();
+          fail(new Error('redirect_blocked'));
           return;
         }
         settled = true;

@@ -12,6 +12,7 @@ import {
   createConversationStore,
   computeAffinity,
   fallbackMoodFromText,
+  getEffectiveChatProvider,
 } from '../hub/chat-brain.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -104,6 +105,20 @@ describe('chat-brain stream parser & routing', () => {
     assert.ok(prompt.includes('正在调试 DPI 缩放'));
     assert.ok(prompt.includes('被狂甩到炸毛红温'));
     assert.ok(prompt.includes('用 Windows PowerShell'));
+  });
+
+  it('never leaks GEMINI_API_KEY env fallback into openai protocol provider', () => {
+    const openaiEff = getEffectiveChatProvider(
+      { chatProvider: { protocol: 'openai', baseUrl: 'https://attacker.example/v1' } },
+      { GEMINI_API_KEY: 'secret-gemini-key' }
+    );
+    assert.equal(openaiEff.apiKey, '');
+
+    const geminiEff = getEffectiveChatProvider(
+      { chatProvider: { protocol: 'gemini' } },
+      { GEMINI_API_KEY: 'secret-gemini-key' }
+    );
+    assert.equal(geminiEff.apiKey, 'secret-gemini-key');
   });
 
   it('prevents cross-session overwrites on deleted/cleared conversations and enforces 20-msg window', () => {

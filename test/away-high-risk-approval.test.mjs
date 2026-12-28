@@ -82,7 +82,7 @@ describe('away high-risk approval loop', () => {
     assert.ok(r3.riskReasons.includes('remote_exec_or_priv'));
   });
 
-  it('requires confirmToken or ackHighRisk (409) when away phone allows high-risk approval, then resolves on 200', async () => {
+  it('requires single-use confirmNonce (409, no ackHighRisk/snapshot leak) when allowing high-risk approval, then resolves on 200', async () => {
     const hdr = { 'Content-Type': 'application/json', 'X-Gemini-Pet-Token': hubToken };
 
     // Mark user away
@@ -113,24 +113,25 @@ describe('away high-risk approval loop', () => {
     assert.ok(item, 'high-risk confirmation should appear in bridge snapshot');
     assert.equal(item.riskLevel, 'high');
     assert.equal(item.requiresDoubleConfirm, true);
-    assert.ok(item.confirmToken);
+    assert.equal(item.confirmToken, undefined);
+    assert.equal(item.confirmNonce, undefined);
 
-    // 1. Allow without confirmToken / ackHighRisk -> 409
+    // 1. Allow with ackHighRisk alone (no confirmNonce) -> 409 challenge
     const r409 = await fetch(`http://127.0.0.1:${hubPort}/confirmations/${encodeURIComponent(item.id)}/resolve`, {
       method: 'POST',
       headers: hdr,
-      body: JSON.stringify({ decision: 'allow', source: 'phone' }),
+      body: JSON.stringify({ decision: 'allow', source: 'phone', ackHighRisk: true }),
     });
     assert.equal(r409.status, 409);
     const b409 = await r409.json();
     assert.equal(b409.error, 'high_risk_confirmation_required');
-    assert.equal(b409.confirmToken, item.confirmToken);
+    assert.ok(b409.confirmNonce);
 
-    // 2. Allow with confirmToken -> 200 (passes high-risk gate and enters action handler cleanly)
+    // 2. Allow with issued confirmNonce -> 200
     const r200 = await fetch(`http://127.0.0.1:${hubPort}/confirmations/${encodeURIComponent(item.id)}/resolve`, {
       method: 'POST',
       headers: hdr,
-      body: JSON.stringify({ decision: 'allow', source: 'phone', confirmToken: item.confirmToken }),
+      body: JSON.stringify({ decision: 'allow', source: 'phone', confirmNonce: b409.confirmNonce }),
     });
     assert.equal(r200.status, 200);
     const b200 = await r200.json();

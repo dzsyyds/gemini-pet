@@ -424,7 +424,8 @@ export function getEffectiveChatProvider(settings = {}, env = process.env) {
   const cp = settings.chatProvider && typeof settings.chatProvider === 'object' ? settings.chatProvider : {};
   const protocol = cp.protocol === 'openai' ? 'openai' : 'gemini';
   const baseUrl = String(cp.baseUrl || '').trim().replace(/\/+$/, '');
-  const apiKey = String(cp.apiKey || env.GEMINI_API_KEY || env.GOOGLE_API_KEY || '').trim();
+  const envKey = protocol === 'gemini' ? (env.GEMINI_API_KEY || env.GOOGLE_API_KEY || '') : '';
+  const apiKey = String(cp.apiKey || envKey).trim();
   const model = String(cp.model || (protocol === 'openai' ? 'gpt-4o-mini' : 'gemini-flash-lite-latest')).trim();
   const maxOutputTokens = Math.max(320, Math.min(512, Number(cp.maxOutputTokens || 384) || 384));
   return { protocol, baseUrl, apiKey, model, maxOutputTokens };

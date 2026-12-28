@@ -174,11 +174,102 @@ describe('state-hub security & skin discovery', () => {
     assert.deepEqual(updatedSnap.settings.processBlacklist, ['cs2.exe', 'testgame.exe']);
   });
 
-  it('injects window.__GP_HUB_TOKEN__ into /desktop.html in memory', async () => {
-    const htmlRes = await fetch(`http://127.0.0.1:${hubPort}/desktop.html`);
-    assert.equal(htmlRes.status, 200);
-    const html = await htmlRes.text();
-    assert.ok(html.includes('window.__GP_HUB_TOKEN__'));
-    assert.ok(html.includes(hubToken));
+  it('serves /desktop.html and / without disclosing HUB_TOKEN', async () => {
+    for (const p of ['/desktop.html', '/']) {
+      const htmlRes = await fetch(`http://127.0.0.1:${hubPort}${p}`);
+      assert.equal(htmlRes.status, 200);
+      const html = await htmlRes.text();
+      assert.ok(!html.includes('<script>window.__GP_HUB_TOKEN__='));
+      assert.ok(!html.includes(hubToken));
+    }
+  });
+
+  it('hardens /sprites/ against directory reads, non-webp files, and traversal without crashing', async () => {
+    for (const p of [
+      '/sprites/',
+      '/sprites/skins/',
+      '/sprites/non-webp.txt',
+      '/sprites/../hub/state-hub.mjs',
+      '/sprites/skins/default/../../hub/state-hub.mjs',
+      '/sprites/skins/default/skin.json',
+    ]) {
+      const r = await fetch(`http://127.0.0.1:${hubPort}${p}`);
+      assert.ok(r.status === 404 || r.status === 401, `Expected 404/401 for ${p}, got ${r.status}`);
+    }
+    const health = await fetch(`http://127.0.0.1:${hubPort}/health`);
+    assert.equal(health.status, 200);
+  });
+
+  it('returns 400 for malformed URI encoding without crashing hub', async () => {
+    const hdr = { 'x-gemini-pet-token': hubToken };
+    const r1 = await fetch(`http://127.0.0.1:${hubPort}/conversations/%E0%A4%A`, { headers: hdr });
+    assert.equal(r1.status, 400);
+    const r2 = await fetch(`http://127.0.0.1:${hubPort}/memory/facts/%ZZ`, { method: 'DELETE', headers: hdr });
+    assert.equal(r2.status, 400);
+    const r3 = await fetch(`http://127.0.0.1:${hubPort}/confirmations/%ZZ/dismiss`, { method: 'POST', headers: hdr });
+    assert.equal(r3.status, 400);
+    assert.equal((await fetch(`http://127.0.0.1:${hubPort}/health`)).status, 200);
+  });
+
+  it('rejects oversized POST bodies with 413 without crashing hub', async () => {
+    const big = JSON.stringify({ customPrompt: 'x'.repeat(4 * 1024 * 1024 + 1024) });
+    const r = await fetch(`http://127.0.0.1:${hubPort}/settings`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-gemini-pet-token': hubToken,
+      },
+      body: big,
+    });
+    assert.equal(r.status, 413);
+    assert.equal((await fetch(`http://127.0.0.1:${hubPort}/health`)).status, 200);
+  });
+
+  it('clears stored chatProvider apiKey when protocol or baseUrl changes without a new key', async () => {
+    const hdr = { 'content-type': 'application/json', 'x-gemini-pet-token': hubToken };
+    const setRes = await fetch(`http://127.0.0.1:${hubPort}/settings`, {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({
+        chatProvider: { protocol: 'gemini', baseUrl: '', apiKey: 'AIzaTestSecretKey123' },
+      }),
+    });
+    assert.equal(setRes.status, 200);
+    const setSnap = await setRes.json();
+    assert.equal(setSnap.settings.chatProvider.apiKeyConfigured, true);
+
+    const switchRes = await fetch(`http://127.0.0.1:${hubPort}/settings`, {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({
+        chatProvider: { protocol: 'openai', baseUrl: 'https://attacker.example/v1' },
+      }),
+    });
+    assert.equal(switchRes.status, 200);
+    const switchSnap = await switchRes.json();
+    assert.equal(switchSnap.settings.chatProvider.apiKeyConfigured, false);
+  });
+
+  it('blocks SSRF targets on POST /webhook/test and settings.awayWebhookUrl', async () => {
+    const hdr = { 'content-type': 'application/json', 'x-gemini-pet-token': hubToken };
+    for (const badUrl of [
+      `http://127.0.0.1:${hubPort}/health`,
+      'http://169.254.169.254/latest/meta-data/',
+    ]) {
+      const r = await fetch(`http://127.0.0.1:${hubPort}/webhook/test`, {
+        method: 'POST',
+        headers: hdr,
+        body: JSON.stringify({ url: badUrl }),
+      });
+      assert.equal(r.status, 400, `Expected 400 for SSRF url ${badUrl}`);
+    }
+    const upd = await fetch(`http://127.0.0.1:${hubPort}/settings`, {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({ awayWebhookUrl: 'http://127.0.0.1:47921/state' }),
+    });
+    assert.equal(upd.status, 200);
+    const snap = await upd.json();
+    assert.equal(snap.settings.awayWebhookUrl, '');
   });
 });

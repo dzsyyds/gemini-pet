@@ -183,9 +183,18 @@ internal sealed class PetForm : Form
     private Point _lastValidLocation = Point.Empty;
     private bool _reportedUserAway;
 
+    private static bool IsTrustedHubUri(string? rawUri, int port)
+    {
+        if (string.IsNullOrWhiteSpace(rawUri) || !Uri.TryCreate(rawUri, UriKind.Absolute, out var uri))
+            return false;
+        return uri.Scheme == Uri.UriSchemeHttp
+            && (uri.Host == "127.0.0.1" || uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+            && uri.Port == port;
+    }
+
     public PetForm(string url, int port)
     {
-        _url = url;
+        _url = IsTrustedHubUri(url, port) ? url : $"http://127.0.0.1:{port}/desktop.html";
         _port = port;
         _hubToken = ReadHubToken();
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
@@ -1300,8 +1309,13 @@ internal sealed class PetForm : Form
             await _webView.EnsureCoreWebView2Async(env);
             _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
             _webView.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            _webView.CoreWebView2.NavigationStarting += (_, e) =>
+            {
+                if (!IsTrustedHubUri(e.Uri, _port)) e.Cancel = true;
+            };
             _webView.CoreWebView2.WebMessageReceived += (_, e) =>
             {
+                if (!IsTrustedHubUri(e.Source, _port)) return;
                 try
                 {
                     using var doc = JsonDocument.Parse(e.WebMessageAsJson);
@@ -1403,6 +1417,11 @@ internal sealed class PetForm : Form
                 _powerSaveSent = false;
                 _tickTimer.Start();
             };
+            if (!string.IsNullOrEmpty(_hubToken))
+            {
+                await _webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+                    $"window.__GP_HUB_TOKEN__ = {JsonSerializer.Serialize(_hubToken)};");
+            }
             _webView.CoreWebView2.Navigate(_url);
         }
         catch (Exception ex)

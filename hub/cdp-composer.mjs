@@ -160,8 +160,7 @@ export function isEligibleTarget(target) {
   if (!m) return false;
   const pathname = (m[3] || '/').toLowerCase();
   if (/^\/(?:viewer(?:\/|$)|sandbox(?:\/|$)|stream(?:\/|$)|api(?:\/|$))/.test(pathname)) return false;
-  if (/\bantigravity\b/i.test(title)) return true;
-  return m[1].toLowerCase() === 'https' && (!title || /^127\.0\.0\.1(?::\d+)?/.test(title));
+  return /^(?:.* - )?Antigravity$/i.test(title);
 }
 
 function loadComposerBundle() {
@@ -417,7 +416,13 @@ export function createComposerBridge({ getSnapshot, onCommand, onTargetsUpdate }
     const client = targetId ? clients.get(targetId) : null;
     if (!client || !client.ready) return { clicked: false, reason: 'target_offline' };
     try {
-      const actionOpts = { sessionId: String(opts?.sessionId || ''), replyText: String(opts?.replyText || '') };
+      const actionOpts = {
+        sessionId: String(opts?.sessionId || ''),
+        replyText: String(opts?.replyText || ''),
+        expectedSummary: String(opts?.expectedSummary || ''),
+        expectedToolName: String(opts?.expectedToolName || ''),
+        expectedCommand: String(opts?.expectedCommand || ''),
+      };
       const res = await client.evaluate(
         `(async () => {
           const p = window.__geminiComposerPet;

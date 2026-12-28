@@ -5,6 +5,8 @@
  * All HTTP headers are strictly ASCII-safe to comply with Node undici / ByteString rules.
  */
 
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import { proxyFetch } from './proxy-fetch.mjs';
 
 export const WEBHOOK_TEMPLATES = {
@@ -44,6 +46,95 @@ export function detectWebhookProvider(rawUrl = '') {
   return 'generic';
 }
 
+function normalizeIpLiteral(rawIp = '') {
+  let ip = String(rawIp || '').trim().toLowerCase();
+  if (ip.startsWith('[') && ip.endsWith(']')) ip = ip.slice(1, -1);
+  const zoneIdx = ip.indexOf('%');
+  if (zoneIdx >= 0) ip = ip.slice(0, zoneIdx);
+  return ip;
+}
+
+function isBlockedIpv4(ip) {
+  const parts = ip.split('.').map((p) => Number(p));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function extractMappedIpv4(ip) {
+  const dotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (dotted) return dotted[1];
+  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(ip);
+  if (hex) {
+    const hi = parseInt(hex[1], 16);
+    const lo = parseInt(hex[2], 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+  return '';
+}
+
+export function isBlockedIpAddress(rawIp = '') {
+  const ip = normalizeIpLiteral(rawIp);
+  if (!ip) return true;
+  const ver = net.isIP(ip);
+  if (ver === 4) return isBlockedIpv4(ip);
+  if (ver === 6) {
+    const mapped = extractMappedIpv4(ip);
+    if (mapped) return isBlockedIpv4(mapped);
+    if (ip === '::' || ip === '0:0:0:0:0:0:0:0') return true;
+    if (ip === '::1' || ip === '0:0:0:0:0:0:0:1') return true;
+    const firstHextet = ip.split(':')[0] || '0';
+    const v = parseInt(firstHextet, 16);
+    if (Number.isFinite(v)) {
+      if ((v & 0xfe00) === 0xfc00) return true; // fc00::/7
+      if ((v & 0xffc0) === 0xfe80) return true; // fe80::/10
+      if ((v & 0xff00) === 0xff00) return true; // ff00::/8
+    }
+    return false;
+  }
+  return false;
+}
+
+export function isBlockedWebhookHostname(rawHost = '') {
+  const host = normalizeIpLiteral(rawHost).replace(/\.+$/, '');
+  if (!host) return true;
+  if (net.isIP(host)) return isBlockedIpAddress(host);
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal'
+  ) {
+    return true;
+  }
+  if (!host.includes('.')) return true;
+  return false;
+}
+
+export function isSafeWebhookUrl(rawUrl = '') {
+  const urlStr = String(rawUrl || '').trim();
+  if (!urlStr || !/^https?:\/\//i.test(urlStr)) return false;
+  let parsed;
+  try {
+    parsed = new URL(urlStr);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password) return false;
+  if (isBlockedWebhookHostname(parsed.hostname)) return false;
+  return true;
+}
+
 export function buildWebhookRequest(rawUrl, { title = 'gemini-pet', body = '', eventType = 'info' } = {}) {
   const urlStr = String(rawUrl || '').trim();
   if (!urlStr || !/^https?:\/\//i.test(urlStr)) {
@@ -57,6 +148,12 @@ export function buildWebhookRequest(rawUrl, { title = 'gemini-pet', body = '', e
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('Webhook URL 仅支持 http/https 协议');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Webhook URL 不允许包含用户名或密码');
+  }
+  if (isBlockedWebhookHostname(parsed.hostname)) {
+    throw new Error('Webhook URL 不允许指向本机、内网或元数据地址');
   }
 
   const provider = detectWebhookProvider(urlStr);
@@ -148,7 +245,7 @@ export function buildWebhookRequest(rawUrl, { title = 'gemini-pet', body = '', e
 export async function sendWebhookMessage(
   rawUrl,
   payload = {},
-  { fetchImpl = proxyFetch, timeoutMs = 5000 } = {},
+  { fetchImpl = proxyFetch, timeoutMs = 5000, lookupImpl = null } = {},
 ) {
   let req;
   try {
@@ -162,27 +259,56 @@ export async function sendWebhookMessage(
     };
   }
 
+  const parsedTarget = new URL(req.url);
+  const hostBare = normalizeIpLiteral(parsedTarget.hostname);
+  const shouldLookup = typeof lookupImpl === 'function' || (fetchImpl === proxyFetch && !net.isIP(hostBare));
+  if (shouldLookup) {
+    try {
+      const resolver = lookupImpl || dns.lookup;
+      const addrs = await resolver(hostBare, { all: true });
+      if (!Array.isArray(addrs) || addrs.length === 0) {
+        return {
+          ok: false,
+          status: 0,
+          provider: req.provider,
+          error: 'Webhook 域名解析失败',
+        };
+      }
+      if (addrs.some((a) => isBlockedIpAddress(a?.address || ''))) {
+        return {
+          ok: false,
+          status: 0,
+          provider: req.provider,
+          error: 'Webhook URL 解析到受禁止的内网或本机地址',
+        };
+      }
+    } catch {
+      return {
+        ok: false,
+        status: 0,
+        provider: req.provider,
+        error: 'Webhook 域名解析失败',
+      };
+    }
+  }
+
   try {
     const res = await fetchImpl(req.url, {
       method: req.method,
       headers: req.headers,
       body: req.body,
+      redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     });
     const status = Number(res?.status || 0);
     if (res?.ok) {
       return { ok: true, status, provider: req.provider };
     }
-    let detail = '';
-    try {
-      const txt = await res.text();
-      detail = String(txt || '').replace(/\s+/g, ' ').trim().slice(0, 140);
-    } catch {}
     return {
       ok: false,
       status,
       provider: req.provider,
-      error: detail ? `HTTP ${status}: ${detail}` : `HTTP ${status || 'error'}`,
+      error: `HTTP ${status || 'error'}`,
     };
   } catch (err) {
     return {

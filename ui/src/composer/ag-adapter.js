@@ -462,7 +462,64 @@ export async function submitComposerReply(replyText) {
   return { submitted: false, reason: 'submit_not_verified' };
 }
 
-export function tryClickVisibleApprovalButton(decision, kind = 'approval') {
+const APPROVAL_GENERIC_TOKENS = new Set([
+  'run_command',
+  'write_file',
+  'edit_file',
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+  'delete_file',
+  'ui_approval',
+  '发现待确认按钮',
+  'allow',
+  'reject',
+  'deny',
+  'cancel',
+  'run',
+  'ok',
+]);
+
+function extractApprovalAnchorTokens({ expectedSummary = '', expectedToolName = '', expectedCommand = '' } = {}) {
+  const toolLow = String(expectedToolName || '').trim().toLowerCase();
+  if (toolLow === 'ui_approval') return [];
+  const sources = [expectedCommand, expectedSummary].filter(Boolean).join(' ');
+  const cleaned = sources
+    .replace(/发现待确认按钮[^)]*\)/g, ' ')
+    .replace(/^(?:[a-z_]+:\s*)/i, '');
+  const parts = cleaned.split(/[\s:,;'"`()\[\]{}<>|&]+/).map((s) => s.trim()).filter(Boolean);
+  const tokens = [];
+  for (const p of parts) {
+    const low = p.toLowerCase();
+    if (low.length < 3 || APPROVAL_GENERIC_TOKENS.has(low)) continue;
+    if (!tokens.includes(low)) tokens.push(low);
+    if (tokens.length >= 8) break;
+  }
+  return tokens;
+}
+
+export function verifyApprovalContextMatch(btn, opts = {}) {
+  if (!btn || !opts || typeof opts !== 'object') return { ok: true, skipped: true };
+  const tokens = extractApprovalAnchorTokens(opts);
+  if (!tokens.length) return { ok: true, skipped: true };
+  let node = btn;
+  let containerText = '';
+  for (let depth = 0; depth < 6 && node; depth++) {
+    const txt = typeof node.textContent === 'string' ? node.textContent.replace(/\s+/g, ' ').trim() : '';
+    if (txt.length >= 12 && txt.length <= 4000) {
+      containerText = txt.toLowerCase();
+      break;
+    }
+    const parent = node.parentElement;
+    if (!parent || (typeof document !== 'undefined' && parent === document.body)) break;
+    node = parent;
+  }
+  if (!containerText) return { ok: true, skipped: true };
+  const matched = tokens.some((tok) => containerText.includes(tok));
+  return matched ? { ok: true, skipped: false } : { ok: false, reason: 'approval_context_mismatch' };
+}
+
+export function tryClickVisibleApprovalButton(decision, kind = 'approval', opts = {}) {
   const res = findVisibleApprovalButtons();
   let btn = null;
   let missReason = 'not_found';
@@ -482,6 +539,12 @@ export function tryClickVisibleApprovalButton(decision, kind = 'approval') {
   if (btn.disabled || btn.getAttribute?.('aria-disabled') === 'true') {
     return { clicked: false, reason: 'disabled' };
   }
+  if (kind === 'approval' && decision !== 'reject') {
+    const ctxCheck = verifyApprovalContextMatch(btn, opts);
+    if (!ctxCheck.ok) {
+      return { clicked: false, reason: ctxCheck.reason || 'approval_context_mismatch' };
+    }
+  }
   try {
     try { btn.focus?.({ preventScroll: true }); } catch {}
     btn.click();
@@ -491,7 +554,11 @@ export function tryClickVisibleApprovalButton(decision, kind = 'approval') {
   }
 }
 
-export async function executeConfirmationAction(decision, kind = 'approval', { sessionId = '', replyText = '' } = {}) {
+export async function executeConfirmationAction(
+  decision,
+  kind = 'approval',
+  { sessionId = '', replyText = '', expectedSummary = '', expectedToolName = '', expectedCommand = '' } = {}
+) {
   let switched = false;
   if (sessionId) {
     const sw = await switchToConversation(sessionId, 1800);
@@ -500,7 +567,11 @@ export async function executeConfirmationAction(decision, kind = 'approval', { s
     }
     switched = !sw.alreadyActive;
   }
-  const btnRes = tryClickVisibleApprovalButton(decision, kind);
+  const btnRes = tryClickVisibleApprovalButton(decision, kind, {
+    expectedSummary,
+    expectedToolName,
+    expectedCommand,
+  });
   if (btnRes.clicked) {
     return { ...btnRes, mode: 'button_click', switched };
   }

@@ -97,7 +97,7 @@ export function savePersistedLsCreds(creds, filePath = LS_BRIDGE_STATE_FILE) {
       conversationId: clean.conversationId,
       pid: process.pid,
       updatedAt: Date.now(),
-    }, null, 2), 'utf8');
+    }, null, 2), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmp, filePath);
     return true;
   } catch {
