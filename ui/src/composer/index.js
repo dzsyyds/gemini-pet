@@ -1492,7 +1492,7 @@ export function mountComposerPet(spritesMap, initialState) {
       const effectiveMavatarMode = (!mavatarMode && !mainImgReady && lastReadyComposerMavatarMode && mavatarCtrl.isReadyForMode(lastReadyComposerMavatarMode))
         ? lastReadyComposerMavatarMode
         : mavatarMode;
-      const effActivity = isComposerTypingNow ? 'coding' : poseKey;
+      const effActivity = isComposerTypingNow ? 'coding' : (resolvedMainFile === 'thinking.webp' ? 'thinking' : poseKey);
       if (effectiveMavatarMode === 'stretch') mainClasses.push('gp-stretch');
       const draggingNow = Boolean((dragging && dragMoved) || effectiveMavatarMode === 'grab_nape');
       const propMode = resolveWorkPropMode(effActivity, {
@@ -1518,7 +1518,10 @@ export function mountComposerPet(spritesMap, initialState) {
         skin: activeSkin,
         instantHide: instantHideProp || codingSpriteActive,
       });
-      if (effectiveMavatarMode === 'working' || effectiveMavatarMode === 'thinking' || propMode !== 'none') {
+      if (propMode === 'thinking' && !instantHideProp) {
+        mainClasses.push('gp-thinking');
+        if (cfg.staticFocusMode) mainClasses.push('gp-static');
+      } else if (effectiveMavatarMode === 'working' || (propMode !== 'none' && propMode !== 'thinking')) {
         mainClasses.push('gp-focus-calm');
       }
       if (codingSpriteActive) mainClasses.push('gp-has-bongo-sheet');

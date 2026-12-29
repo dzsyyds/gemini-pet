@@ -80,6 +80,7 @@ export function resolveWorkPropMode(status, {
   const st = String(status || 'idle').toLowerCase();
   if (st === 'writing' || st === 'coding' || st === 'working') return 'coding';
   if (st === 'reading' || st === 'searching' || st === 'browser') return 'reading';
+  if (st === 'thinking' || st === 'planning') return 'thinking';
   return 'none';
 }
 
@@ -103,6 +104,14 @@ export const WORK_PROP_CSS = `
   45% { opacity: 0.95; }
   80% { transform: translateX(165%); opacity: 0.85; }
   100% { transform: translateX(-65%); opacity: 0.25; }
+}
+@keyframes gpThinkBubbleFloat {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -2px, 0); }
+}
+@keyframes gpThinkDotPulse {
+  0%, 80%, 100% { opacity: 0.32; transform: scale(0.8); }
+  40% { opacity: 1; transform: scale(1.1); }
 }
 .gp-work-prop {
   position: absolute;
@@ -137,7 +146,8 @@ export const WORK_PROP_CSS = `
   transform: translate3d(-50%, 0, 0) !important;
 }
 .gp-work-prop .gp-prop-coding,
-.gp-work-prop .gp-prop-reading {
+.gp-work-prop .gp-prop-reading,
+.gp-work-prop .gp-prop-thinking {
   position: absolute;
   inset: 0;
   opacity: 0;
@@ -148,6 +158,103 @@ export const WORK_PROP_CSS = `
 }
 .gp-work-prop[data-mode="reading"] .gp-prop-reading {
   opacity: 1;
+}
+.gp-work-prop[data-mode="thinking"] {
+  left: auto;
+  right: -4px;
+  top: 2px;
+  bottom: auto;
+  width: 44px;
+  height: 34px;
+  transform: translate3d(0, 4px, 0);
+}
+.gp-work-prop[data-mode="thinking"].is-visible {
+  transform: translate3d(0, 0, 0);
+}
+.gp-work-prop[data-mode="thinking"].is-instant-hide {
+  transform: translate3d(0, 0, 0) !important;
+}
+.gp-work-prop[data-surface="composer"][data-mode="thinking"] {
+  left: auto;
+  right: -12px;
+  top: -4px;
+  bottom: auto;
+  width: 28px;
+  height: 22px;
+}
+.gp-work-prop[data-mode="thinking"] .gp-prop-thinking {
+  opacity: 1;
+}
+.gp-work-prop .gp-think-cloud {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(20, 24, 38, 0.78);
+  border: 1px solid var(--prop-glow, rgba(143, 162, 255, 0.42));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28), 0 0 8px var(--prop-glow-soft, rgba(143, 162, 255, 0.22));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: gpThinkBubbleFloat 3.6s ease-in-out infinite;
+}
+.gp-work-prop[data-surface="composer"] .gp-think-cloud {
+  width: 24px;
+  height: 14px;
+  gap: 2.5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3), 0 0 5px var(--prop-glow-soft, rgba(143, 162, 255, 0.2));
+}
+.gp-work-prop .gp-think-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--prop-accent, #8FA2FF);
+  animation: gpThinkDotPulse 1.5s ease-in-out infinite;
+}
+.gp-work-prop[data-surface="composer"] .gp-think-dot {
+  width: 2.6px;
+  height: 2.6px;
+}
+.gp-work-prop .gp-think-dot:nth-child(2) { animation-delay: 0.22s; }
+.gp-work-prop .gp-think-dot:nth-child(3) { animation-delay: 0.44s; }
+.gp-work-prop .gp-think-pearl {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(20, 24, 38, 0.78);
+  border: 1px solid var(--prop-glow, rgba(143, 162, 255, 0.42));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+.gp-work-prop .gp-think-pearl-1 {
+  width: 6px;
+  height: 6px;
+  left: 5px;
+  bottom: 7px;
+}
+.gp-work-prop .gp-think-pearl-2 {
+  width: 3.5px;
+  height: 3.5px;
+  left: 1px;
+  bottom: 2px;
+}
+.gp-work-prop[data-surface="composer"] .gp-think-pearl-1 {
+  width: 4px;
+  height: 4px;
+  left: 2px;
+  bottom: 4px;
+}
+.gp-work-prop[data-surface="composer"] .gp-think-pearl-2 {
+  width: 2.5px;
+  height: 2.5px;
+  left: -1px;
+  bottom: 1px;
+}
+.gp-work-prop[data-static="1"] .gp-think-cloud,
+.gp-work-prop[data-static="1"] .gp-think-dot {
+  animation: none !important;
+  opacity: 0.88;
 }
 .gp-work-prop .gp-prop-glow {
   position: absolute;
@@ -343,6 +450,15 @@ export function createWorkPropOverlay({ surface = 'desktop' } = {}) {
         <span class="gp-read-track"><span class="gp-read-beam"></span></span>
       </div>
     </div>
+    <div class="gp-prop-thinking">
+      <div class="gp-think-cloud">
+        <span class="gp-think-dot"></span>
+        <span class="gp-think-dot"></span>
+        <span class="gp-think-dot"></span>
+      </div>
+      <span class="gp-think-pearl gp-think-pearl-1"></span>
+      <span class="gp-think-pearl gp-think-pearl-2"></span>
+    </div>
   `;
 
   const pawLeft = el.querySelector('.gp-paw-l');
@@ -408,7 +524,7 @@ export function createWorkPropOverlay({ surface = 'desktop' } = {}) {
     }
 
     const nextInstant = Boolean(instantHide);
-    const effectiveMode = nextInstant ? 'none' : (mode === 'coding' || mode === 'reading' ? mode : 'none');
+    const effectiveMode = nextInstant ? 'none' : (mode === 'coding' || mode === 'reading' || mode === 'thinking' ? mode : 'none');
 
     if (nextInstant) {
       curInstantHide = true;

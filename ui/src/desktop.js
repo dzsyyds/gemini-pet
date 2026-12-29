@@ -1122,6 +1122,7 @@ function render(state, force = false) {
   lastState = state;
   const cfg = state.settings || {};
   const staticFocus = Boolean(cfg.staticFocusMode);
+  stageEl.classList.toggle('static-focus', staticFocus);
   applySkinTokens(stageEl, cfg.skin || 'default', false);
   if (typeof cfg.scale === 'number') {
     currentScale = cfg.scale;
@@ -1706,7 +1707,7 @@ function render(state, force = false) {
       syncDesktopMavatar(petBodyNow, mavatarMode, cfg.skin || 'default', {
         spriteReady: activeImgReady,
         isTyping,
-        activity: baseStatus,
+        activity: overrideSprite === 'thinking.webp' ? 'thinking' : baseStatus,
         isDragging: isDraggingHost,
         headpat: aiActive ? false : headpat,
         peeking: isPeeking,
@@ -1769,7 +1770,7 @@ function render(state, force = false) {
   syncDesktopMavatar(petBody, mavatarMode, cfg.skin || 'default', {
     spriteReady: initImgReady,
     isTyping,
-    activity: baseStatus,
+    activity: overrideSprite === 'thinking.webp' ? 'thinking' : baseStatus,
     isDragging: isDraggingHost,
     headpat: aiActive ? false : headpat,
     peeking: isPeeking,

@@ -76,6 +76,12 @@ ${BUBBLE_THEME_CSS}
 .gemini-float { transform-origin: center bottom; animation: floatSlow 3.6s cubic-bezier(0.37, 0, 0.63, 1) infinite; }
 .gemini-float-zerog { transform-origin: center bottom; animation: floatZeroGDesktop 4.2s ease-in-out infinite; }
 .gemini-nape-drag { transform-origin: 50% 8%; animation: none !important; will-change: transform; }
+@keyframes thinkBreath {
+  0%, 100% { transform: translate3d(0, 0, 0) scaleX(1) scaleY(1) rotate(0deg); }
+  50% { transform: translate3d(0, -1.8px, 0) scaleX(0.994) scaleY(1.012) rotate(-1.0deg); }
+}
+.gemini-thinking { transform-origin: center bottom; animation: thinkBreath 4.0s ease-in-out infinite; }
+#stage.static-focus .gemini-thinking { animation: none !important; }
 .gemini-focus { transform-origin: center bottom; animation: none; }
 ${WORK_PROP_CSS}
 @keyframes pokeJelly {
@@ -207,7 +213,9 @@ export function renderMainGeminiImg(status = 'idle', headpat = false, resolveSrc
       ? 'gemini-loaf'
       : status === 'float' || spriteFile === 'float.webp'
       ? 'gemini-float-zerog'
-      : status === 'writing' || status === 'coding' || status === 'working' || status === 'thinking' || status === 'reading' || status === 'terminal' || status === 'searching' || status === 'browser' || status === 'delegating' || status === 'listening'
+      : status === 'thinking' || status === 'planning' || spriteFile === 'thinking.webp'
+      ? 'gemini-thinking'
+      : status === 'writing' || status === 'coding' || status === 'working' || status === 'reading' || status === 'terminal' || status === 'searching' || status === 'browser' || status === 'delegating' || status === 'listening'
       ? 'gemini-focus'
       : 'gemini-float';
 

@@ -34,7 +34,9 @@ describe('mavatar-pet official runtime adapter, zero halfLidded & aligned grab_n
   it('routes idle/working/thinking/happy/stretch/sulk/sleeping/grab_nape and keeps dedicated props as HD sprites', () => {
     assert.equal(resolveMavatarMode('idle'), 'idle');
     assert.equal(resolveMavatarMode('bored'), 'idle');
-    assert.equal(resolveMavatarMode('thinking'), 'thinking');
+    assert.equal(resolveMavatarMode('thinking'), null);
+    assert.equal(resolveMavatarMode('planning'), null);
+    assert.equal(resolveMavatarMode('idle', { hasOverrideSprite: true, overrideSprite: 'thinking.webp' }), null);
     assert.equal(resolveMavatarMode('reading'), 'working');
     assert.equal(resolveMavatarMode('terminal'), 'working');
     assert.equal(resolveMavatarMode('writing'), 'working');
@@ -178,11 +180,19 @@ describe('mavatar-pet official runtime adapter, zero halfLidded & aligned grab_n
     assert.equal(resolveWorkPropMode('reading'), 'reading');
     assert.equal(resolveWorkPropMode('searching'), 'reading');
     assert.equal(resolveWorkPropMode('browser'), 'reading');
+    assert.equal(resolveWorkPropMode('thinking'), 'thinking');
+    assert.equal(resolveWorkPropMode('planning'), 'thinking');
+    assert.equal(resolveWorkPropMode('thinking', { isDragging: true }), 'none');
+    assert.equal(resolveWorkPropMode('thinking', { headpat: true }), 'none');
     assert.equal(resolveWorkPropMode('idle'), 'none');
     assert.equal(resolveWorkPropMode('coding', { isDragging: true }), 'none');
     assert.equal(resolveWorkPropMode('reading', { isDragging: true }), 'none');
     assert.equal(resolveWorkPropMode('coding', { headpat: true }), 'none');
     assert.equal(resolveWorkPropMode('coding', { isPeeking: true }), 'none');
+    assert.match(WORK_PROP_CSS, /\.gp-prop-thinking/);
+    assert.match(WORK_PROP_CSS, /@keyframes gpThinkDotPulse/);
+    assert.match(avatarSrc, /\.gemini-thinking\s*\{/);
+    assert.match(stylesSrc, /\.gp-main\.gp-thinking\s*\{/);
   });
 
   it('alternates left/right paws on AI bursts & real keyboard inputPulse and settles to rest after 220ms', () => {

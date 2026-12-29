@@ -24,7 +24,6 @@ const SPRITE_TO_MAVATAR_MODE = Object.freeze({
   'idle-2.webp': 'idle',
   'idle-3.webp': 'idle',
   'hum.webp': 'idle',
-  'thinking.webp': 'thinking',
   'asking.webp': 'thinking',
   'writing.webp': 'working',
   'typing-bongo.webp': 'working',
@@ -50,8 +49,6 @@ const SPRITE_TO_MAVATAR_MODE = Object.freeze({
 const STATUS_TO_MAVATAR_MODE = Object.freeze({
   idle: 'idle',
   bored: 'idle',
-  thinking: 'thinking',
-  planning: 'thinking',
   writing: 'working',
   coding: 'working',
   working: 'working',

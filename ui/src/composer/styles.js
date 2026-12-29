@@ -371,6 +371,17 @@ ${BUBBLE_THEME_CSS}
   transform-origin: center bottom;
   animation: gpBounceLand 0.42s cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
+@keyframes gpThinkBreath {
+  0%, 100% { transform: translate3d(0, 0, 0) scaleX(1) scaleY(1) rotate(0deg); }
+  50% { transform: translate3d(0, -1.2px, 0) scaleX(0.994) scaleY(1.012) rotate(-0.9deg); }
+}
+#ag-gemini-pet-dock .gp-main.gp-thinking {
+  transform-origin: center bottom;
+  animation: gpThinkBreath 4.0s ease-in-out infinite;
+}
+#ag-gemini-pet-dock .gp-main.gp-thinking.gp-static {
+  animation: none !important;
+}
 #ag-gemini-pet-dock .gp-main.gp-focus-calm {
   transform-origin: center bottom;
   animation: none;
