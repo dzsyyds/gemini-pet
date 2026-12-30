@@ -22,11 +22,19 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
       - name: Install dependencies
         run: npm ci
 
-      - name: Build UI & Composer bundle
+      - name: Build UI, Composer & MCP bundle
         run: npm run build
+
+      - name: Verify guardrails
+        run: npm run check:guardrails
 
       - name: Syntax check Node modules
         shell: pwsh
@@ -35,6 +43,22 @@ jobs:
           Get-ChildItem -Path hub, hooks, mcp -Filter *.mjs | ForEach-Object {
             node --check $_.FullName
           }
+
+      - name: Verify standalone MCP bundle outside node_modules
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("gp-mcp-smoke-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          try {
+            Copy-Item 'mcp/server.bundle.mjs' (Join-Path $tmp 'server.bundle.mjs') -Force
+            node --check (Join-Path $tmp 'server.bundle.mjs')
+          } finally {
+            Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Build Windows desktop pet (Release)
+        run: dotnet build win32/GeminiPet.csproj -c Release
 
       - name: Run unit & security tests
         run: npm test

@@ -31,8 +31,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build UI & Composer bundle
+      - name: Build UI, Composer & MCP bundle
         run: npm run build
+
+      - name: Verify guardrails
+        run: npm run check:guardrails
 
       - name: Run automated tests
         run: npm test
@@ -46,10 +49,16 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path dist/stage-plugin | Out-Null
 
-          # Copy plugin files excluding dev/runtime artifacts
-          $excludeDirs = @('.git', 'node_modules', 'data', 'dist', '.agent')
+          # Copy runtime plugin files only (exclude dev/test/demo/build artifacts)
+          $excludeDirs = @('.git', '.github', 'node_modules', 'data', 'dist', '.agent', '.impeccable', 'test', 'tools', 'video_build', 'docs')
           Get-ChildItem -Force . | Where-Object { $excludeDirs -notcontains $_.Name } | ForEach-Object {
             Copy-Item -Path $_.FullName -Destination (Join-Path dist/stage-plugin $_.Name) -Recurse -Force
+          }
+
+          # Remove non-runtime assets and optional dev pages
+          foreach ($rel in @('assets/demo', 'ui/app.html', 'ui/motion-lab.html', 'ui/asset-audit.html')) {
+            $p = Join-Path dist/stage-plugin $rel
+            if (Test-Path $p) { Remove-Item -Path $p -Recurse -Force -ErrorAction SilentlyContinue }
           }
 
           # Clean any prior obj/debug dirs and embed fresh published win32 binary
@@ -58,6 +67,14 @@ jobs:
           Remove-Item -Path (Join-Path $stageWin32 'bin') -Recurse -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path (Join-Path $stageWin32 'bin') | Out-Null
           Copy-Item -Path 'dist/win32-bin/*' -Destination (Join-Path $stageWin32 'bin') -Recurse -Force
+
+          # Verify mandatory runtime artifacts exist in stage
+          foreach ($req in @('mcp/server.bundle.mjs', 'ui/desktop.html', 'ui/settings.html', 'ui/composer-bundle.js', 'win32/bin/GeminiPet.exe')) {
+            $reqPath = Join-Path dist/stage-plugin $req
+            if (-not (Test-Path $reqPath)) {
+              throw "Missing required runtime artifact in release stage: $req"
+            }
+          }
 
           Compress-Archive -Path 'dist/stage-plugin/*' -DestinationPath 'dist/gemini-pet-win-x64.zip' -Force
           Compress-Archive -Path 'dist/win32-bin/*' -DestinationPath 'dist/GeminiPet-desktop-win-x64.zip' -Force

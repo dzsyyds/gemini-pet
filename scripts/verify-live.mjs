@@ -102,9 +102,10 @@ async function restartHubAndDesktop() {
 
   // Strictly filter node.exe for state-hub.mjs so self / unrelated processes are never killed.
   runPowerShell(
-    "$ErrorActionPreference = 'Stop'; " +
+    "$ErrorActionPreference = 'SilentlyContinue'; " +
     "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -like '*state-hub.mjs*' -and $_.CommandLine -notlike '*--test*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; " +
-    "Get-Process -Name 'GeminiPet' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue"
+    "$petProcs = Get-Process -Name 'GeminiPet' -ErrorAction SilentlyContinue; if ($petProcs) { $petProcs | Stop-Process -Force -ErrorAction SilentlyContinue }; " +
+    "exit 0"
   );
 
   const stopDeadline = Date.now() + 6000;

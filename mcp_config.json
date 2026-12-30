@@ -3,7 +3,7 @@
     "gemini_pet_ui": {
       "command": "node",
       "args": [
-        "${PLUGIN_ROOT}/mcp/server.mjs",
+        "${PLUGIN_ROOT}/mcp/server.bundle.mjs",
         "--data-dir=${PLUGIN_DATA}"
       ]
     }

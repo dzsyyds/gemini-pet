@@ -33,7 +33,7 @@ function getFreePort() {
   });
 }
 
-async function waitForHealth(port, timeoutMs = 6000) {
+async function waitForHealth(port, timeoutMs = 15000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {

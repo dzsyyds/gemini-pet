@@ -174,8 +174,8 @@ describe('state-hub security & skin discovery', () => {
     assert.deepEqual(updatedSnap.settings.processBlacklist, ['cs2.exe', 'testgame.exe']);
   });
 
-  it('serves /desktop.html and / without disclosing HUB_TOKEN', async () => {
-    for (const p of ['/desktop.html', '/']) {
+  it('serves /desktop.html, /settings.html, and / without disclosing HUB_TOKEN', async () => {
+    for (const p of ['/desktop.html', '/settings.html', '/']) {
       const htmlRes = await fetch(`http://127.0.0.1:${hubPort}${p}`);
       assert.equal(htmlRes.status, 200);
       const html = await htmlRes.text();

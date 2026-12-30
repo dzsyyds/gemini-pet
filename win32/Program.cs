@@ -94,6 +94,8 @@ internal sealed class PetForm : Form
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern uint GetDpiForSystem();
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
@@ -109,9 +111,31 @@ internal sealed class PetForm : Form
     private readonly string _hubToken;
     private readonly uint _selfPid = (uint)Environment.ProcessId;
 
+    private const int DefaultWidth = 450;
     private const int DefaultHeight = 395;
     private const int HOME_MARGIN_RIGHT = 20;
     private const int HOME_MARGIN_BOTTOM = 60;
+
+    private int GetEffectiveDpi(int dpiOverride = 0)
+    {
+        if (dpiOverride > 0) return dpiOverride;
+        try
+        {
+            if (IsHandleCreated)
+            {
+                uint winDpi = GetDpiForWindow(Handle);
+                if (winDpi >= 96) return (int)winDpi;
+            }
+            if (DeviceDpi >= 96) return DeviceDpi;
+            uint sysDpi = GetDpiForSystem();
+            if (sysDpi >= 96) return (int)sysDpi;
+        }
+        catch { }
+        return 96;
+    }
+
+    private double GetDpiScale(int dpiOverride = 0) => Math.Max(1.0, GetEffectiveDpi(dpiOverride) / 96.0);
+    private int ScaleDpi(int logicalPx, int dpiOverride = 0) => (int)Math.Round(logicalPx * GetDpiScale(dpiOverride));
     private bool _isPeeking;
     private bool _webReady;
     private bool _chatOpen;
@@ -149,6 +173,8 @@ internal sealed class PetForm : Form
     private Rectangle[] _hitRects = Array.Empty<Rectangle>();
     private ToolStripMenuItem? _attachMenuItem;
     private ToolStripMenuItem? _clickThroughMenuItem;
+    private SettingsForm? _settingsForm;
+    private string _appDataDir = string.Empty;
 
     private readonly HashSet<string> _processBlacklist = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -207,6 +233,7 @@ internal sealed class PetForm : Form
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "GeminiPetWebView2");
         Directory.CreateDirectory(appData);
+        _appDataDir = appData;
         _posPath = Path.Combine(appData, "pos.json");
         try { File.WriteAllText(Path.Combine(appData, "pet.pid"), Environment.ProcessId.ToString()); } catch { }
 
@@ -216,8 +243,8 @@ internal sealed class PetForm : Form
         ShowInTaskbar = false;
         BackColor = KeyColor;
         TransparencyKey = KeyColor;
-        Width = 450;
-        Height = 395;
+        Width = ScaleDpi(DefaultWidth);
+        Height = ScaleDpi(DefaultHeight);
 
         StartPosition = FormStartPosition.Manual;
         RestorePosition();
@@ -235,6 +262,7 @@ internal sealed class PetForm : Form
             if (Visible) Hide();
             else { _hiddenByFullscreen = false; _hiddenByBlacklist = false; SafeRestoreAndShow(activate: true); }
         });
+        menu.Items.Add("打开设置 / 运行态诊断", null, (_, _) => OpenSettingsWindow());
         _attachMenuItem = new ToolStripMenuItem("吸附到活动窗口顶部", null, (_, _) =>
         {
             _attachWindow = !_attachWindow;
@@ -299,11 +327,23 @@ internal sealed class PetForm : Form
                 SavePosition();
             }
         };
-        Load += async (_, _) => await InitWebViewAsync(appData);
+        Load += async (_, _) =>
+        {
+            int targetW = ScaleDpi(DefaultWidth);
+            int targetH = ScaleDpi(DefaultHeight);
+            if (Width != targetW || Height != targetH)
+            {
+                Width = targetW;
+                Height = targetH;
+                ResetPosition();
+            }
+            await InitWebViewAsync(appData);
+        };
         FormClosed += (_, _) =>
         {
             _tickTimer.Stop();
             _flingTimer.Stop();
+            try { _settingsForm?.Close(); } catch { }
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             DpiChanged -= OnDpiChangedHandler;
             _tray.Visible = false;
@@ -389,7 +429,7 @@ internal sealed class PetForm : Form
         }
         else
         {
-            inHotzone = new Rectangle(Width / 2 - 90, Height - 260, 180, 250).Contains(clientPt);
+            inHotzone = new Rectangle(Width / 2 - ScaleDpi(90), Height - ScaleDpi(260), ScaleDpi(180), ScaleDpi(250)).Contains(clientPt);
         }
         SetClickThrough(!inHotzone);
     }
@@ -828,17 +868,19 @@ internal sealed class PetForm : Form
         }
 
         if (!_attachWindow || _isPeeking || _chatOpen) return;
+        if (Width != ScaleDpi(DefaultWidth)) ApplyDynamicWindowHeight(activate: false);
 
         // Signed WorkingArea bounds so negative-coordinate secondary monitors attach cleanly without snapping to (0,0)
         Rectangle wa = scr.WorkingArea;
-        int minTargetX = wa.Left + 8;
-        int maxTargetX = Math.Max(minTargetX, wa.Right - Width - 8);
-        int rawX = rect.Right - Width - 110;
+        int padX = ScaleDpi(8);
+        int minTargetX = wa.Left + padX;
+        int maxTargetX = Math.Max(minTargetX, wa.Right - Width - padX);
+        int rawX = rect.Right - Width - ScaleDpi(110);
         int targetX = Math.Max(minTargetX, Math.Min(maxTargetX, rawX));
 
-        int minTargetY = wa.Top + 4;
-        int maxTargetY = Math.Max(minTargetY, wa.Bottom - Height - 8);
-        int rawY = rect.Top - Height + 24;
+        int minTargetY = wa.Top + ScaleDpi(4);
+        int maxTargetY = Math.Max(minTargetY, wa.Bottom - Height - ScaleDpi(8));
+        int rawY = rect.Top - Height + ScaleDpi(24);
         int targetY = Math.Max(minTargetY, Math.Min(maxTargetY, rawY));
 
         if (force || Math.Abs(Left - targetX) > 6 || Math.Abs(Top - targetY) > 6)
@@ -930,7 +972,7 @@ internal sealed class PetForm : Form
         int minX = wa.Left - (Width / 4);
         int maxX = wa.Right - (Width * 3 / 4);
         int minY = wa.Top;
-        int maxY = wa.Bottom - Height + 14;
+        int maxY = wa.Bottom - Height + ScaleDpi(14);
 
         if (nx <= minX || nx >= maxX) { _flingVx = -_flingVx * 0.45f; nx = Math.Max(minX, Math.Min(maxX, nx)); }
         if (ny <= minY) { _flingVy = -_flingVy * 0.45f; ny = minY; }
@@ -1136,8 +1178,8 @@ internal sealed class PetForm : Form
     private Point GetHomePos()
     {
         Rectangle wa = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
-        int tx = Math.Max(wa.Left + 8, wa.Right - Width - HOME_MARGIN_RIGHT);
-        int ty = Math.Max(wa.Top + 8, wa.Bottom - Height - HOME_MARGIN_BOTTOM);
+        int tx = Math.Max(wa.Left + ScaleDpi(8), wa.Right - Width - ScaleDpi(HOME_MARGIN_RIGHT));
+        int ty = Math.Max(wa.Top + ScaleDpi(8), wa.Bottom - Height - ScaleDpi(HOME_MARGIN_BOTTOM));
         return new Point(tx, ty);
     }
 
@@ -1148,8 +1190,11 @@ internal sealed class PetForm : Form
         {
             BeginInvoke(() =>
             {
-                if (_manualDragging || _isPeeking || _chatOpen || _attachWindow) return;
-                ClampToWorkArea();
+                if (IsDisposed) return;
+                ApplyDynamicWindowHeight(activate: false);
+                if (_manualDragging || _isPeeking) return;
+                if (_attachWindow && !_chatOpen) TryAttachToForeground(force: true);
+                else ClampToWorkArea();
             });
         }
         catch { }
@@ -1157,8 +1202,11 @@ internal sealed class PetForm : Form
 
     private void OnDpiChangedHandler(object? sender, DpiChangedEventArgs e)
     {
-        if (_manualDragging || _isPeeking || _chatOpen || _attachWindow) return;
-        ClampToWorkArea();
+        if (IsDisposed) return;
+        ApplyDynamicWindowHeight(activate: false, dpiOverride: e.DeviceDpiNew);
+        if (_manualDragging || _isPeeking) return;
+        if (_attachWindow && !_chatOpen) TryAttachToForeground(force: true);
+        else ClampToWorkArea();
     }
 
     private void ResetPosition()
@@ -1183,21 +1231,35 @@ internal sealed class PetForm : Form
         else
         {
             _isPeeking = false;
-            Location = new Point(wa.Right - Width - 20, Top);
+            Location = new Point(wa.Right - Width - ScaleDpi(20), Top);
         }
         SendToWebDedup("peekState", new { type = "peekState", peeking = _isPeeking });
     }
 
-    private void ApplyDynamicWindowHeight(bool activate)
+    private void ApplyDynamicWindowHeight(bool activate, int dpiOverride = 0)
     {
         Rectangle wa = Screen.FromPoint(new Point(Left + Width / 2, Top + Height / 2)).WorkingArea;
+        int right = Right;
         int bottom = Bottom;
-        int extra = (_chatOpen ? Math.Max(190, _chatPanelHeight) : 0) + (_stackHeight > 0 ? _stackHeight : 0);
-        int targetH = extra > 0 ? Math.Max(DefaultHeight, Math.Min(640, extra + 225)) : DefaultHeight;
-        int maxTop = Math.Max(wa.Top, wa.Bottom - Math.Min(targetH, 80));
+        int targetW = ScaleDpi(DefaultWidth, dpiOverride);
+        int baseH = ScaleDpi(DefaultHeight, dpiOverride);
+        int chatExtra = _chatOpen ? ScaleDpi(Math.Max(190, _chatPanelHeight), dpiOverride) : 0;
+        int stackExtra = _stackHeight > 0 ? _stackHeight : 0;
+        int extra = chatExtra + stackExtra;
+        int maxAllowedH = Math.Max(baseH, Math.Min(Math.Max(baseH, wa.Height - ScaleDpi(16, dpiOverride)), ScaleDpi(640, dpiOverride)));
+        int targetH = extra > 0
+            ? Math.Max(baseH, Math.Min(maxAllowedH, extra + ScaleDpi(225, dpiOverride)))
+            : baseH;
+        int maxTop = Math.Max(wa.Top, wa.Bottom - Math.Min(targetH, ScaleDpi(80, dpiOverride)));
         int newTop = Math.Max(wa.Top, Math.Min(maxTop, bottom - targetH));
+        int minLeft = wa.Left - (targetW / 4);
+        int maxLeft = Math.Max(minLeft, wa.Right - (targetW * 3 / 4));
+        int newLeft = Width != targetW
+            ? Math.Max(minLeft, Math.Min(maxLeft, right - targetW))
+            : Left;
+        if (Width != targetW) Width = targetW;
         if (Height != targetH) Height = targetH;
-        if (Top != newTop) Top = newTop;
+        if (Left != newLeft || Top != newTop) SetLocationSafe(new Point(newLeft, newTop));
         if (activate)
         {
             SetClickThrough(false);
@@ -1237,7 +1299,7 @@ internal sealed class PetForm : Form
         int minX = wa.Left - (Width / 4);
         int maxX = Math.Max(minX, wa.Right - (Width * 3 / 4));
         int minY = wa.Top;
-        int maxY = Math.Max(minY, wa.Bottom - 80);
+        int maxY = Math.Max(minY, wa.Bottom - ScaleDpi(80));
         int nx = Math.Max(minX, Math.Min(maxX, Left));
         int ny = Math.Max(minY, Math.Min(maxY, Top));
         if (nx != Left || ny != Top) SetLocationSafe(new Point(nx, ny));
@@ -1450,6 +1512,24 @@ internal sealed class PetForm : Form
         catch { }
     }
 
+    private void OpenSettingsWindow()
+    {
+        if (_settingsForm != null && !_settingsForm.IsDisposed)
+        {
+            if (_settingsForm.WindowState == FormWindowState.Minimized)
+                _settingsForm.WindowState = FormWindowState.Normal;
+            _settingsForm.Show();
+            _settingsForm.Activate();
+            return;
+        }
+        int w = ScaleDpi(680);
+        int h = ScaleDpi(740);
+        _settingsForm = new SettingsForm(_port, _hubToken, _appDataDir, w, h);
+        _settingsForm.FormClosed += (_, _) => _settingsForm = null;
+        _settingsForm.Show();
+        _settingsForm.Activate();
+    }
+
     private async void PostForeground(string title, bool isAntigravity)
     {
         try
@@ -1460,5 +1540,73 @@ internal sealed class PetForm : Form
                 new StringContent(payload, Encoding.UTF8, "application/json"));
         }
         catch { }
+    }
+}
+
+internal sealed class SettingsForm : Form
+{
+    private readonly WebView2 _webView;
+    private readonly int _port;
+    private readonly string _hubToken;
+    private readonly string _userData;
+
+    public SettingsForm(int port, string hubToken, string userData, int widthPx, int heightPx)
+    {
+        _port = port;
+        _hubToken = hubToken;
+        _userData = userData;
+
+        Text = "Gemini 娘桌宠 · 设置与运行态诊断";
+        BackColor = Color.FromArgb(20, 21, 24);
+        ForeColor = Color.FromArgb(227, 227, 227);
+        FormBorderStyle = FormBorderStyle.Sizable;
+        StartPosition = FormStartPosition.CenterScreen;
+        MinimumSize = new Size(460, 480);
+        Width = Math.Max(460, widthPx);
+        Height = Math.Max(480, heightPx);
+        ShowInTaskbar = true;
+
+        _webView = new WebView2
+        {
+            Dock = DockStyle.Fill,
+            DefaultBackgroundColor = Color.FromArgb(20, 21, 24),
+        };
+        Controls.Add(_webView);
+
+        Load += async (_, _) => await InitAsync();
+    }
+
+    private static bool IsTrustedLocalUri(string? rawUri, int port)
+    {
+        if (string.IsNullOrWhiteSpace(rawUri) || !Uri.TryCreate(rawUri, UriKind.Absolute, out var uri))
+            return false;
+        return uri.Scheme == Uri.UriSchemeHttp
+            && (uri.Host == "127.0.0.1" || uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+            && uri.Port == port;
+    }
+
+    private async System.Threading.Tasks.Task InitAsync()
+    {
+        try
+        {
+            var env = await CoreWebView2Environment.CreateAsync(null, _userData);
+            await _webView.EnsureCoreWebView2Async(env);
+            _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+            _webView.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            _webView.CoreWebView2.NavigationStarting += (_, e) =>
+            {
+                if (!IsTrustedLocalUri(e.Uri, _port)) e.Cancel = true;
+            };
+            if (!string.IsNullOrEmpty(_hubToken))
+            {
+                await _webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+                    $"window.__GP_HUB_TOKEN__ = {JsonSerializer.Serialize(_hubToken)};");
+            }
+            _webView.CoreWebView2.Navigate($"http://127.0.0.1:{_port}/settings.html");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("设置窗口 WebView2 初始化失败: " + ex.Message, "Gemini 娘桌宠");
+        }
     }
 }

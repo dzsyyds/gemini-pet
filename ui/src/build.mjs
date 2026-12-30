@@ -2,14 +2,8 @@ import * as esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  AVATAR_CSS,
-  STATUS_LABELS,
-  MAIN_SPRITE_MAP,
-  CHIBI_SPRITE_MAP,
-  renderMainGeminiImg,
-  renderChibiImg,
-} from './avatar.js';
+import { AVATAR_CSS } from './avatar.js';
+import { COMPOSER_CSS } from './composer/styles.js';
 import { buildMotionLabHtml } from './motion-lab-gen.js';
 import { buildAssetAuditHtml } from './asset-audit-gen.js';
 import { SENTINEL_BADGE_CSS } from './shared/sentinel-badges.js';
@@ -18,56 +12,9 @@ import { syncComposerVersionFile } from '../../scripts/composer-version.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(__dirname, '..');
 const PLUGIN_ROOT = path.resolve(UI_DIR, '..');
-const SPRITE_DIR = path.join(PLUGIN_ROOT, 'assets', 'sprites', 'gemini');
-const COMPACT_SPRITE_DIR = path.join(PLUGIN_ROOT, 'assets', 'sprites', 'gemini_compact');
+const BUILD_DEV_TOOLS = process.argv.includes('--dev-tools');
 
-// Collect all referenced sprites and inline compact WebP data URIs for MCP App CSP
-const neededFiles = new Set([
-  ...Object.values(MAIN_SPRITE_MAP),
-  ...Object.values(CHIBI_SPRITE_MAP),
-  'pat.webp',
-  'proud.webp',
-  'edge_right_peek.webp',
-]);
-
-const spriteDataMap = {};
-for (const rel of neededFiles) {
-  const compact = path.join(COMPACT_SPRITE_DIR, rel);
-  const full = fs.existsSync(compact) ? compact : path.join(SPRITE_DIR, rel);
-  if (fs.existsSync(full)) {
-    spriteDataMap[rel] = 'data:image/webp;base64,' + fs.readFileSync(full).toString('base64');
-  }
-}
-
-// 1. Build single-file MCP App HTML (ui/app.html)
-const bundled = await esbuild.build({
-  entryPoints: [path.join(__dirname, 'panel.js')],
-  bundle: true,
-  minify: true,
-  format: 'esm',
-  write: false,
-});
-
-const jsCode = bundled.outputFiles[0].text.replace(/<\/script>/gi, '<\\/script>');
-const spritesJson = JSON.stringify(spriteDataMap).replace(/<\/script>/gi, '<\\/script>');
-
-const appHtml = `<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Gemini 娘桌宠</title>
-</head>
-<body>
-  <div id="app"></div>
-  <script>window.__GEMINI_SPRITES__=${spritesJson};</script>
-  <script type="module">${jsCode}</script>
-</body>
-</html>
-`;
-fs.writeFileSync(path.join(UI_DIR, 'app.html'), appHtml, 'utf8');
-
-// 2. Build transparent floating desktop pet HTML (ui/desktop.html)
+// 1. Build transparent floating desktop pet HTML (ui/desktop.html)
 const desktopBundled = await esbuild.build({
   entryPoints: [path.join(__dirname, 'desktop.js')],
   bundle: true,
@@ -697,7 +644,7 @@ const desktopHtml = `<!doctype html>
 
 fs.writeFileSync(path.join(UI_DIR, 'desktop.html'), desktopHtml, 'utf8');
 
-// 3. Sync single-source COMPOSER_VERSION & bundle Antigravity composer injector (ui/composer-bundle.js)
+// 2. Sync single-source COMPOSER_VERSION & bundle Antigravity composer injector (ui/composer-bundle.js)
 const composerVersion = syncComposerVersionFile(PLUGIN_ROOT);
 await esbuild.build({
   entryPoints: [path.join(__dirname, 'composer', 'index.js')],
@@ -707,12 +654,236 @@ await esbuild.build({
   outfile: path.join(UI_DIR, 'composer-bundle.js'),
 });
 
-// 4. Build offline motion debug page (ui/motion-lab.html)
-const motionLabHtml = buildMotionLabHtml();
-fs.writeFileSync(path.join(UI_DIR, 'motion-lab.html'), motionLabHtml, 'utf8');
+// 3. Build standalone local Settings & Runtime Diagnostics page (ui/settings.html)
+const settingsBundled = await esbuild.build({
+  entryPoints: [path.join(__dirname, 'settings-page.js')],
+  bundle: true,
+  minify: true,
+  format: 'iife',
+  write: false,
+});
+const settingsRuntime = settingsBundled.outputFiles[0].text.replace(/<\/script>/gi, '<\\/script>');
+const settingsHtml = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gemini 娘桌宠 · 设置与运行态诊断</title>
+  <style>
+    ${COMPOSER_CSS}
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: #141518;
+      color: #e3e3e3;
+      font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    #gp-local-app {
+      max-width: 680px;
+      margin: 0 auto;
+      padding: 16px 16px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .gp-diag-card, .gp-auth-card {
+      background: rgba(27, 28, 31, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 14px 16px;
+      box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.5);
+    }
+    .gp-diag-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .gp-diag-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .gp-diag-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #f1f3f4;
+    }
+    .gp-ver {
+      font-size: 11px;
+      color: #9aa0a6;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      padding: 1px 7px;
+    }
+    .gp-diag-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .gp-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e3e3e3;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .gp-btn:hover { background: rgba(255, 255, 255, 0.11); }
+    .gp-btn.primary {
+      background: #8fa2ff;
+      color: #0f172a;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .gp-diag-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .gp-stat {
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .gp-stat-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: #9aa0a6;
+    }
+    .gp-stat-val {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #e8eaed;
+      word-break: break-word;
+    }
+    .gp-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .gp-dot.ok { background: #6ee7b7; }
+    .gp-dot.warn { background: #fcd34d; }
+    .gp-dot.err { background: #fca5a5; }
+    .gp-dot.muted { background: #6b7280; }
+    .gp-diag-banner {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: rgba(252, 211, 77, 0.09);
+      border: 1px solid rgba(252, 211, 77, 0.28);
+      color: #fde68a;
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+    .gp-diag-banner code {
+      background: rgba(0, 0, 0, 0.28);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: Consolas, monospace;
+    }
+    .gp-diag-err {
+      margin-top: 8px;
+      font-size: 11.5px;
+      color: #fca5a5;
+    }
+    .gp-auth-card h3 { margin: 0 0 6px; font-size: 13.5px; color: #f1f3f4; }
+    .gp-auth-card p { margin: 0 0 10px; font-size: 12px; color: #9aa0a6; line-height: 1.5; }
+    .gp-auth-row { display: flex; gap: 8px; }
+    .gp-auth-row input {
+      flex: 1;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      padding: 6px 10px;
+      color: #e8eaed;
+      font-size: 12px;
+      font-family: Consolas, monospace;
+    }
+    .gp-auth-err { margin-top: 6px; font-size: 11.5px; color: #fca5a5; min-height: 16px; }
+    #gp-settings-mount > * {
+      margin: 0 !important;
+      width: 100% !important;
+      max-width: none !important;
+      border-radius: 14px;
+    }
+    .gp-toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      background: rgba(30, 32, 36, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #e8eaed;
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 12px;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+    .gp-toast.show { opacity: 1; transform: translateY(0); }
+    .gp-toast.is-err { border-color: rgba(252, 165, 165, 0.45); color: #fecaca; }
+    @media (max-width: 520px) {
+      .gp-diag-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="gp-local-app">
+    <section id="gp-diag-card" class="gp-diag-card"></section>
+    <section id="gp-auth-gate" class="gp-auth-card" style="display:none;">
+      <h3>需要本地令牌鉴权</h3>
+      <p>从桌宠右键菜单「打开设置 / 运行态诊断」打开可自动鉴权。若在外部浏览器中访问，请粘贴本机 <code>hub.token</code> 内容：</p>
+      <div class="gp-auth-row">
+        <input id="gp-auth-input" type="password" placeholder="粘贴 hub.token..." autocomplete="off" />
+        <button id="gp-auth-submit" type="button" class="gp-btn primary">解锁</button>
+      </div>
+      <div id="gp-auth-err" class="gp-auth-err"></div>
+    </section>
+    <section id="gp-settings-mount"></section>
+  </div>
+  <div id="gp-toast" class="gp-toast"></div>
+  <script>${settingsRuntime}</script>
+</body>
+</html>
+`;
+fs.writeFileSync(path.join(UI_DIR, 'settings.html'), settingsHtml, 'utf8');
 
-// 5. Build offline asset & action audit page (ui/asset-audit.html)
-const assetAuditHtml = buildAssetAuditHtml();
-fs.writeFileSync(path.join(UI_DIR, 'asset-audit.html'), assetAuditHtml, 'utf8');
+// 4. Bundle zero-dependency MCP Server (mcp/server.bundle.mjs)
+await esbuild.build({
+  entryPoints: [path.join(PLUGIN_ROOT, 'mcp', 'server.mjs')],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node20',
+  outfile: path.join(PLUGIN_ROOT, 'mcp', 'server.bundle.mjs'),
+  banner: {
+    js: "import { createRequire as __gpCreateRequire } from 'node:module'; const require = __gpCreateRequire(import.meta.url);",
+  },
+});
 
-console.log('Built ui/app.html (' + Buffer.byteLength(appHtml, 'utf8') + ' bytes), ui/desktop.html, ui/motion-lab.html, ui/asset-audit.html, and ui/composer-bundle.js (COMPOSER_VERSION=' + composerVersion + ')');
+// 5. Optional dev-tools pages (npm run build:dev-tools)
+if (BUILD_DEV_TOOLS) {
+  const motionLabHtml = buildMotionLabHtml();
+  fs.writeFileSync(path.join(UI_DIR, 'motion-lab.html'), motionLabHtml, 'utf8');
+
+  const assetAuditHtml = buildAssetAuditHtml();
+  fs.writeFileSync(path.join(UI_DIR, 'asset-audit.html'), assetAuditHtml, 'utf8');
+  console.log('Built ui/desktop.html, ui/settings.html, ui/composer-bundle.js, mcp/server.bundle.mjs, ui/motion-lab.html, and ui/asset-audit.html (COMPOSER_VERSION=' + composerVersion + ')');
+} else {
+  console.log('Built ui/desktop.html, ui/settings.html, ui/composer-bundle.js, and mcp/server.bundle.mjs (COMPOSER_VERSION=' + composerVersion + ')');
+}

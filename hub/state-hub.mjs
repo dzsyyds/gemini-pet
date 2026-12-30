@@ -41,9 +41,11 @@ import { createContextMeter, CONTEXT_MAX_TOKENS } from './context-meter.mjs';
 import { createChatNotesStore } from './chat-notes.mjs';
 import { createChatSearcher } from './chat-search.mjs';
 import { sendWebhookMessage, isSafeWebhookUrl } from './webhook.mjs';
+import { handleStaticRoute } from './static-routes.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
+const HUB_VERSION = '1.0.0';
 const PORT = Number(process.env.GEMINI_PET_PORT ?? 47921);
 
 function resolveDataDir() {
@@ -61,6 +63,7 @@ const MEMORY_PATH = path.join(DATA_DIR, 'memory.json');
 const TOKEN_PATH = path.join(DATA_DIR, 'hub.token');
 const PET_EXE_PATH = path.join(PLUGIN_ROOT, 'win32', 'bin', 'GeminiPet.exe');
 const DESKTOP_HTML_PATH = path.join(PLUGIN_ROOT, 'ui', 'desktop.html');
+const SETTINGS_HTML_PATH = path.join(PLUGIN_ROOT, 'ui', 'settings.html');
 const SKINS_ROOT = path.join(PLUGIN_ROOT, 'assets', 'sprites', 'skins');
 const PET_PID_PATH = path.join(
   process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
@@ -2645,6 +2648,7 @@ const server = http.createServer(async (req, res) => {
       (urlPath === '/health' ||
         urlPath === '/skins' ||
         urlPath === '/desktop.html' ||
+        urlPath === '/settings.html' ||
         urlPath === '/' ||
         urlPath.startsWith('/sprites/') ||
         urlPath.startsWith('/mavatar/')));
@@ -2662,6 +2666,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({
       ok: true,
+      version: HUB_VERSION,
       port: actualPort,
       petExeExists: fs.existsSync(PET_EXE_PATH),
       desktopRunning: desktopRunningCached,
@@ -2729,103 +2734,11 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'GET' && urlPath.startsWith('/mavatar/')) {
-    const raw = urlPath.slice('/mavatar/'.length).replace(/[^a-zA-Z0-9._-]/g, '');
-    const mavatarRoot = path.join(PLUGIN_ROOT, 'assets', 'mavatar');
-    const allowed = new Set([
-      'default.mavatar', 'sakura.mavatar', 'cyber.mavatar', 'moonlight.mavatar',
-      'default-grab-nape.mavatar', 'sakura-grab-nape.mavatar', 'cyber-grab-nape.mavatar', 'moonlight-grab-nape.mavatar',
-    ]);
-    const fname = allowed.has(raw) ? raw : 'default.mavatar';
-    const filePath = resolveSafeSubpath(mavatarRoot, fname);
-    if (isReadableFile(filePath)) {
-      res.writeHead(200, {
-        'Content-Type': 'application/octet-stream',
-        'Access-Control-Allow-Origin': '*',
-        'Cache-Control': 'no-cache',
-      });
-      res.end(fs.readFileSync(filePath));
-      return;
-    }
-    res.writeHead(404);
-    res.end('Mavatar not found');
-    return;
-  }
-
-  if (req.method === 'GET' && urlPath.startsWith('/sprites/')) {
-    const rawRel = urlPath.slice('/sprites/'.length);
-    if (!rawRel || rawRel.includes('\0') || rawRel.includes('\\') || !rawRel.toLowerCase().endsWith('.webp')) {
-      res.writeHead(404);
-      res.end('Sprite not found');
-      return;
-    }
-    const baseRoot = path.join(PLUGIN_ROOT, 'assets', 'sprites');
-    const skinsRoot = path.join(baseRoot, 'skins');
-    const geminiRoot = path.join(baseRoot, 'gemini');
-    let spritePath = '';
-    if (rawRel.startsWith('skins/')) {
-      const parts = rawRel.split('/');
-      const skinName = parts[1] || '';
-      const skinFile = parts.slice(2).join('/');
-      if (/^[a-zA-Z0-9_-]+$/.test(skinName) && skinFile && !skinFile.includes('..')) {
-        const skinDir = resolveSafeSubpath(skinsRoot, skinName);
-        const overridePath = resolveSafeSubpath(skinsRoot, rawRel.slice('skins/'.length));
-        const fallbackPath = resolveSafeSubpath(geminiRoot, skinFile);
-        if (isReadableFile(overridePath)) {
-          spritePath = overridePath;
-        } else if (skinFile.startsWith('chibi/') && skinDir) {
-          const chibiMap = {
-            'chibi/f1.webp': 'happy.webp',
-            'chibi/f16.webp': 'happy.webp',
-            'chibi/f2.webp': 'sleeping.webp',
-            'chibi/f4.webp': 'running.webp',
-            'chibi/f7.webp': 'reading.webp',
-            'chibi/f8.webp': 'thinking.webp',
-            'chibi/f10.webp': 'writing.webp',
-            'chibi/f11.webp': 'delegating.webp',
-            'chibi/f13.webp': 'searching.webp',
-            'chibi/f15.webp': 'oops.webp',
-            'chibi/f19.webp': 'loaf.webp',
-          };
-          const mapped = chibiMap[skinFile] || 'idle.webp';
-          const skinMainCandidate = resolveSafeSubpath(skinDir, mapped);
-          const skinIdleCandidate = resolveSafeSubpath(skinDir, 'idle.webp');
-          if (isReadableFile(skinMainCandidate)) spritePath = skinMainCandidate;
-          else if (isReadableFile(skinIdleCandidate)) spritePath = skinIdleCandidate;
-          else if (isReadableFile(fallbackPath)) spritePath = fallbackPath;
-        } else if (isReadableFile(fallbackPath)) {
-          spritePath = fallbackPath;
-        }
-      }
-    } else if (!rawRel.includes('..')) {
-      const p = resolveSafeSubpath(geminiRoot, rawRel);
-      if (isReadableFile(p)) spritePath = p;
-    }
-    if (spritePath) {
-      res.writeHead(200, {
-        'Content-Type': 'image/webp',
-        'Cache-Control': 'no-cache',
-      });
-      res.end(fs.readFileSync(spritePath));
-      return;
-    }
-    res.writeHead(404);
-    res.end('Sprite not found');
-    return;
-  }
-
-  if (req.method === 'GET' && (urlPath === '/desktop.html' || urlPath === '/')) {
-    if (fs.existsSync(DESKTOP_HTML_PATH)) {
-      const rawHtml = fs.readFileSync(DESKTOP_HTML_PATH, 'utf8');
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-store, no-cache, must-revalidate',
-      });
-      res.end(rawHtml);
-    } else {
-      res.writeHead(404);
-      res.end('desktop.html not built yet');
-    }
+  if (handleStaticRoute(req, res, urlPath, {
+    pluginRoot: PLUGIN_ROOT,
+    desktopHtmlPath: DESKTOP_HTML_PATH,
+    settingsHtmlPath: SETTINGS_HTML_PATH,
+  })) {
     return;
   }
 

@@ -1,6 +1,6 @@
 # Gemini 娘桌宠 (`gemini-pet`)
 
-![Gemini 娘桌宠 v0.8.0](assets/demo/v08-hero-banner.png)
+![Gemini 娘桌宠 v1.0.0](assets/demo/v08-hero-banner.png)
 
 An [Antigravity](https://antigravity.google) plugin & Windows desktop companion: **零输入伴随式真 AI 桌面伴侣**（输入框边沿虚拟形象 + Windows 透明置顶悬浮桌宠），实时映射主代理与多子代理协作动态，并在你写代码、遇报错、打完游戏回归或后台对话等待审批时主动自然搭话。
 
@@ -14,7 +14,11 @@ An [Antigravity](https://antigravity.google) plugin & Windows desktop companion:
 irm https://raw.githubusercontent.com/dzsyyds/gemini-pet/main/scripts/install.ps1 | iex
 ```
 
-> 安装后重启 Antigravity，在插件管理中启用 **Gemini 娘桌宠**，到 **设置 → 外观 / 通用** 底部填入免费 Gemini API Key（或本地 Ollama）即可立即体验。
+> **免 `npm install` 开箱即用**：Release 插件包已内置零依赖 `mcp/server.bundle.mjs`。安装后重启 Antigravity，在插件管理中启用 **Gemini 娘桌宠**，到 **设置 → 外观 / 通用** 底部（或右键桌面桌宠托盘 → **「打开设置 / 运行态诊断」**）填入免费 Gemini API Key（或本地 Ollama）即可立即体验。
+
+### 关于 `--remote-debugging-port=9000`（重要）
+- **开启后（推荐）**：完整启用输入框内小宠、设置页嵌入、Material 3 上下文仪表盘与跨对话一键审批。安装脚本会自动检测本机 `9000` 端口并在交互模式下询问是否协助给 Antigravity 快捷方式添加 `--remote-debugging-port=9000`（默认否，仅绑定本机调试端口，请在个人可信电脑上启用）。
+- **未开启时（纯桌面降级）**：桌面悬浮桌宠与托盘「打开设置 / 运行态诊断」窗口仍可独立正常使用，并在诊断卡中明确提示当前处于纯桌面降级模式。
 
 ---
 
@@ -74,8 +78,10 @@ irm https://raw.githubusercontent.com/dzsyyds/gemini-pet/main/scripts/install.ps
 git clone https://github.com/dzsyyds/gemini-pet.git "$env:USERPROFILE\.gemini\config\plugins\gemini-pet"
 cd "$env:USERPROFILE\.gemini\config\plugins\gemini-pet"
 npm install
-npm run build   # 构建 ui/app.html、ui/desktop.html 与 ui/composer-bundle.js
-npm test        # 运行 node --test 单元测试（26 套件 / 123 用例）
+npm run build   # 构建 ui/desktop.html、ui/settings.html、ui/composer-bundle.js 与 mcp/server.bundle.mjs
+npm run build:dev-tools # 可选：额外生成离线调试页 ui/motion-lab.html 与 ui/asset-audit.html
+npm run check:guardrails # 运行工程门禁检查
+npm test        # 运行 node --test 单元测试（30 套件 / 166 用例）
 ```
 
 编译 Windows 桌面悬浮桌宠（需 [.NET 8 SDK](https://dotnet.microsoft.com/download) 与 WebView2 Runtime）：
@@ -117,7 +123,18 @@ dotnet build win32/GeminiPet.csproj -c Release
 | `hub/confirmation-store.mjs` | 跨对话多窗口待确认状态机（FNV-1a 项目色标、防抖、自动销账、前台静默） |
 | `hub/proxy-fetch.mjs` | 零依赖代理适配层（自动走环境变量或 Windows 系统代理 CONNECT 隧道） |
 | `hub/cdp-composer.mjs` | 多窗口 CDP 注入宿主桥（热更新前端包与页面审批 DOM 遥测） |
+| `hub/static-routes.mjs` | 静态路由安全分发（`/desktop.html`、`/settings.html`、`/sprites/*`、`/mavatar/*`） |
 | `hub/transcript-parser.mjs` | `transcript.jsonl` 只读增量解析、Token 汇报与方案待审阅识别 |
+
+---
+
+## 开源协议（双协议边界）
+
+| 范围 | 协议 | 说明 |
+| --- | --- | --- |
+| 源代码（`hub/`、`ui/`、`win32/`、`mcp/`、`scripts/`） | MIT | 可自由修改、分发与学习 |
+| 角色立绘、4 套皮肤与 `.mavatar` 包（`assets/sprites/**`、`assets/mavatar/**`） | CC BY-NC-SA 4.0 | 衍生自 `lokicorvus/crosspet`，**仅限非商业用途**并保留署名 |
+| 内置依赖（`ui/src/vendor/mesh-avatar.js` 内含 `fflate`） | MIT | 详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
 | `hub/ls-bridge.mjs` | 无头 Language Server 桥接客户端（严格回环校验、额度查询、一键压缩/撤销） |
 | `hub/context-meter.mjs` | 实时上下文 Token 计量、5 维构成拆分、模型/缓存/速率遥测、压缩节省历史与全局默认/按会话智能自动压缩 |
 | `hub/webhook.mjs` | 多平台远程通知 Webhook 格式化与代理发送（Bark / ntfy / 飞书 / 钉钉 / Telegram / 通用 JSON） |

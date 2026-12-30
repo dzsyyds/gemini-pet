@@ -111,7 +111,7 @@ async function updateSettings(patch) {
 
 const server = new McpServer({
   name: 'gemini_pet_ui',
-  version: '0.7.0',
+  version: '1.0.0',
 });
 
 // Headless settings tool only — no sidebar/aux_pane/inline panel entrypoints

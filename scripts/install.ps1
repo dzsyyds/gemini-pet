@@ -52,7 +52,36 @@ if ($hasDotNet8) {
   Write-Host '[OK] 已检测到 .NET 8 Desktop Runtime' -ForegroundColor Green
 } else {
   Write-Host '[提示] 未检测到 .NET 8 Desktop Runtime（桌面悬浮宠 GeminiPet.exe 需要它，内置输入框小宠不受影响）：' -ForegroundColor Yellow
-  Write-Host '       下载地址：https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0 （选择「.NET 桌面运行时 8.0 x64」）' -ForegroundColor Yellow
+  Write-Host '       推荐命令：winget install Microsoft.DotNet.DesktopRuntime.8' -ForegroundColor Yellow
+  Write-Host '       手动下载：https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0 （选择「.NET 桌面运行时 8.0 x64」）' -ForegroundColor Yellow
+}
+
+function Test-LocalPortOpen {
+  param([int]$Port = 9000, [int]$TimeoutMs = 400)
+  try {
+    $client = New-Object System.Net.Sockets.TcpClient
+    $iar = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
+    $ok = $iar.AsyncWaitHandle.WaitOne($TimeoutMs, $false)
+    if ($ok -and $client.Connected) {
+      $client.EndConnect($iar)
+      $client.Close()
+      return $true
+    }
+    $client.Close()
+    return $false
+  } catch {
+    return $false
+  }
+}
+
+$hasCdp9000 = Test-LocalPortOpen -Port 9000
+if ($hasCdp9000) {
+  Write-Host '[OK] 已检测到 Antigravity CDP 9000 端口' -ForegroundColor Green
+} else {
+  Write-Host '[提示] 当前未检测到本地 CDP 9000 端口（127.0.0.1:9000）。' -ForegroundColor Yellow
+  Write-Host '       - 不开启时：仍可正常使用「纯桌面模式」（托盘右键「打开设置 / 运行态诊断」可配置）。' -ForegroundColor Yellow
+  Write-Host '       - 开启后可解锁：输入框内小宠、设置页嵌入、上下文仪表盘与跨对话一键审批。' -ForegroundColor Yellow
+  Write-Host '       - 安全说明：该参数仅绑定本机调试端口，请在个人可信电脑上启用。' -ForegroundColor Yellow
 }
 
 if ($hasWebView2) {
@@ -104,8 +133,10 @@ try {
     Write-Host '[3/4] 警告：该 Release 未提供 SHA256SUMS.txt，已按 -AllowUnverified 跳过哈希校验。' -ForegroundColor Yellow
   }
 
-  # 4. 停止旧桌宠进程并安全覆盖安装（保留 data/）
-  Get-Process -Name 'GeminiPet' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  # 4. 停止旧 Hub / 桌宠进程并安全覆盖安装（保留 data/）
+  Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -like '*state-hub.mjs*' -and $_.CommandLine -notlike '*--test*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  $oldPet = Get-Process -Name 'GeminiPet' -ErrorAction SilentlyContinue
+  if ($oldPet) { $oldPet | Stop-Process -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Milliseconds 300
 
   $stageDir = Join-Path $tmpDir 'extracted'
@@ -118,11 +149,47 @@ try {
     Copy-Item -Path $_.FullName -Destination $dest -Recurse -Force
   }
 
-  Write-Host "[4/4] 安装完成！目录：$InstallDir" -ForegroundColor Green
+  $mcpBundle = Join-Path $InstallDir 'mcp\server.bundle.mjs'
+  if (-not (Test-Path $mcpBundle)) {
+    Write-Host '[警告] 安装包内未发现 mcp\server.bundle.mjs，请确认 Release 版本是否完整。' -ForegroundColor Yellow
+  }
+
+  if (-not $hasCdp9000 -and [Environment]::UserInteractive -and ([Console]::IsInputRedirected -eq $false)) {
+    $ans = Read-Host '是否尝试为桌面/开始菜单中的 Antigravity 快捷方式添加 --remote-debugging-port=9000？[y/N]'
+    if ($ans -match '^(y|yes)$') {
+      $shell = New-Object -ComObject WScript.Shell
+      $roots = @(
+        [Environment]::GetFolderPath('Desktop'),
+        [Environment]::GetFolderPath('StartMenu'),
+        [Environment]::GetFolderPath('CommonStartMenu')
+      ) | Where-Object { $_ -and (Test-Path $_) }
+      $patched = @()
+      foreach ($root in $roots) {
+        Get-ChildItem -Path $root -Recurse -Filter '*Antigravity*.lnk' -ErrorAction SilentlyContinue | ForEach-Object {
+          try {
+            $lnk = $shell.CreateShortcut($_.FullName)
+            if ($lnk.Arguments -notmatch '--remote-debugging-port=') {
+              $lnk.Arguments = ($lnk.Arguments + ' --remote-debugging-port=9000').Trim()
+              $lnk.Save()
+              $patched += $_.FullName
+            }
+          } catch {}
+        }
+      }
+      if ($patched.Count -gt 0) {
+        Write-Host '[OK] 已更新以下快捷方式（重启 Antigravity 后生效）：' -ForegroundColor Green
+        $patched | ForEach-Object { Write-Host "     $_" }
+      } else {
+        Write-Host '[提示] 未找到可自动修改的 Antigravity 快捷方式，请手动在目标参数末尾添加 --remote-debugging-port=9000。' -ForegroundColor Yellow
+      }
+    }
+  }
+
+  Write-Host "[4/4] 安装完成（免 npm install）！目录：$InstallDir" -ForegroundColor Green
   Write-Host ''
   Write-Host '下一步：' -ForegroundColor Cyan
   Write-Host '  1. 重启 Antigravity 并在插件管理中启用「Gemini 娘桌宠」；'
-  Write-Host '  2. 打开「设置 → 外观 / 通用」底部，填入免费 Gemini API Key 即可解锁零输入伴随式真 AI 与流式对话。'
+  Write-Host '  2. 打开「设置 → 外观 / 通用」底部（或右键桌面桌宠托盘 →「打开设置 / 运行态诊断」），填入免费 Gemini API Key 即可体验。'
 } finally {
   Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 }

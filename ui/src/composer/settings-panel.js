@@ -145,11 +145,13 @@ export function createSettingsPanel({
   setManualPose,
   resetPetPosition,
   onPersonaPreview = null,
+  findMount = findSettingsSectionMount,
+  defaultExpanded = false,
   render,
 }) {
   let lastSettingsSig = '';
   let activeTab = 'appearance';
-  let isCollapsed = loadCollapsedPref();
+  let isCollapsed = defaultExpanded ? false : loadCollapsedPref();
   let promptFoldOpen = false;
   let webhookFoldOpen = false;
   let webhookTestStatus = '';
@@ -221,7 +223,7 @@ export function createSettingsPanel({
   }
 
   function ensureSettingsMounted() {
-    const found = findSettingsSectionMount();
+    const found = findMount();
     if (!found) return false;
     const { panel, mountParent } = found;
 
