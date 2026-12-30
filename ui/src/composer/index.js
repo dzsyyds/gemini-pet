@@ -34,6 +34,7 @@ import {
 import { createTurnCelebrationController } from '../shared/reaction-extractor.js';
 import {
   renderApprovalStackHtml,
+  buildConfirmationStructSig,
   createApprovalClickGuardState,
   syncApprovalFirstSeen,
   evaluateApprovalActionClick,
@@ -1148,7 +1149,7 @@ export function mountComposerPet(spritesMap, initialState) {
         }
       }
 
-      const stackSig = JSON.stringify(pendingConfs);
+      const stackSig = buildConfirmationStructSig(pendingConfs);
       if (stackSig !== lastStackSig) {
         lastStackSig = stackSig;
         syncApprovalFirstSeen(pendingConfs, now, approvalGuardState);
@@ -1272,6 +1273,18 @@ export function mountComposerPet(spritesMap, initialState) {
             e.stopPropagation();
             sendCmd({ type: 'confirmationDismissAll' });
           });
+        }
+      } else if (pendingConfs.length > 0) {
+        for (const item of pendingConfs) {
+          const cards = stackEl.querySelectorAll('[data-gpc-card]');
+          for (const card of cards) {
+            if (card.getAttribute('data-gpc-card') === item.id) {
+              const timeEl = card.querySelector('.gp-card-time');
+              const nextTime = (item.elapsedSec || 0) + 's';
+              if (timeEl && timeEl.textContent !== nextTime) timeEl.textContent = nextTime;
+              break;
+            }
+          }
         }
       }
 
@@ -1751,8 +1764,13 @@ export function mountComposerPet(spritesMap, initialState) {
       if (!isAlive()) return;
       syncPageConversationToMeter(false);
     };
+    const onWindowFocus = () => {
+      if (!isAlive()) return;
+      syncPageConversationToMeter(true);
+      reportTelemetry();
+    };
     const telTicker = setInterval(reportTelemetry, 2500);
-    window.addEventListener('focus', reportTelemetry);
+    window.addEventListener('focus', onWindowFocus);
     window.addEventListener('blur', reportTelemetry);
     window.addEventListener('popstate', onRouteChange);
     window.addEventListener('hashchange', onRouteChange);
@@ -1822,7 +1840,7 @@ export function mountComposerPet(spritesMap, initialState) {
       try { clearInterval(exprTicker); } catch {}
       try { clearInterval(quotaTicker); } catch {}
       try { clearInterval(telTicker); } catch {}
-      try { window.removeEventListener('focus', reportTelemetry); } catch {}
+      try { window.removeEventListener('focus', onWindowFocus); } catch {}
       try { window.removeEventListener('blur', reportTelemetry); } catch {}
       try { window.removeEventListener('popstate', onRouteChange); } catch {}
       try { window.removeEventListener('hashchange', onRouteChange); } catch {}

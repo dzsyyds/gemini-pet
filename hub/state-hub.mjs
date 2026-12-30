@@ -27,6 +27,7 @@ import {
 import {
   normalizeProjectName,
   createConfirmationStore,
+  matchTargetForConfirmation,
 } from './confirmation-store.mjs';
 import {
   createAmbientBrain,
@@ -450,6 +451,8 @@ function getOrCreateConv(id, defaults = {}) {
       completedByParent: false,
       turnStartedAt: Date.now(),
       turnToolCount: 0,
+      turnHookToolCount: 0,
+      turnTranscriptToolCount: 0,
       turnInputTokens: 0,
       turnCacheReadTokens: 0,
       turnOutputTokens: 0,
@@ -634,12 +637,15 @@ function handleHookEvent(payload) {
   if (eventName === 'SessionStart') {
     clearPreToolLsCheck(conv.id);
     lsWaitingSessions.delete(conv.id);
+    lsSuppressedWaiting.delete(conv.id);
     confirmationStore.resolveBySession(conv.id);
     conv.active = true;
     conv.completedByParent = false;
     conv.finishedAt = null;
     conv.turnStartedAt = now;
     conv.turnToolCount = 0;
+    conv.turnHookToolCount = 0;
+    conv.turnTranscriptToolCount = 0;
     conv.pendingToolName = '';
     conv.pendingToolSince = 0;
     conv.pendingToolSummary = '';
@@ -659,6 +665,7 @@ function handleHookEvent(payload) {
   } else if (eventName === 'PreInvocation') {
     clearPreToolLsCheck(conv.id);
     lsWaitingSessions.delete(conv.id);
+    lsSuppressedWaiting.delete(conv.id);
     confirmationStore.resolveBySession(conv.id);
     conv.pendingToolName = '';
     conv.pendingToolSince = 0;
@@ -669,6 +676,8 @@ function handleHookEvent(payload) {
       if (!conv.active) {
         conv.turnStartedAt = now;
         conv.turnToolCount = 0;
+        conv.turnHookToolCount = 0;
+        conv.turnTranscriptToolCount = 0;
         conv.turnInputTokens = 0;
         conv.turnCacheReadTokens = 0;
         conv.turnOutputTokens = 0;
@@ -689,6 +698,7 @@ function handleHookEvent(payload) {
       }
     }
   } else if (eventName === 'PreToolUse' || eventName === 'PermissionRequest' || eventName === 'WaitingForApproval') {
+    lsSuppressedWaiting.delete(conv.id);
     if (!conv.parentId || !conv.completedByParent) {
       conv.active = true;
       conv.finishedAt = null;
@@ -731,6 +741,7 @@ function handleHookEvent(payload) {
   } else if (eventName === 'PostToolUse') {
     clearPreToolLsCheck(conv.id);
     lsWaitingSessions.delete(conv.id);
+    lsSuppressedWaiting.delete(conv.id);
     confirmationStore.resolveBySession(conv.id);
     if (!conv.parentId || !conv.completedByParent) {
       conv.active = true;
@@ -740,9 +751,15 @@ function handleHookEvent(payload) {
       conv.pendingToolSummary = '';
       conv.pendingToolCommand = '';
       conv.pendingToolFilePath = '';
-      conv.turnToolCount += 1;
-      stats.toolCalls += 1;
-      saveStats();
+      conv.turnHookToolCount = (conv.turnHookToolCount || 0) + 1;
+      const prevCount = conv.turnToolCount || 0;
+      const nextCount = Math.max(prevCount, conv.turnHookToolCount);
+      const delta = nextCount - prevCount;
+      conv.turnToolCount = nextCount;
+      if (delta > 0) {
+        stats.toolCalls += delta;
+        saveStats();
+      }
       const tc = payload.toolCall || {};
       recordToolMemory(tc.name || '', Boolean(payload.error), payload.error ? String(payload.error) : '');
       const toolArgs = tc.args || {};
@@ -800,6 +817,7 @@ function handleHookEvent(payload) {
   } else if (eventName === 'Stop') {
     clearPreToolLsCheck(conv.id);
     lsWaitingSessions.delete(conv.id);
+    lsSuppressedWaiting.delete(conv.id);
     confirmationStore.resolveBySession(conv.id, { kinds: ['approval'] });
     parseTranscriptIncremental(conv);
     conv.active = false;
@@ -909,7 +927,13 @@ function buildSnapshot() {
           conv.status = 'sleeping';
           conv.actionText = '呼噜噜…Gemini 娘正在桌面打盹 Zzz';
         }
-      } else if (conv.active && now - conv.lastActivityAt > 120000) {
+      } else if (
+        conv.active &&
+        conv.status !== 'waiting_approval' &&
+        !lsWaitingSessions.has(conv.id) &&
+        confirmationStore.getById(conv.id, now)?.kind !== 'approval' &&
+        now - conv.lastActivityAt > 120000
+      ) {
         conv.active = false;
         conv.finishedAt = now;
         conv.pendingToolName = '';
@@ -1035,6 +1059,8 @@ function buildSnapshot() {
           modelName: 'Gemini',
           active: false,
           turnToolCount: 0,
+      turnHookToolCount: 0,
+      turnTranscriptToolCount: 0,
           turnTokenReport: '',
           turnTokens: { input: 0, output: 0, cacheRead: 0 },
           elapsedSec: 0,
@@ -1107,6 +1133,37 @@ function scheduleAutoCompactCheck(convId, delayMs = 1500) {
 
 const preToolLsCheckTimers = new Map();
 const lsWaitingSessions = new Set();
+const lsSuppressedWaiting = new Set();
+
+function normalizeConfSessionId(idOrSessionId) {
+  const raw = String(idOrSessionId || '').trim();
+  return raw.startsWith('conf:') ? raw.slice(5) : raw;
+}
+
+function suppressLsWaitingSession(idOrSessionId) {
+  const sid = normalizeConfSessionId(idOrSessionId);
+  if (sid) lsSuppressedWaiting.add(sid);
+}
+
+function dismissConfirmationAndSuppress(idOrSessionId) {
+  suppressLsWaitingSession(idOrSessionId);
+  return confirmationStore.dismiss(idOrSessionId);
+}
+
+function dismissAllConfirmationsAndSuppress() {
+  try {
+    const snap = confirmationStore.getSnapshot();
+    for (const item of snap?.items || []) {
+      if (item?.kind === 'approval' && item.sessionId) {
+        lsSuppressedWaiting.add(item.sessionId);
+      }
+    }
+  } catch {}
+  for (const cid of lsWaitingSessions) {
+    lsSuppressedWaiting.add(cid);
+  }
+  return confirmationStore.dismissAll();
+}
 
 function clearPreToolLsCheck(convId) {
   if (!convId) return;
@@ -1138,6 +1195,7 @@ async function reconcileLsApprovals({ force = false } = {}) {
 
     for (const cid of waitingIds) {
       if (!cid || conversations.get(cid)?.parentId) continue;
+      if (lsSuppressedWaiting.has(cid)) continue;
       const conv = conversations.get(cid);
       const prev = confirmationStore.getById(cid);
       const isNew = !prev || prev.kind !== 'approval';
@@ -1173,6 +1231,12 @@ async function reconcileLsApprovals({ force = false } = {}) {
         if (confirmationStore.resolveBySession(cid, { kinds: ['approval'] })) {
           changed = true;
         }
+      }
+    }
+
+    for (const cid of [...lsSuppressedWaiting]) {
+      if (!waitingSet.has(cid)) {
+        lsSuppressedWaiting.delete(cid);
       }
     }
 
@@ -1281,7 +1345,15 @@ function resolveActiveConvId(explicitId = '') {
 }
 
 function evaluateRealQuotaAlert(quota) {
-  if (!settings.quotaAlert || !quota?.available) return;
+  if (!settings.quotaAlert) {
+    if (lastQuotaAlert.active) {
+      lastQuotaAlert = { active: false, message: '', updatedAt: Date.now() };
+      emitBridgeEvent('quota_alert', { ts: lastQuotaAlert.updatedAt, active: false, message: '' });
+      return true;
+    }
+    return false;
+  }
+  if (!quota?.available) return false;
   const threshold = Number(settings.quotaThreshold || 5);
   const checks = [];
   for (const [name, group] of [['Gemini', quota.gemini], ['Other', quota.other]]) {
@@ -1301,8 +1373,16 @@ function evaluateRealQuotaAlert(quota) {
       if (settings.webhookOnQuotaAlert !== false) {
         notifyAwayWebhook('模型额度告急', msg, { force: true, eventType: 'quota_alert' });
       }
+      return true;
     }
+    return false;
   }
+  if (lastQuotaAlert.active) {
+    lastQuotaAlert = { active: false, message: '', updatedAt: Date.now() };
+    emitBridgeEvent('quota_alert', { ts: lastQuotaAlert.updatedAt, active: false, message: '' });
+    return true;
+  }
+  return false;
 }
 
 async function refreshMeterSnapshot({ forceQuota = false, convId = '' } = {}) {
@@ -1320,7 +1400,7 @@ async function refreshMeterSnapshot({ forceQuota = false, convId = '' } = {}) {
       });
     }
     const nextCtxDigest = activeId ? getContextSense(activeId).getSnapshot().digest : '';
-    evaluateRealQuotaAlert(quota);
+    const quotaAlertChanged = evaluateRealQuotaAlert(quota);
     const prevSig = JSON.stringify(cachedMeterSnapshot);
     cachedMeterSnapshot = {
       ...ctx,
@@ -1337,7 +1417,7 @@ async function refreshMeterSnapshot({ forceQuota = false, convId = '' } = {}) {
         void contextMeter.maybeAutoCompact(cid);
       }
     }
-    if (JSON.stringify(cachedMeterSnapshot) !== prevSig || nextCtxDigest !== prevCtxDigest) {
+    if (JSON.stringify(cachedMeterSnapshot) !== prevSig || nextCtxDigest !== prevCtxDigest || quotaAlertChanged) {
       broadcastState();
     }
     if (lsClient.isConnected()) {
@@ -1738,15 +1818,10 @@ async function handleConfirmationFocus(id, { skipSwitch = false } = {}) {
 }
 
 function resolveActionTargetId(entry) {
-  if (entry?.targetId) return entry.targetId;
   const targets = composerBridge?.getTargetsMeta?.() || [];
-  if (!targets.length) return '';
-  const pnLow = String(entry?.projectName || '').trim().toLowerCase();
-  const byTitle = pnLow ? targets.find((t) => String(t?.title || '').toLowerCase().includes(pnLow)) : null;
-  if (byTitle?.targetId) return byTitle.targetId;
-  const vis = targets.filter((t) => t?.visibleApproval?.found);
-  if (vis.length === 1 && vis[0]?.targetId) return vis[0].targetId;
-  return targets.length === 1 ? String(targets[0].targetId || '') : '';
+  if (!targets.length) return entry?.targetId || '';
+  const matched = matchTargetForConfirmation(entry, targets);
+  return matched?.targetId ? String(matched.targetId) : (entry?.targetId || '');
 }
 
 function resolveTargetApprovals(targetId, primarySessionId) {
@@ -1827,6 +1902,7 @@ async function handleConfirmationAction(
 
   try {
     if (entry.canQuickAction && process.env.GEMINI_PET_MOCK_CDP_CLICK === '1') {
+      suppressLsWaitingSession(entry.sessionId);
       resolveTargetApprovals(entry.targetId, entry.sessionId);
       confirmationStore.recordResolution(entry.id, { status: 'resolved', resolvedBy: source, decision: cleanDecision });
       emitBridgeEvent('remote_resolved', { ts: Date.now(), id: entry.id, sessionId: entry.sessionId, decision: cleanDecision, source, acted: true });
@@ -1844,6 +1920,7 @@ async function handleConfirmationAction(
       });
       if (res?.clicked) {
         if (entry.kind === 'approval') {
+          suppressLsWaitingSession(entry.sessionId);
           resolveTargetApprovals(targetId, entry.sessionId);
         } else {
           confirmationStore.resolveBySession(entry.sessionId);
@@ -1954,7 +2031,7 @@ async function handleRemoteConfirmationResolve(
   }
 
   if (cleanDecision === 'dismiss') {
-    confirmationStore.dismiss(confId);
+    dismissConfirmationAndSuppress(confId);
     confirmationStore.recordResolution(confId, { status: 'dismissed', resolvedBy: cleanSource, decision: 'dismiss', now });
     const rec = { decision: 'dismiss', source: cleanSource, acted: true, ts: now };
     recentlyResolvedConfs.set(confId, rec);
@@ -2133,10 +2210,10 @@ const composerBridge = process.env.GEMINI_PET_DISABLE_CDP === '1'
           runMockScenario(String(cmd.scenario), { loopGuard, contextSense: getContextSense(), afkHandover });
           broadcastState();
         } else if (cmd.type === 'confirmationDismiss' && cmd.id) {
-          confirmationStore.dismiss(cmd.id);
+          dismissConfirmationAndSuppress(cmd.id);
           broadcastState();
         } else if (cmd.type === 'confirmationDismissAll') {
-          confirmationStore.dismissAll();
+          dismissAllConfirmationsAndSuppress();
           broadcastState();
         } else if (cmd.type === 'confirmationFocus' && cmd.id) {
           await handleConfirmationFocus(cmd.id);
@@ -2998,8 +3075,9 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && urlPath === '/meter/quota') {
     const force = parsedUrl.searchParams.get('force') === '1' || parsedUrl.searchParams.get('force') === 'true';
     const quota = await lsClient.getQuota({ force });
-    evaluateRealQuotaAlert(quota);
+    const quotaAlertChanged = evaluateRealQuotaAlert(quota);
     cachedMeterSnapshot = { ...cachedMeterSnapshot, lsConnected: lsClient.isConnected(), quota };
+    if (quotaAlertChanged) broadcastState();
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ ok: true, lsConnected: lsClient.isConnected(), ...quota }));
     return;
@@ -3165,7 +3243,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && urlPath === '/confirmations/dismiss-all') {
-    confirmationStore.dismissAll();
+    dismissAllConfirmationsAndSuppress();
     broadcastState();
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(buildSnapshot()));
@@ -3185,7 +3263,7 @@ const server = http.createServer(async (req, res) => {
       const confId = decoded.value;
       const action = tail.slice(slash + 1);
       if (action === 'dismiss') {
-        confirmationStore.dismiss(confId);
+        dismissConfirmationAndSuppress(confId);
         broadcastState();
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(buildSnapshot()));

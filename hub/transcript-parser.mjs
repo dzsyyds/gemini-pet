@@ -165,6 +165,9 @@ export function parseTranscriptIncremental(conv, deps) {
   let changed = false;
   try {
     const stat = fs.statSync(conv.transcriptPath);
+    if (stat.size < conv.transcriptOffset) {
+      conv.transcriptOffset = 0;
+    }
     if (stat.size <= conv.transcriptOffset) return false;
     const isInitialCatchup = conv.transcriptOffset === 0;
     const fd = fs.openSync(conv.transcriptPath, 'r');
@@ -210,6 +213,8 @@ export function parseTranscriptIncremental(conv, deps) {
             conv.finishedAt = null;
             conv.turnStartedAt = stepTime || now;
             conv.turnToolCount = 0;
+            conv.turnHookToolCount = 0;
+            conv.turnTranscriptToolCount = 0;
             conv.turnInputTokens = 0;
             conv.turnCacheReadTokens = 0;
             conv.turnOutputTokens = 0;
@@ -255,8 +260,12 @@ export function parseTranscriptIncremental(conv, deps) {
           if (!conv.completedByParent) {
             conv.active = true;
             conv.finishedAt = null;
-            conv.turnToolCount += calls.length;
-            if (!isInitialCatchup && stats) stats.toolCalls += calls.length;
+            conv.turnTranscriptToolCount = (conv.turnTranscriptToolCount || 0) + calls.length;
+            const prevCount = conv.turnToolCount || 0;
+            const nextCount = Math.max(prevCount, conv.turnTranscriptToolCount);
+            const delta = nextCount - prevCount;
+            conv.turnToolCount = nextCount;
+            if (!isInitialCatchup && stats && delta > 0) stats.toolCalls += delta;
             const mainCall =
               calls.find((c) => c.name !== 'update_focus' && c.name !== 'update_steps') || calls[calls.length - 1];
             conv.pendingToolName = mainCall.name || '';

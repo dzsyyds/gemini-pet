@@ -343,7 +343,7 @@ export function buildLocalFallbackAmbient(event, payload = {}, settings = {}) {
 
 export function buildAmbientPrompt({ event, payload = {}, settings = {}, sensory = {}, facts = [], recentUtterances = [], nowMs = Date.now() }) {
   const preset = TONE_PRESETS[settings?.tonePreset] || TONE_PRESETS.catgirl;
-  const custom = sanitizeShortText(settings?.customPersona || '', 260);
+  const custom = sanitizeShortText(settings?.customPrompt || settings?.customPersona || '', 260);
   const moodList = Object.keys(MOOD_TO_SPRITE).join(', ');
 
   const system = [

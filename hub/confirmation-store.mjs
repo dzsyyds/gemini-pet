@@ -137,6 +137,32 @@ const KIND_PRIORITY = {
   turn_done: 1,
 };
 
+export function matchTargetForConfirmation(entry, targets = []) {
+  if (!entry || !Array.isArray(targets) || !targets.length) return null;
+  const sid = String(entry.sessionId || '');
+  if (sid && !sid.startsWith('target:')) {
+    const byActiveConv = targets.find((t) => t?.activeConversationId && t.activeConversationId === sid);
+    if (byActiveConv) return byActiveConv;
+    const bySidebar = targets.find((t) => Array.isArray(t?.sidebarConversationIds) && t.sidebarConversationIds.includes(sid));
+    if (bySidebar) return bySidebar;
+  }
+  if (entry.targetId) {
+    const byId = targets.find((t) => t?.targetId === entry.targetId);
+    if (byId) return byId;
+  }
+  const pnLow = String(entry.projectName || '').trim().toLowerCase();
+  if (pnLow) {
+    const byTitle = targets.find((t) => String(t?.title || '').toLowerCase().includes(pnLow));
+    if (byTitle) return byTitle;
+  }
+  if (targets.length === 1) return targets[0];
+  if (entry.kind === 'approval') {
+    const vis = targets.filter((t) => t?.visibleApproval?.unique);
+    if (vis.length === 1) return vis[0];
+  }
+  return null;
+}
+
 export function createConfirmationStore({ getSettings = () => ({}), nowMs = () => Date.now() } = {}) {
   /** @type {Map<string, any>} */
   const entries = new Map();
@@ -381,22 +407,10 @@ export function createConfirmationStore({ getSettings = () => ({}), nowMs = () =
     }
 
     for (const entry of entries.values()) {
-      let matched = entry.targetId ? targetById.get(entry.targetId) : null;
-      if (!matched && Array.isArray(targets) && targets.length) {
-        const pnLow = entry.projectName.toLowerCase();
-        matched =
-          targets.find((t) => pnLow && String(t.title || '').toLowerCase().includes(pnLow)) ||
-          (targets.length === 1 ? targets[0] : null) ||
-          (entry.kind === 'approval'
-            ? (() => {
-                const vis = targets.filter((t) => t?.visibleApproval?.unique);
-                return vis.length === 1 ? vis[0] : null;
-              })()
-            : null);
-        if (matched && !entry.targetId) {
-          entry.targetId = matched.targetId;
-          entry.windowTitle = matched.title || entry.windowTitle;
-        }
+      const matched = matchTargetForConfirmation(entry, targets);
+      if (matched && (entry.targetId !== matched.targetId || !entry.windowTitle)) {
+        entry.targetId = matched.targetId || entry.targetId;
+        entry.windowTitle = matched.title || entry.windowTitle;
       }
 
       const hasSidebarRoute = Boolean(

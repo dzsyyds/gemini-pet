@@ -677,7 +677,7 @@ async function sendChatMessage(rawText) {
   if (curInp) curInp.value = '';
   chatWaiting = true;
   chatStreamText = '';
-  if (ambientExpireTimer) { clearTimeout(ambientExpireTimer); ambientExpireTimer = null; }
+  clearTransientTimer();
   desktopTempUntil = 0;
   setAiMoodState('', '', 0);
   chatMessages.push({ role: 'user', text, ts: Date.now() });
@@ -1308,7 +1308,7 @@ function render(state, force = false) {
   const label = isDraggingHost
     ? '被拎起来啦'
     : topApproval
-    ? (STATUS_LABELS[baseStatus] || '等待审批')
+    ? '等待审批'
     : aiActive
     ? (chatWaiting ? '思考回复中' : 'AI 对话中')
     : headpat
@@ -1561,7 +1561,7 @@ function render(state, force = false) {
   const visualKey = JSON.stringify({
     dg: isDraggingHost, rig: useDesktopRig, sk: cfg.skin || 'default',
     co: chatOpen, pw: panelW, ph: panelH,
-    pc: pendingList.map((x) => `${x.id}:${x.kind || ''}:${x.subtype || ''}:${x.riskLevel || ''}:${x.remindCount || 0}:${x.canQuickAction ? 1 : 0}`),
+    pc: pendingList.map((x) => `${x.id}:${x.kind || ''}:${x.subtype || ''}:${x.riskLevel || ''}:${x.remindCount || 0}:${x.canQuickAction ? 1 : 0}:${x.summary || ''}`),
     isApproval,
   });
 
@@ -1724,6 +1724,17 @@ function render(state, force = false) {
         if (sentinelSlotNow) {
           sentinelSlotNow.innerHTML = sentinelUiHtml;
           bindSentinelActions(sentinelSlotNow);
+        }
+      }
+      if (pendingList.length > 0) {
+        const stackNow = document.getElementById('approvalStack');
+        if (stackNow) {
+          for (const item of pendingList) {
+            const cardEl = Array.from(stackNow.querySelectorAll('.conf-card')).find((el) => el.getAttribute('data-conf-id') === item.id);
+            const timeEl = cardEl?.querySelector('.conf-time');
+            const nextTime = (item.elapsedSec || 0) + 's';
+            if (timeEl && timeEl.textContent !== nextTime) timeEl.textContent = nextTime;
+          }
         }
       }
       syncDesktopStackHeight(pendingList.length);

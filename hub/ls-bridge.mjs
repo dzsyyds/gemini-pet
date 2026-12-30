@@ -22,11 +22,29 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const APP_DATA_DIR = path.join(os.homedir(), '.gemini', 'antigravity');
 export const LS_BRIDGE_STATE_FILE = path.join(APP_DATA_DIR, 'gemini-pet-ls-bridge.json');
-const HUB_TOKEN_CANDIDATES = [
+export const HUB_TOKEN_CANDIDATES = [
   process.env.PLUGIN_DATA ? path.join(process.env.PLUGIN_DATA, 'hub.token') : '',
+  path.join(APP_DATA_DIR, 'plugin_data', 'gemini-pet', 'hub.token'),
   path.join(PLUGIN_ROOT, 'data', 'hub.token'),
   path.join(APP_DATA_DIR, 'gemini-pet-hub.token'),
 ].filter(Boolean);
+
+export function collectHubTokens(candidates = HUB_TOKEN_CANDIDATES) {
+  const seen = new Set();
+  const tokens = [];
+  for (const f of candidates) {
+    if (!f) continue;
+    try {
+      if (!fs.existsSync(f)) continue;
+      const t = fs.readFileSync(f, 'utf8').trim();
+      if (t && !seen.has(t)) {
+        seen.add(t);
+        tokens.push(t);
+      }
+    } catch {}
+  }
+  return tokens;
+}
 const HUB_PORT = Number(process.env.GEMINI_PET_PORT || process.env.GEMINI_PET_HUB_PORT || 47921);
 
 export function isLoopbackAuthority(raw = '') {
@@ -235,11 +253,19 @@ export function createLsClient({
     return creds;
   }
 
-  async function callRpc(endpoint, body = {}, timeoutMs = 4000, maxBytes = 2 * 1024 * 1024) {
-    const c = getCreds();
-    if (!c) {
-      return { ok: false, status: 0, error: 'LS bridge not connected yet (restart Antigravity once to activate headless sidecar)' };
+  function reloadPersistedCredsIfChanged(prevCreds) {
+    const fresh = loadPersistedLsCreds(stateFile);
+    if (!fresh) return null;
+    if (!prevCreds || fresh.hostPort !== prevCreds.hostPort || fresh.csrf !== prevCreds.csrf) {
+      creds = fresh;
+      quotaCache.fetchedAt = 0;
+      liveCache.fetchedAt = 0;
+      return fresh;
     }
+    return null;
+  }
+
+  async function attemptRpc(c, endpoint, body, timeoutMs, maxBytes) {
     try {
       const res = await postLsJson({
         hostPort: c.hostPort,
@@ -263,6 +289,21 @@ export function createLsClient({
     } catch (err) {
       return { ok: false, status: 0, error: String(err?.message || err) };
     }
+  }
+
+  async function callRpc(endpoint, body = {}, timeoutMs = 4000, maxBytes = 2 * 1024 * 1024) {
+    const c = getCreds();
+    if (!c) {
+      return { ok: false, status: 0, error: 'LS bridge not connected yet (restart Antigravity once to activate headless sidecar)' };
+    }
+    const res = await attemptRpc(c, endpoint, body, timeoutMs, maxBytes);
+    if (!res.ok && (res.status === 0 || res.status === 401 || res.status === 403)) {
+      const reloaded = reloadPersistedCredsIfChanged(c);
+      if (reloaded) {
+        return attemptRpc(reloaded, endpoint, body, timeoutMs, maxBytes);
+      }
+    }
+    return res;
   }
 
   async function getQuota({ force = false } = {}) {
@@ -430,18 +471,8 @@ export function createLsClient({
   };
 }
 
-function postCredsToHub(creds) {
+function postCredsOnce(creds, token, port) {
   return new Promise((resolve) => {
-    let token = '';
-    for (const f of HUB_TOKEN_CANDIDATES) {
-      try {
-        if (fs.existsSync(f)) {
-          token = fs.readFileSync(f, 'utf8').trim();
-          if (token) break;
-        }
-      } catch {}
-    }
-    if (!token) { resolve(false); return; }
     const payload = JSON.stringify({
       lsAddress: creds.hostPort,
       csrfToken: creds.csrf,
@@ -450,7 +481,7 @@ function postCredsToHub(creds) {
     });
     const req = http.request({
       hostname: '127.0.0.1',
-      port: HUB_PORT,
+      port,
       path: '/ls-bridge/register',
       method: 'POST',
       headers: {
@@ -461,13 +492,24 @@ function postCredsToHub(creds) {
       timeout: 2500,
     }, (res) => {
       res.resume();
-      resolve(res.statusCode >= 200 && res.statusCode < 300);
+      resolve(res.statusCode || 0);
     });
-    req.on('error', () => resolve(false));
-    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => resolve(0));
+    req.on('timeout', () => { req.destroy(); resolve(0); });
     req.write(payload);
     req.end();
   });
+}
+
+export async function postCredsToHub(creds, { candidates = HUB_TOKEN_CANDIDATES, port = HUB_PORT } = {}) {
+  const tokens = collectHubTokens(candidates);
+  if (!tokens.length) return false;
+  for (const token of tokens) {
+    const status = await postCredsOnce(creds, token, port);
+    if (status >= 200 && status < 300) return true;
+    if (status !== 401 && status !== 403) return false;
+  }
+  return false;
 }
 
 function runHeadlessSidecar() {

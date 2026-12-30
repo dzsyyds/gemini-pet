@@ -2,6 +2,60 @@ import { SETTINGS_SEC_ID, findSettingsSectionMount } from './ag-adapter.js';
 import { getSkinTokens, applySkinTokens } from '../skin-tokens.js';
 import { HEAD_ACCESSORY_OPTIONS } from '../shared/head-accessory-overlay.js';
 
+function isBlockedWebhookIpClient(rawIp) {
+  const ip = String(rawIp || '').trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (!ip) return true;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+    const parts = ip.split('.').map(Number);
+    if (parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
+  }
+  if (ip.includes(':')) {
+    if (ip === '::' || ip === '::1' || ip === '0:0:0:0:0:0:0:0' || ip === '0:0:0:0:0:0:0:1') return true;
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+    if (mapped) return isBlockedWebhookIpClient(mapped[1]);
+    if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/i.test(ip)) return true;
+    const first = parseInt(ip.split(':')[0] || '0', 16);
+    if (Number.isFinite(first) && ((first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00)) return true;
+  }
+  return false;
+}
+
+export function validateWebhookUrlInput(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return { ok: true, empty: true, error: '' };
+  if (!/^https?:\/\//i.test(val)) {
+    return { ok: false, empty: false, error: 'URL 需以 http:// 或 https:// 开头' };
+  }
+  let parsed;
+  try {
+    parsed = new URL(val);
+  } catch {
+    return { ok: false, empty: false, error: 'Webhook URL 格式无效' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, empty: false, error: 'URL 需以 http:// 或 https:// 开头' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, empty: false, error: '不支持包含账号密码的 Webhook 地址' };
+  }
+  const host = String(parsed.hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (
+    !host ||
+    (!host.includes('.') && !host.includes(':')) ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal' ||
+    isBlockedWebhookIpClient(host)
+  ) {
+    return { ok: false, empty: false, error: '不支持本机、内网或受禁止的 Webhook 地址' };
+  }
+  return { ok: true, empty: false, error: '' };
+}
+
 function esc(s) {
   return String(s || '')
     .replace(/&/g, '&amp;')
@@ -841,8 +895,9 @@ export function createSettingsPanel({
       e.stopPropagation();
       webhookFoldOpen = true;
       const val = (sec.querySelector('[data-gps-webhook-url]')?.value || '').trim();
-      if (val && !/^https?:\/\//i.test(val)) {
-        webhookTestStatus = 'URL 需以 http:// 或 https:// 开头';
+      const check = validateWebhookUrlInput(val);
+      if (!check.ok) {
+        webhookTestStatus = check.error;
         const st = sec.querySelector('[data-gps-webhook-status]');
         if (st) { st.style.display = ''; st.textContent = webhookTestStatus; }
         return;
@@ -854,8 +909,9 @@ export function createSettingsPanel({
       e.stopPropagation();
       webhookFoldOpen = true;
       const val = (sec.querySelector('[data-gps-webhook-url]')?.value || '').trim();
-      if (!val || !/^https?:\/\//i.test(val)) {
-        webhookTestStatus = '请先填写有效的 http(s):// Webhook URL';
+      const check = validateWebhookUrlInput(val);
+      if (!val || !check.ok) {
+        webhookTestStatus = check.error || '请先填写有效的 http(s):// Webhook URL';
         const st = sec.querySelector('[data-gps-webhook-status]');
         if (st) { st.style.display = ''; st.textContent = webhookTestStatus; }
         return;

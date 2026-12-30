@@ -475,6 +475,7 @@ const APPROVAL_GENERIC_TOKENS = new Set([
   'multi_replace_file_content',
   'delete_file',
   'ui_approval',
+  'ls_waiting',
   '发现待确认按钮',
   'allow',
   'reject',
@@ -486,7 +487,7 @@ const APPROVAL_GENERIC_TOKENS = new Set([
 
 function extractApprovalAnchorTokens({ expectedSummary = '', expectedToolName = '', expectedCommand = '' } = {}) {
   const toolLow = String(expectedToolName || '').trim().toLowerCase();
-  if (toolLow === 'ui_approval') return [];
+  if (toolLow === 'ui_approval' || toolLow === 'ls_waiting') return [];
   const sources = [expectedCommand, expectedSummary].filter(Boolean).join(' ');
   const cleaned = sources
     .replace(/发现待确认按钮[^)]*\)/g, ' ')

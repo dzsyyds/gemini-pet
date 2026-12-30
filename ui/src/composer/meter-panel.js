@@ -1556,8 +1556,11 @@ export function createMeterPanel({ dock, sendCmd, esc, getConversationId }) {
       if (!nextMeter || typeof nextMeter !== 'object') return;
       const pageId = typeof getConversationId === 'function' ? String(getConversationId() || '').trim() : '';
       if (pageId && nextMeter.conversationId && nextMeter.conversationId !== pageId) {
+        const isFocusedWindow = typeof document === 'undefined' || typeof document.hasFocus !== 'function'
+          ? true
+          : document.hasFocus();
         const now = Date.now();
-        if (now - lastMismatchSyncAt > 1200) {
+        if ((isFocusedWindow || isOpen) && now - lastMismatchSyncAt > 1200) {
           lastMismatchSyncAt = now;
           sendCmd({ type: 'meterRefresh', conversationId: pageId });
         }

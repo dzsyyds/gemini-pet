@@ -7,7 +7,7 @@
 
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { proxyFetch } from './proxy-fetch.mjs';
+import { proxyFetch, resolveProxyUrl } from './proxy-fetch.mjs';
 
 export const WEBHOOK_TEMPLATES = {
   bark: 'https://api.day.app/<YOUR_KEY>/',
@@ -245,7 +245,7 @@ export function buildWebhookRequest(rawUrl, { title = 'gemini-pet', body = '', e
 export async function sendWebhookMessage(
   rawUrl,
   payload = {},
-  { fetchImpl = proxyFetch, timeoutMs = 5000, lookupImpl = null } = {},
+  { fetchImpl = proxyFetch, timeoutMs = 5000, lookupImpl = null, resolveProxyImpl = resolveProxyUrl } = {},
 ) {
   let req;
   try {
@@ -261,7 +261,8 @@ export async function sendWebhookMessage(
 
   const parsedTarget = new URL(req.url);
   const hostBare = normalizeIpLiteral(parsedTarget.hostname);
-  const shouldLookup = typeof lookupImpl === 'function' || (fetchImpl === proxyFetch && !net.isIP(hostBare));
+  const usingProxy = fetchImpl === proxyFetch && Boolean(typeof resolveProxyImpl === 'function' ? resolveProxyImpl(req.url) : null);
+  const shouldLookup = typeof lookupImpl === 'function' || (fetchImpl === proxyFetch && !net.isIP(hostBare) && !usingProxy);
   if (shouldLookup) {
     try {
       const resolver = lookupImpl || dns.lookup;

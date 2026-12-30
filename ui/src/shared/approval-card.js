@@ -86,6 +86,13 @@ export function buildConfirmationListSig(items) {
     .join('|');
 }
 
+export function buildConfirmationStructSig(items) {
+  if (!Array.isArray(items) || !items.length) return '';
+  return items
+    .map((x) => `${x.id}:${x.kind || ''}:${x.subtype || ''}:${x.riskLevel || ''}:${x.remindCount || 0}:${x.canQuickAction ? 1 : 0}:${x.summary || ''}:${x.projectName || ''}:${x.sessionTitle || ''}`)
+    .join('|');
+}
+
 export function renderApprovalStackHtml({ surface = 'desktop', items = [], maxVisible = 4, guardState = null, nowMs = Date.now() } = {}) {
   const list = Array.isArray(items) ? items : [];
   if (!list.length) return '';
@@ -181,7 +188,7 @@ export function renderApprovalStackHtml({ surface = 'desktop', items = [], maxVi
         '<span class="gp-card-meta">' +
           riskBadge +
           '<span class="gp-card-kind ' + kindCls + '">' + kindTxt + '</span>' +
-          '<span>' + (c.elapsedSec || 0) + 's</span>' +
+          '<span class="gp-card-time">' + (c.elapsedSec || 0) + 's</span>' +
           '<button type="button" class="gp-card-del" data-gpc-del="' + idEsc + '" title="忽略">×</button>' +
         '</span>' +
       '</div>' +

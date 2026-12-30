@@ -73,9 +73,9 @@ export function filterSlashCommands(rawInput) {
 
 export function buildQuickChips(state) {
   const mainStatus = String(state?.main?.status || '');
-  const loopActive = Boolean(state?.sentinel?.loopGuard?.active);
+  const loopActive = state?.sentinel?.loop?.state === 'ALERT' || Boolean(state?.sentinel?.loopGuard?.active);
   const meterPct = Number(state?.meter?.pct || 0);
-  const ctxBand = String(state?.sentinel?.contextSense?.band || '');
+  const ctxBand = String(state?.sentinel?.context?.state || state?.sentinel?.contextSense?.band || '');
 
   let ctxChip = null;
   if (mainStatus === 'error' || loopActive) {

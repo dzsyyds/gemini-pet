@@ -523,14 +523,17 @@ export function createContextMeter({
           fs.readSync(fd, buf, 0, readLen, scan.offset);
           const lastNl = buf.lastIndexOf(0x0a);
           if (lastNl >= 0) {
-            const text = buf.subarray(0, lastNl + 1).toString('utf8');
-            const lines = text.split('\n');
-            for (const rawLine of lines) {
-              const line = rawLine.trim();
+            let pos = 0;
+            while (pos <= lastNl) {
+              const nlIdx = buf.indexOf(0x0a, pos);
+              if (nlIdx < 0 || nlIdx > lastNl) break;
+              const lineEndByte = scan.offset + nlIdx + 1;
+              const line = buf.subarray(pos, nlIdx).toString('utf8').trim();
+              pos = nlIdx + 1;
               if (!line) continue;
               const m = parseTranscriptLineMetrics(line);
               if (!m) continue;
-              if (cutoff && scan.offset + lastNl + 1 <= cutoff.bytesLen && m.stepIndex > cutoff.maxStep) {
+              if (cutoff && lineEndByte <= cutoff.bytesLen && m.stepIndex > cutoff.maxStep) {
                 continue;
               }
               applyStepMetrics(scan, m);
