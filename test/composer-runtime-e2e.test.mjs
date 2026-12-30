@@ -293,8 +293,12 @@ test('composer-bundle real headless-Edge E2E: boot, drag/drop recovery, state tr
       for (const [dx, dy] of [[-16, -30], [-32, -60], [-48, -90]]) {
         window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, buttons: 1, clientX: sx + dx, clientY: sy + dy }));
       }
-      await new Promise((res) => setTimeout(res, 120));
-      const img = main.querySelector('img');
+      const deadline = Date.now() + 1000;
+      let img = main.querySelector('img');
+      while (Date.now() < deadline && img?.src !== ${JSON.stringify(GRAB_SPRITE)}) {
+        await new Promise((res) => setTimeout(res, 30));
+        img = main.querySelector('img');
+      }
       return {
         dbg: window.__geminiComposerPet.getDebugState(),
         hasDraggedClass: main.classList.contains('gp-dragged'),

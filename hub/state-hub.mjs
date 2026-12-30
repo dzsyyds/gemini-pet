@@ -632,6 +632,8 @@ function handleHookEvent(payload) {
   parseTranscriptIncremental(conv);
 
   if (eventName === 'SessionStart') {
+    clearPreToolLsCheck(conv.id);
+    lsWaitingSessions.delete(conv.id);
     confirmationStore.resolveBySession(conv.id);
     conv.active = true;
     conv.completedByParent = false;
@@ -655,6 +657,8 @@ function handleHookEvent(payload) {
       conv.praiseLine = '';
     }
   } else if (eventName === 'PreInvocation') {
+    clearPreToolLsCheck(conv.id);
+    lsWaitingSessions.delete(conv.id);
     confirmationStore.resolveBySession(conv.id);
     conv.pendingToolName = '';
     conv.pendingToolSince = 0;
@@ -698,20 +702,9 @@ function handleHookEvent(payload) {
       conv.pendingToolSummary = tSum;
       conv.pendingToolCommand = tCmd;
       conv.pendingToolFilePath = tFile;
-      const APPROVAL_PRONE_TOOLS = new Set([
-        'run_command',
-        'send_command_input',
-        'write_file',
-        'edit_file',
-        'write_to_file',
-        'replace_file_content',
-        'multi_replace_file_content',
-        'delete_file',
-        'call_mcp_tool',
-        'webview_browser',
-      ]);
       const sumText = tSum ? `${tName}: ${tSum}` : tName;
       if (eventName === 'PermissionRequest' || eventName === 'WaitingForApproval') {
+        clearPreToolLsCheck(conv.id);
         conv.status = 'waiting_approval';
         conv.actionText = `⏳ 主人！「${tName}」正在等 Allow/Reject 确认喵！`;
         conv.praiseLine = '';
@@ -731,27 +724,13 @@ function handleHookEvent(payload) {
           notifyAwayWebhook('高危操作待确认', sumText);
         }
         syncConfirmationContext();
-      } else if (APPROVAL_PRONE_TOOLS.has(tName) || tName.startsWith('mcp_')) {
-        const upsertedConf = confirmationStore.upsert({
-          sessionId: conv.id,
-          kind: 'approval',
-          workspacePath: conv.workspacePath,
-          projectName: conv.projectName || normalizeProjectName(conv.workspacePath, ''),
-          sessionTitle: conv.lastPrompt || conv.role,
-          summary: sumText,
-          toolName: tName,
-          command: tCmd,
-          filePath: tFile,
-          immediate: false,
-          delayMs: 6000,
-        });
-        if (upsertedConf?.riskLevel === 'high') {
-          notifyAwayWebhook('高危操作待确认', sumText);
-        }
-        syncConfirmationContext();
+      } else if (!conv.parentId) {
+        schedulePreToolLsCheck(conv.id, 3500);
       }
     }
   } else if (eventName === 'PostToolUse') {
+    clearPreToolLsCheck(conv.id);
+    lsWaitingSessions.delete(conv.id);
     confirmationStore.resolveBySession(conv.id);
     if (!conv.parentId || !conv.completedByParent) {
       conv.active = true;
@@ -819,6 +798,8 @@ function handleHookEvent(payload) {
       tokenReport: payload.tokenReport ? String(payload.tokenReport).slice(0, 40) : undefined,
     });
   } else if (eventName === 'Stop') {
+    clearPreToolLsCheck(conv.id);
+    lsWaitingSessions.delete(conv.id);
     confirmationStore.resolveBySession(conv.id, { kinds: ['approval'] });
     parseTranscriptIncremental(conv);
     conv.active = false;
@@ -1124,6 +1105,103 @@ function scheduleAutoCompactCheck(convId, delayMs = 1500) {
   autoCompactStopTimers.set(convId, timer);
 }
 
+const preToolLsCheckTimers = new Map();
+const lsWaitingSessions = new Set();
+
+function clearPreToolLsCheck(convId) {
+  if (!convId) return;
+  const prev = preToolLsCheckTimers.get(convId);
+  if (prev) {
+    clearTimeout(prev);
+    preToolLsCheckTimers.delete(convId);
+  }
+}
+
+function schedulePreToolLsCheck(convId, delayMs = 3500) {
+  if (!convId || !lsClient.isConnected()) return;
+  clearPreToolLsCheck(convId);
+  const timer = setTimeout(() => {
+    preToolLsCheckTimers.delete(convId);
+    void reconcileLsApprovals({ force: true });
+  }, delayMs);
+  timer.unref?.();
+  preToolLsCheckTimers.set(convId, timer);
+}
+
+async function reconcileLsApprovals({ force = false } = {}) {
+  if (!lsClient.isConnected()) return false;
+  try {
+    const live = await lsClient.getLiveStatus(resolveActiveConvId(), { force });
+    const waitingIds = Array.isArray(live?.waitingIds) ? live.waitingIds : [];
+    const waitingSet = new Set(waitingIds);
+    let changed = false;
+
+    for (const cid of waitingIds) {
+      if (!cid || conversations.get(cid)?.parentId) continue;
+      const conv = conversations.get(cid);
+      const prev = confirmationStore.getById(cid);
+      const isNew = !prev || prev.kind !== 'approval';
+      const title = conv?.lastPrompt || live?.titles?.get(cid) || conv?.role || 'Antigravity';
+      const tName = conv?.pendingToolName || 'ls_waiting';
+      const sumText = conv?.pendingToolName
+        ? (conv.pendingToolSummary ? `${conv.pendingToolName}: ${conv.pendingToolSummary}` : conv.pendingToolName)
+        : (live?.titles?.get(cid) || '后台对话等待审批');
+      const upsertedConf = confirmationStore.upsert({
+        sessionId: cid,
+        kind: 'approval',
+        workspacePath: conv?.workspacePath || '',
+        projectName: conv?.projectName || normalizeProjectName(conv?.workspacePath || '', title),
+        sessionTitle: title,
+        summary: sumText,
+        toolName: tName,
+        command: conv?.pendingToolCommand || '',
+        filePath: conv?.pendingToolFilePath || '',
+        immediate: true,
+      });
+      lsWaitingSessions.add(cid);
+      if (isNew) {
+        changed = true;
+        if (upsertedConf?.riskLevel === 'high') {
+          notifyAwayWebhook('高危操作待确认', sumText);
+        }
+      }
+    }
+
+    for (const cid of [...lsWaitingSessions]) {
+      if (!waitingSet.has(cid)) {
+        lsWaitingSessions.delete(cid);
+        if (confirmationStore.resolveBySession(cid, { kinds: ['approval'] })) {
+          changed = true;
+        }
+      }
+    }
+
+    if (live?.statuses instanceof Map) {
+      for (const [cid, st] of live.statuses.entries()) {
+        if (!String(st || '').includes('IDLE')) continue;
+        const existing = confirmationStore.getById(cid);
+        if (!existing || existing.kind !== 'approval') continue;
+        const visibleInDom = cdpTargetsMeta.some(
+          (t) => t?.activeConversationId === cid && t?.visibleApproval?.found,
+        );
+        if (!visibleInDom) {
+          if (confirmationStore.resolveBySession(cid, { kinds: ['approval'] })) {
+            changed = true;
+          }
+        }
+      }
+    }
+
+    if (changed) {
+      syncConfirmationContext();
+      broadcastState();
+    }
+    return changed;
+  } catch {
+    return false;
+  }
+}
+
 const lsClient = createLsClient();
 const contextMeter = createContextMeter({
   lsClient,
@@ -1261,6 +1339,9 @@ async function refreshMeterSnapshot({ forceQuota = false, convId = '' } = {}) {
     }
     if (JSON.stringify(cachedMeterSnapshot) !== prevSig || nextCtxDigest !== prevCtxDigest) {
       broadcastState();
+    }
+    if (lsClient.isConnected()) {
+      await reconcileLsApprovals({ force: false });
     }
   } catch {}
   return cachedMeterSnapshot;

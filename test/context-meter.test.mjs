@@ -240,6 +240,50 @@ describe('integrated context meter, headless LS bridge, notes, and search', () =
     assert.deepEqual(sentBodies[0].items[0].item.slashCommand.info, nestedCompactInfo);
   });
 
+  it('separates isWaiting and waitingIds from RUNNING and IDLE in getLiveStatus', async () => {
+    const idleConv = '11111111-1111-2222-3333-444444444444';
+    const runningConv = '22222222-1111-2222-3333-444444444444';
+    const waitingConv = '33333333-1111-2222-3333-444444444444';
+
+    const client = createLsClient({
+      stateFile: path.join(makeTempDir('gp-ls-wait-'), 'none.json'),
+      postLsJson: async ({ endpoint }) => {
+        if (endpoint.includes('GetAllCascadeTrajectories')) {
+          return {
+            status: 200,
+            text: JSON.stringify({
+              trajectorySummaries: {
+                [idleConv]: { summary: 'idle task', status: 'CASCADE_RUN_STATUS_IDLE' },
+                [runningConv]: { summary: 'running task', status: 'CASCADE_RUN_STATUS_RUNNING' },
+                [waitingConv]: { summary: 'waiting task', status: 'CASCADE_RUN_STATUS_WAITING_FOR_USER' },
+              },
+            }),
+          };
+        }
+        return { status: 200, text: '{}' };
+      },
+    });
+    assert.equal(client.setCreds({ lsAddress: '127.0.0.1:51235', csrfToken: 'tok456' }), true);
+
+    const idleStatus = await client.getLiveStatus(idleConv);
+    assert.equal(idleStatus.isRunning, false);
+    assert.equal(idleStatus.isWaiting, false);
+    assert.deepEqual(idleStatus.waitingIds, [waitingConv]);
+    assert.equal(idleStatus.statuses.get(idleConv), 'CASCADE_RUN_STATUS_IDLE');
+
+    const runStatus = await client.getLiveStatus(runningConv);
+    assert.equal(runStatus.isRunning, true);
+    assert.equal(runStatus.isWaiting, false);
+    assert.deepEqual(runStatus.waitingIds, [waitingConv]);
+    assert.equal(runStatus.statuses.get(runningConv), 'CASCADE_RUN_STATUS_RUNNING');
+
+    const waitStatus = await client.getLiveStatus(waitingConv);
+    assert.equal(waitStatus.isRunning, true);
+    assert.equal(waitStatus.isWaiting, true);
+    assert.deepEqual(waitStatus.waitingIds, [waitingConv]);
+    assert.equal(waitStatus.statuses.get(waitingConv), 'CASCADE_RUN_STATUS_WAITING_FOR_USER');
+  });
+
   it('lists auto-compact candidates, dedupes in-flight calls, and applies 15s failure backoff', async () => {
     const tmp = makeTempDir('gp-meter-retry-');
     const convEnabled = 'dddddddd-1111-2222-3333-444444444444';

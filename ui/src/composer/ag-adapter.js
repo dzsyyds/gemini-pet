@@ -57,10 +57,10 @@ export async function fetchIdeQuotaMetrics() {
   }
 }
 
-const ALLOW_BTN_RE = /^(Allow|Allow Once|Always Allow|Approve|Approve & Proceed|Accept|Accept all|Accept All|Proceed|Run|Run command|Confirm|允许|仅此次允许|允许本次|始终允许|总是允许|同意|同意并继续|批准|批准并执行|继续|继续执行|运行|执行|执行方案|执行计划|确定|确认)(\s.*)?$/i;
-const GENERIC_ALLOW_RE = /^(Confirm|继续|运行|执行|确定|确认)$/i;
-const ALWAYS_ALLOW_RE = /^(Always Allow|始终允许|总是允许)(\s.*)?$/i;
-const REJECT_BTN_RE = /^(Reject|Deny|Decline|Cancel|Skip|拒绝|取消|跳过)(\s.*)?$/i;
+const ALLOW_BTN_RE = /^(Allow|Allow Once|Always Allow|Approve|Approve & Proceed|Accept|Accept all|Accept All|Proceed|Run|Run command|Confirm|允许|仅此次允许|允许本次|始终允许|总是允许|同意|同意并继续|批准|批准并执行|继续|继续执行|运行|执行|执行方案|执行计划|确定|确认)(?:\s*\([^)]{1,16}\))?$/i;
+const GENERIC_ALLOW_RE = /^(Confirm|Run|Accept|Proceed|继续|运行|执行|确定|确认)(?:\s*\([^)]{1,16}\))?$/i;
+const ALWAYS_ALLOW_RE = /^(Always Allow|始终允许|总是允许)(?:\s*\([^)]{1,16}\))?$/i;
+const REJECT_BTN_RE = /^(Reject|Deny|Decline|Cancel|Skip|拒绝|取消|跳过)(?:\s*\([^)]{1,16}\))?$/i;
 const RUNNING_CANCEL_RE = /^Cancel\s*\(Ctrl/i;
 const PLAN_PROCEED_RE = /^(Proceed|Proceed with plan|Approve plan|Approve & Proceed|Accept plan|Execute plan|批准方案|批准并执行|同意方案|同意并继续|确认方案|确认执行|继续执行|执行计划|执行方案|开始执行)$/i;
 const HOST_EDITOR_SELECTOR = '[data-lexical-editor="true"][contenteditable="true"], [contenteditable="true"], textarea';
@@ -109,6 +109,7 @@ function isBtnVisibleAndEnabled(btn) {
   if (dlg && isSettingsDialogEl(dlg)) return false;
   // Exclude tab bars, auxiliary tabs, task headers, sidebar rows, composer, and navigation chrome
   if (
+    btn.closest('.monaco-editor') ||
     btn.closest('.agy-aux-tab') ||
     btn.closest('[data-testid="background-task-row"]') ||
     btn.closest('[data-testid="conversation-row-sidebar"]') ||
@@ -138,10 +139,13 @@ function hasCompactButtonCount(el, maxButtons = 6) {
 export function findVisibleApprovalButtons() {
   try {
     const btns = Array.from(document.querySelectorAll('button, [role="button"]')).filter(isBtnVisibleAndEnabled);
-    const allowCandidates = btns.filter((b) => ALLOW_BTN_RE.test(getBtnLabel(b)));
+    const allowCandidates = btns.filter((b) => {
+      const lbl = getBtnLabel(b);
+      return lbl.length > 0 && lbl.length <= 28 && ALLOW_BTN_RE.test(lbl);
+    });
     const rejectCandidates = btns.filter((b) => {
       const lbl = getBtnLabel(b);
-      return REJECT_BTN_RE.test(lbl) && !RUNNING_CANCEL_RE.test(lbl);
+      return lbl.length > 0 && lbl.length <= 24 && REJECT_BTN_RE.test(lbl) && !RUNNING_CANCEL_RE.test(lbl);
     });
 
     const pairsByReject = new Map();

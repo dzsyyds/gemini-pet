@@ -820,6 +820,67 @@ describe('ag-adapter approval button detection & deduplication', () => {
       globalThis.document = prevDoc;
     }
   });
+
+  it('rejects long tab labels, Accept Incoming Change, .monaco-editor buttons, and distant Run/Cancel pairs while matching valid shortcuts', () => {
+    const prevDoc = globalThis.document;
+    try {
+      const makeBtn = (text, parentScope, opts = {}) => ({
+        tagName: 'BUTTON',
+        textContent: text,
+        disabled: false,
+        parentElement: parentScope,
+        getAttribute: () => '',
+        closest: (sel) => (opts.closestMatch && sel.includes(opts.closestMatch) ? {} : null),
+        getBoundingClientRect: () => ({ width: 80, height: 28 }),
+      });
+
+      const bar1 = { btns: [], contains(el) { return this.btns.includes(el); }, querySelectorAll: () => bar1.btns };
+      bar1.btns.push(makeBtn('Run local 4B de-AI on Ch 1-10', bar1), makeBtn('Cancel', bar1));
+      globalThis.document = { querySelectorAll: () => bar1.btns };
+      assert.equal(findVisibleApprovalButtons().found, false);
+
+      const bar2 = { btns: [], contains(el) { return this.btns.includes(el); }, querySelectorAll: () => bar2.btns };
+      bar2.btns.push(makeBtn('Accept Incoming Change', bar2), makeBtn('Cancel', bar2));
+      globalThis.document = { querySelectorAll: () => bar2.btns };
+      assert.equal(findVisibleApprovalButtons().found, false);
+
+      const monacoBar = { btns: [], contains(el) { return this.btns.includes(el); }, querySelectorAll: () => monacoBar.btns };
+      monacoBar.btns.push(
+        makeBtn('Accept', monacoBar, { closestMatch: '.monaco-editor' }),
+        makeBtn('Reject', monacoBar, { closestMatch: '.monaco-editor' })
+      );
+      globalThis.document = { querySelectorAll: () => monacoBar.btns };
+      assert.equal(findVisibleApprovalButtons().found, false);
+
+      const p3 = { btns: [], contains(el) { return this.btns.includes(el); }, querySelectorAll: () => p3.btns };
+      const p2 = { parentElement: p3, btns: [], contains(el) { return this.btns.includes(el); } };
+      const p1 = { parentElement: p2, btns: [], contains(el) { return this.btns.includes(el); } };
+      const bRun = makeBtn('Run', p1);
+      const bCancel = makeBtn('Cancel', p3);
+      p1.btns.push(bRun);
+      p3.btns.push(bRun, bCancel);
+      globalThis.document = { querySelectorAll: () => [bRun, bCancel] };
+      assert.equal(findVisibleApprovalButtons().found, false);
+
+      const validShortcutBar = { btns: [], contains(el) { return this.btns.includes(el); }, querySelectorAll: () => validShortcutBar.btns };
+      validShortcutBar.btns.push(makeBtn('Run (Alt+Enter)', validShortcutBar), makeBtn('Reject', validShortcutBar));
+      globalThis.document = { querySelectorAll: () => validShortcutBar.btns };
+      const visShortcut = findVisibleApprovalButtons();
+      assert.equal(visShortcut.found, true);
+      assert.equal(visShortcut.unique, true);
+      assert.equal(visShortcut.allowLabel, 'Run (Alt+Enter)');
+
+      const validOnceBar = { btns: [], contains(el) { return this.btns.includes(el); }, querySelectorAll: () => validOnceBar.btns };
+      validOnceBar.btns.push(makeBtn('Allow Once', validOnceBar), makeBtn('Reject', validOnceBar));
+      globalThis.document = { querySelectorAll: () => validOnceBar.btns };
+      const visOnce = findVisibleApprovalButtons();
+      assert.equal(visOnce.found, true);
+      assert.equal(visOnce.unique, true);
+      assert.equal(visOnce.allowLabel, 'Allow Once');
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
 });
 
 describe('state-hub confirmation routes & security', () => {
@@ -958,5 +1019,35 @@ describe('state-hub confirmation routes & security', () => {
     assert.equal(r200.status, 200);
     const b200 = await r200.json();
     assert.notEqual(b200.error, 'high_risk_confirmation_required');
+  });
+
+  it('does not fabricate pending approval cards on PreToolUse for run_command', async () => {
+    const hdr = { 'Content-Type': 'application/json', 'X-Gemini-Pet-Token': hubToken };
+    await fetch(`http://127.0.0.1:${hubPort}/confirmations/dismiss-all`, {
+      method: 'POST',
+      headers: hdr,
+    });
+    await fetch(`http://127.0.0.1:${hubPort}/foreground`, {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({ title: 'Other Window', isAntigravity: false }),
+    });
+    await fetch(`http://127.0.0.1:${hubPort}/hook`, {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({
+        hookEventName: 'PreToolUse',
+        conversationId: 'bg-pretool-auto-approved',
+        projectName: 'backend-api',
+        toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } },
+        toolSummary: 'Run unit tests',
+      }),
+    });
+    await new Promise((r) => setTimeout(r, 250));
+    const snap = await (await fetch(`http://127.0.0.1:${hubPort}/state`, {
+      headers: { 'x-gemini-pet-token': hubToken },
+    })).json();
+    assert.equal(snap.pendingConfirmations.length, 0);
+    assert.equal(Number(snap.hiddenForegroundConfirmations || 0), 0);
   });
 });

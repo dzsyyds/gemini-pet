@@ -217,7 +217,7 @@ export function createLsClient({
 } = {}) {
   let creds = loadPersistedLsCreds(stateFile);
   let quotaCache = { fetchedAt: 0, lastForceAt: 0, ok: false, data: { available: false, gemini: null, other: null } };
-  let liveCache = { fetchedAt: 0, titles: new Map(), running: new Map(), bgConvs: new Set() };
+  let liveCache = { fetchedAt: 0, titles: new Map(), running: new Map(), waiting: new Map(), statuses: new Map(), bgConvs: new Set() };
 
   function setCreds(next) {
     const clean = normalizeLsCreds(next);
@@ -294,15 +294,26 @@ export function createLsClient({
     return parsed;
   }
 
-  async function getLiveStatus(convId = '') {
-    const t = now();
-    if (liveCache.fetchedAt && t - liveCache.fetchedAt < 2500) {
+  async function getLiveStatus(convId = '', { force = false } = {}) {
+    const buildLiveResult = (cache) => {
+      const waitingIds = [];
+      for (const [id, isW] of cache.waiting.entries()) {
+        if (isW) waitingIds.push(id);
+      }
       return {
-        known: liveCache.running.has(convId),
-        isRunning: Boolean(liveCache.running.get(convId)),
-        hasBgTask: liveCache.bgConvs.has(convId),
-        titles: liveCache.titles,
+        known: cache.running.has(convId),
+        isRunning: Boolean(cache.running.get(convId)),
+        isWaiting: Boolean(cache.waiting.get(convId)),
+        waitingIds,
+        statuses: cache.statuses,
+        hasBgTask: cache.bgConvs.has(convId),
+        titles: cache.titles,
       };
+    };
+
+    const t = now();
+    if (!force && liveCache.fetchedAt && t - liveCache.fetchedAt < 2500) {
+      return buildLiveResult(liveCache);
     }
 
     const allRes = await callRpc(
@@ -313,6 +324,8 @@ export function createLsClient({
     );
     const titles = new Map();
     const running = new Map();
+    const waiting = new Map();
+    const statuses = new Map();
     const summaries = allRes.ok && allRes.json && typeof allRes.json.trajectorySummaries === 'object'
       ? allRes.json.trajectorySummaries
       : null;
@@ -322,6 +335,8 @@ export function createLsClient({
         if (item.summary) titles.set(id, String(item.summary));
         const st = String(item.status || '').toUpperCase();
         running.set(id, st.includes('RUNNING') || st.includes('WAITING'));
+        waiting.set(id, st.includes('WAITING'));
+        statuses.set(id, st);
       }
     }
 
@@ -350,13 +365,8 @@ export function createLsClient({
       }
     }
 
-    liveCache = { fetchedAt: t, titles, running, bgConvs };
-    return {
-      known: running.has(convId),
-      isRunning: Boolean(running.get(convId)),
-      hasBgTask: bgConvs.has(convId),
-      titles,
-    };
+    liveCache = { fetchedAt: t, titles, running, waiting, statuses, bgConvs };
+    return buildLiveResult(liveCache);
   }
 
   async function triggerCompact(convId) {
